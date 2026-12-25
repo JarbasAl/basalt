@@ -49,7 +49,7 @@ python3 $Q/gen.py --model BF16_DIR --data DATA_DIR --out WORK --loops 4
 python3 $Q/extract.py WORK/corpus.jsonl WORK/ref.safetensors --model BF16_DIR --loops 2
 python3 $Q/slim_ref.py WORK/ref.safetensors WORK/ref_assistant.safetensors --roles 1
 python3 $Q/basalt_score.py --pack PACK --ref WORK/ref_assistant.safetensors --out DIR --max-context 34000 \
-    --engine-flags "--loops 2 --loop-draft 7"
+    --engine-args="--loops 2 --loop-draft 7"
 python3 $Q/score.py WORK/ref_assistant.safetensors --basalt DIR/conv_*.txt
 ```
 
