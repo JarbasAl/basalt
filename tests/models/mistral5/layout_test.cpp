@@ -39,5 +39,7 @@ int main() {
     check(!reads(line(0, 39, 39, 2 * mxfp4) + line(2, 39, 39, 2 * mxfp4), g), "a layer left out");
     check(!reads(line(0, 39, 39, 2 * mxfp4) + line(0, 39, 39, 2 * mxfp4) + line(1, 39, 39, 2 * mxfp4), g), "a layer twice");
     check(!reads(line(0, 1, 1, 2 * xxs) + line(1, 39, 39, 2 * mxfp4) + line(2, 39, 39, 2 * mxfp4), g), "a type without kernels");
+    check(!reads(line(0, 40, 40, (long long) expert_layout(base, 40, 40).bytes) + line(1, 39, 39, 2 * mxfp4) + line(2, 39, 39, 2 * mxfp4), g),
+          "NVFP4 experts, whose scales the prompt's products leave out");
     return failures ? 1 : 0;
 }
