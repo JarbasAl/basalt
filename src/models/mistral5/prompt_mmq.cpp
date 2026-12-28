@@ -21,7 +21,7 @@ int64_t widest(const Geometry& g) {
     return std::max({(int64_t) g.n_head * g.head_dim, 2 * (int64_t) g.n_embd, (int64_t) g.gdp.out_cols()});
 }
 
-size_t input_bytes(const Geometry& g, int rows) {
+size_t q8_input_bytes(const Geometry& g, int rows) {
     return std::max(mmq::q8_bytes((int64_t) rows * g.n_used, g.n_latent), mmq::q8_bytes(rows, widest(g)));
 }
 
@@ -70,13 +70,13 @@ bool MmqProducts::init(const Mistral5Model& m, std::string& err) {
 }
 
 uint64_t MmqProducts::bytes(const Geometry& g, int rows) {
-    return input_bytes(g, rows) + (uint64_t) kSlice * g.n_ff_exp * 4 + mmq::q8_bytes(kSlice, g.n_ff_exp) + (uint64_t) rows * g.n_used * 4 +
+    return q8_input_bytes(g, rows) + (uint64_t) kSlice * g.n_ff_exp * 4 + mmq::q8_bytes(kSlice, g.n_ff_exp) + (uint64_t) rows * g.n_used * 4 +
            2 * (uint64_t) g.n_expert * 4 + 6 * 256;
 }
 
 void MmqProducts::take(PromptBuffers& bufs, int rows, bool& ok) {
     rows_ = rows;
-    xq_bytes_ = input_bytes(g_, rows);
+    xq_bytes_ = q8_input_bytes(g_, rows);
     xq_ = bufs.take(xq_bytes_, ok);
     h_ = (float*) bufs.take((size_t) kSlice * g_.n_ff_exp * 4, ok);
     hq_ = bufs.take(mmq::q8_bytes(kSlice, g_.n_ff_exp), ok);
