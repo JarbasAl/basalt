@@ -33,6 +33,7 @@ struct RouterArgs;
 
 namespace basalt::models::mistral5 {
 
+class MmqProducts;
 class Session;
 struct Work;
 
@@ -140,7 +141,7 @@ public:
     /// Prepare the staging buffers for a pass.
     void start(cudaStream_t st);
     /// y [rows][m.rows] = x [rows][m.K] . m^T on the FP8 tensor cores. Null x uses input_planes(); `planes`: where x is
-    /// rounded to, in place of the path's own choice.
+    /// rounded to, in place of the path's own choice. A matrix in a GGUF's types takes x alone (MmqProducts).
     void mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st, void* planes = nullptr);
     /// A GDP read leaves both products' inputs in xa, each rounded from the same normed value.
     void gdp_input(const GdpWeights& g, const uint16_t* xa, int rows, float* proj, float* ab, int64_t ld, cudaStream_t st);
@@ -150,6 +151,8 @@ public:
     /// y [rows][down.rows] = relu2(x . up^T) . down^T (the squared ReLU with the model's soft clamp): H goes from the up
     /// product's epilogue to MXFP8 planes, never to FP32 rows.
     void mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStream_t st);
+    /// The same of FP32 rows `x`, for matrices in a GGUF's types.
+    void mlp(const Mx8& up, const Mx8& down, const float* x, int rows, float* y, cudaStream_t st);
     /// y [rows][ld_y] = x [rows][K] . w^T (w BF16 [n_out][K], K at most the model width) on the BF16 tensor cores.
     void bf16(const uint16_t* w, int64_t n_out, int64_t K, const float* x, int rows, float* y, int64_t ld_y, cudaStream_t st);
     /// The router and the latent projection of the rows' normed inputs split into BF16 hi + lo planes (`x_hi`, `x_lo`
@@ -241,6 +244,7 @@ private:
     void* blas_ = nullptr;                           // cublasHandle_t
     void* blas_ws_ = nullptr;
     ExpertBufs eb_;
+    std::unique_ptr<MmqProducts> mmq_;               // a pack of a GGUF's types only
     // the experts: [n_moe][n_expert] up and down matrix addresses; the staging of two layers' experts off the card
     const void** up_ptrs_ = nullptr;
     const void** dn_ptrs_ = nullptr;

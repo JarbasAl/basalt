@@ -92,7 +92,7 @@ uint64_t ExpertTier::peer_room(size_t card) const { return peers_[card - 1]->roo
 model::PeerSpec ExpertTier::peer_spec() const {
     model::PeerSpec s;
     s.deal = model::PeerDeal::Blocks;
-    for (int l = 0; l < n_layers_; ++l) s.unit.push_back((s_.layers[(size_t) l].blob_bytes + 255) / 256 * 256);
+    for (int l = 0; l < peer_layer_end(); ++l) s.unit.push_back((s_.layers[(size_t) l].blob_bytes + 255) / 256 * 256);
     s.block_most = n_expert_;
     uint64_t prefill_keep = 0;
     if (s_.peer_prefill_reserve_bytes > 0 && !peers_.empty()) {
@@ -176,8 +176,10 @@ int32_t ExpertTier::oldest_peer_slot(int layer, uint64_t& best_stamp, uint16_t& 
     int32_t slot = -1;
     best_stamp = ~0ull;
     best_looks = std::numeric_limits<uint16_t>::max();
+    if (layer >= peer_layer_end()) return -1;   // a layer no second card takes (ExpertTierSpec::peer_layers) has no slot there
     for (int64_t s = (int64_t) layer * homes_.peer; s < (int64_t) (layer + 1) * homes_.peer; ++s) {
         const int32_t po = peer_owner_[(size_t) s];
+        if (po < 0) continue;   // a slot that never held an expert has no stamp to compare
         const uint64_t st = stamp_[base + po];
         if (st == tick_) continue;
         if (vram_by_use()) {

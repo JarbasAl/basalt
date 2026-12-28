@@ -11,7 +11,7 @@ set_target_properties(mistral5_kernels PROPERTIES CUDA_ARCHITECTURES ${BASALT_CU
 add_library(model_mistral5 STATIC src/models/mistral5/adapter.cpp src/models/mistral5/places.cpp src/models/mistral5/pack.cpp src/models/mistral5/model.cpp
   src/models/mistral5/model_tp2.cpp
   src/models/mistral5/model_tp2_weights.cpp src/models/mistral5/prompt.cpp src/models/mistral5/prompt_file_ring.cpp
-  src/models/mistral5/prompt_files.cpp src/models/mistral5/prompt_gdp_tc.cpp
+  src/models/mistral5/prompt_files.cpp src/models/mistral5/prompt_gdp_tc.cpp src/models/mistral5/prompt_mmq.cpp
   src/models/mistral5/prompt_products.cpp src/models/mistral5/prompt_routed.cpp src/models/mistral5/prompt_scan_fork.cpp src/models/mistral5/prompt_tp2.cpp
   src/models/mistral5/prompt_tp2_lease.cpp
   src/models/mistral5/experts.cpp src/models/mistral5/tp_experts.cpp src/models/mistral5/peer_direct.cpp src/models/mistral5/session.cpp src/models/mistral5/session_decode.cpp
@@ -23,7 +23,7 @@ add_library(model_mistral5 STATIC src/models/mistral5/adapter.cpp src/models/mis
 target_include_directories(model_mistral5 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
   PRIVATE ${_gpu_include_directories} ${CMAKE_CURRENT_SOURCE_DIR}/src/program/tokenizer)
 target_link_libraries(model_mistral5 PUBLIC adapter_bank model tokenizer spec engine_session mistral5_kernels expert_tier tiers session_core kernels
-  kernels_cpu prefill_mxfp8 core vision_core cublas_library ${_gpu_runtime_target})
+  kernels_cpu prefill_mxfp8 mmq core vision_core cublas_library ${_gpu_runtime_target})
 
 if(BUILD_TESTING)
   add_executable(mistral5_kernels_parity src/models/mistral5/kernels/kernels_parity.cpp
@@ -62,12 +62,20 @@ if(BUILD_TESTING)
   add_executable(mistral5_places_test tests/models/mistral5/places_test.cpp)   # the places an adapter may change (CPU)
   target_link_libraries(mistral5_places_test PRIVATE model_mistral5)
   basalt_cpu_test(NAME mistral5_places COMMAND mistral5_places_test)
+  add_executable(mistral5_layout_test tests/models/mistral5/layout_test.cpp)   # the experts.layout a pack may have (CPU)
+  target_link_libraries(mistral5_layout_test PRIVATE model_mistral5)
+  basalt_cpu_test(NAME mistral5_layout COMMAND mistral5_layout_test)
   add_executable(mistral5_tp_limits_test src/models/mistral5/tp_limits_test.cpp)
   target_include_directories(mistral5_tp_limits_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
   basalt_cpu_test(NAME mistral5_tp_limits_test COMMAND mistral5_tp_limits_test)
   add_executable(mistral5_pass_plan_test src/models/mistral5/pass_plan_test.cpp)
   target_include_directories(mistral5_pass_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   basalt_cpu_test(NAME mistral5_pass_plan_test COMMAND mistral5_pass_plan_test)
+  add_executable(mistral5_mmq_slices_test src/models/mistral5/mmq_slices_test.cpp)
+  target_include_directories(mistral5_mmq_slices_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(mistral5_mmq_slices_test PRIVATE warnings)
+  basalt_embed_manifest(mistral5_mmq_slices_test)
+  basalt_cpu_test(NAME mistral5_mmq_slices_test COMMAND mistral5_mmq_slices_test)
   add_executable(mistral5_gdp_tc_plan_test src/models/mistral5/gdp_tc_plan_test.cpp)
   target_include_directories(mistral5_gdp_tc_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(mistral5_gdp_tc_plan_test PRIVATE warnings)

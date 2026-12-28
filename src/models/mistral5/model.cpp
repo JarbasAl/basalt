@@ -46,7 +46,7 @@ namespace {
 // What the start takes after the plan beside the KV pool and the shared scratch (the experts' hand-off, the kernel modules
 // a first window loads): the pool's first pages map after it, above the VRAM reserve.
 constexpr uint64_t kModuleRoom = 256ull << 20;
-// The tier's admission constants and kLayerSlotWeights live in pack.hpp so ExpertTier and TpExpertStore share them.
+// The tier's admission constants and the layer weights live in pack.hpp so ExpertTier and TpExpertStore share them.
 
 bool automatic_placement(const model::LoadRequest& req) {
     return automatic_vram_placement(req.expert_cache, req.diag_tier_frozen, req.diag_tier_vram, req.diag_tier_ram);
@@ -79,6 +79,15 @@ int verify_window_rows(const model::LoadRequest& req, int drafts) {
          req.gpus.mode == program::GpuMode::Peer))
         return kSoloRows;
     return kRows;
+}
+
+std::string tensor_unsupported(const Pack& p) {
+    const Geometry& g = p.geo;
+    if (g.router_bias_logit) return "the router's bias on the logits";
+    if (g.gdp.decay_lower_bound > -1e30f) return "the floor on the DeltaProduct's decay";
+    if (g.mtp_layers > 0 && !p.find("mtp.moe_norm")) return "a drafter routing after its mixer";
+    if (g.gguf_types) return "experts or dense matrices in a GGUF's types";
+    return "";
 }
 
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req,
@@ -141,7 +150,7 @@ core::ExpertTier::Reserve tier_reserve(const Sizing& sizing) {
 
 uint64_t vhead_bytes(const Geometry& g, const std::vector<ExpertLayer>& experts, const Sizing& sizing,
                      int expert_cache, uint64_t free, uint64_t reserve) {
-    if (experts.empty() || !basalt::kernels::mx_vhead_supported(g.n_embd, g.n_vocab, 1)) return 0;
+    if (experts.empty() || g.head_type != kTypeMxfp8 || !basalt::kernels::mx_vhead_supported(g.n_embd, g.n_vocab, 1)) return 0;
     const uint64_t slot = sizing.slot, layers = experts.size();
     const uint64_t bytes = basalt::kernels::mx_vproxy_bytes(g.n_embd, g.n_vocab) + basalt::kernels::mx_vhead_scratch_bytes();
     uint64_t room = sizing.need + (uint64_t) g.n_used * layers * slot;   // the fewest slots the tier opens with
@@ -226,13 +235,17 @@ std::string& tensor_link_mode() {
 // The MTP head's tokens: --draft-vocab, else the shipped list (one for another vocabulary is skipped); `none` or no list
 // leaves the whole head. The list's leading multiple of 16 tokens (the most used first) get their rows on the card, gathered
 // from the head at attach.
-std::string read_draft_ids(int V, std::vector<int32_t>& ids, std::string& path, std::string& note) {
+std::string read_draft_ids(const Geometry& g, std::vector<int32_t>& ids, std::string& path, std::string& note) {
     path = draft_vocab_file();
     ids.clear();
     note.clear();
     const bool given = !path.empty();
     if (path == "none") return "";
-    if (!given) path = platform::install_root() + "/data/draft-vocab/mistral5-mtp.txt";
+    if (!given) {   // the release's own list: the 5632-wide one has its own drafter
+        const std::string dir = platform::install_root() + "/data/draft-vocab/";
+        path = dir + (g.n_embd == 5632 ? "mistral5-flash-mtp.txt" : "mistral5-mtp.txt");
+    }
+    const int V = (int) g.n_vocab;
     if (const std::string e = spec::read_draft_vocab(path, given, V, V, 16, ids, note); !e.empty()) return "--draft-vocab " + path + ": " + e;
     ids.resize(ids.size() / 16 * 16);
     return "";
@@ -240,9 +253,9 @@ std::string read_draft_ids(int V, std::vector<int32_t>& ids, std::string& path, 
 
 uint64_t draft_head_bytes(const Geometry& g, size_t ids) {
     const int64_t rows = ids ? (int64_t) ids + kDraftCtxRows : (int64_t) g.n_vocab;
-    uint64_t sum = core::cuda_malloc_bytes(basalt::kernels::mx_screen_bytes((int) g.n_embd, rows));
+    uint64_t sum = g.head_type == kTypeMxfp8 ? core::cuda_malloc_bytes(basalt::kernels::mx_screen_bytes((int) g.n_embd, rows)) : 0;
     if (ids)
-        sum += core::cuda_malloc_bytes(mx8_bytes(rows, g.n_embd)) + core::cuda_malloc_bytes((uint64_t) rows * 4) +
+        sum += core::cuda_malloc_bytes(dense_bytes(g.head_type, rows, g.n_embd)) + core::cuda_malloc_bytes((uint64_t) rows * 4) +
                core::cuda_malloc_bytes((uint64_t) kDraftCtxRows * 4);
     return sum;
 }
@@ -251,7 +264,7 @@ bool Mistral5Model::draft_vocab(std::string& err) {
     const int V = (int) pack_.geo.n_vocab;
     std::vector<int32_t> ids;
     std::string path, note;
-    if (const std::string e = read_draft_ids(V, ids, path, note); !e.empty()) {
+    if (const std::string e = read_draft_ids(pack_.geo, ids, path, note); !e.empty()) {
         err = e;
         return false;
     }
@@ -266,7 +279,7 @@ bool Mistral5Model::draft_vocab(std::string& err) {
     dctx_.init(V, ids.data(), dbase_, kDraftCtxRows, kDraftCtxPromptRows);
     ids.resize((size_t) (dbase_ + kDraftCtxRows), ids.back());
     const int64_t n = (int64_t) ids.size(), K = head_[0].K;
-    auto* w = static_cast<uint8_t*>(device_buf(mx8_bytes(n, K)));
+    auto* w = static_cast<uint8_t*>(device_buf(dense_bytes(head_[0].type, n, K)));
     auto* map = static_cast<int32_t*>(device_buf((uint64_t) n * 4));
     if (!w || !map || cudaMemcpy(map, ids.data(), (size_t) n * 4, cudaMemcpyHostToDevice) != cudaSuccess) {
         err = "out of device memory for the draft head";
@@ -277,10 +290,10 @@ bool Mistral5Model::draft_vocab(std::string& err) {
         err = "out of device memory for the draft head";
         return false;
     }
-    dhead_[0] = {w, n, K};
+    dhead_[0] = {w, n, K, false, head_[0].type};
     dmap_[0] = map;
     basalt::log::info("basalt mistral5", "draft head: %lld of %d tokens (%s, %.0f MiB)", (long long) n, V, path.c_str(),
-                      (double) mx8_bytes(n, K) / 1048576.0);
+                      (double) dense_bytes(head_[0].type, n, K) / 1048576.0);
     return true;
 }
 
@@ -289,21 +302,22 @@ void Mistral5Model::draft_ctx(const int32_t* prompt, int64_t n, int32_t pick, vo
         draft_ctx_tp2(prompt, n, pick);
         return;
     }
-    if (!dctx_.on() || !head_screen_[0]) return;
+    if (!dctx_.on()) return;
     const std::lock_guard<std::mutex> lock(dctx_mu_);
     if (prompt) dctx_.prompt(prompt, n);
     if (pick >= 0) dctx_.note(pick);
     const int64_t at = dbase_ + dctx_.rows();
     const std::vector<int32_t> ids = dctx_.take(prompt ? 1 : kDraftCtxMin, 1);
     if (ids.empty()) return;
-    const int64_t k = (int64_t) ids.size(), rb = (int64_t) mx8_bytes(1, head_[0].K);
+    const int64_t k = (int64_t) ids.size(), rb = (int64_t) dense_bytes(head_[0].type, 1, head_[0].K);
     const cudaStream_t s = (cudaStream_t) stream;
     // the rows first, then the map: a draft read in between scores a token's row as its old token, some token's own row
     // staged in page-locked memory at the rows' own offset, so the copy never holds the host back
     std::copy(ids.begin(), ids.end(), dctx_host_ + (at - dbase_));
     cudaMemcpyAsync(dctx_ids_[0] + (at - dbase_), dctx_host_ + (at - dbase_), (size_t) k * 4, cudaMemcpyHostToDevice, s);
     kernels::gather_rows(head_[0].w, rb, dctx_ids_[0] + (at - dbase_), k, const_cast<uint8_t*>(dhead_[0].w) + at * rb, s);
-    basalt::kernels::mx_screen_pack_rows(dhead_[0].w, (int) head_[0].K, dhead_[0].rows, at, k, head_screen_[0], s);
+    if (head_screen_[0])
+        basalt::kernels::mx_screen_pack_rows(dhead_[0].w, (int) head_[0].K, dhead_[0].rows, at, k, head_screen_[0], s);
     cudaMemcpyAsync(dmap_[0] + at, dctx_ids_[0] + (at - dbase_), (size_t) k * 4, cudaMemcpyDeviceToDevice, s);
 }
 
@@ -359,8 +373,9 @@ float* Mistral5Model::small(const std::string& name, uint64_t floats, core::Load
 bool Mistral5Model::mx8(const std::string& name, int64_t rows, int64_t K, core::LoadPlan& reads, int file, Mx8& m,
                         std::string& err) {
     const TensorRef* t = pack_.find(name);
-    if (!t || t->type != kTypeMxfp8 || K % 128 || rows % 16 || t->bytes != mx8_bytes(rows, K)) {
-        err = name + (t ? " is not MXFP8 [" + std::to_string(rows) + "][" + std::to_string(K) + "]" : " is missing");
+    if (!t || (t->type != kTypeMxfp8 && t->type != kTypeQ5K) || K % (t->type == kTypeQ5K ? 256 : 128) || rows % 16 ||
+        t->bytes != dense_bytes(t->type, rows, K)) {
+        err = name + (t ? " is not MXFP8 or Q5_K [" + std::to_string(rows) + "][" + std::to_string(K) + "]" : " is missing");
         return false;
     }
     void* p = dense_buf(t->bytes);
@@ -375,7 +390,7 @@ bool Mistral5Model::mx8(const std::string& name, int64_t rows, int64_t K, core::
     it.dev = p;
     it.device = device_;
     reads.add(it);
-    m = {static_cast<const uint8_t*>(p), rows, K};
+    m = {static_cast<const uint8_t*>(p), rows, K, false, t->type};
     weight_bytes_ += t->bytes;
     return true;
 }
@@ -410,6 +425,12 @@ bool Mistral5Model::ports(const std::string& b, const char* port, core::LoadPlan
            (p.retain = small(n + "_retain", kStreams, reads, file, err));
 }
 
+// the products pass the hidden rows from one to the other in the matrices' own form
+static bool mlp_types(const std::string& name, const Mx8& up, const Mx8& down, std::string& err) {
+    if (up.type != down.type) err = name + ": its up and down matrices are of two types";
+    return up.type == down.type;
+}
+
 bool Mistral5Model::sdsa(const std::string& b, core::LoadPlan& reads, int file, SdsaWeights& w, std::string& err) {
     const Geometry& g = pack_.geo;
     const int64_t E = g.n_embd, qd = (int64_t) g.n_head * g.head_dim;
@@ -429,12 +450,21 @@ bool Mistral5Model::moe(const std::string& b, int layer, core::LoadPlan& reads, 
     w.layer = layer;
     const TensorRef* up = pack_.find(b + "shexp_up");
     const int64_t sf = up && up->shape.size() == 2 ? (int64_t) up->shape[1] : 0;
-    return (w.norm = small(b + "moe_norm", (uint64_t) E, reads, file, err)) &&
-           (w.bias = small(b + "moe_router_bias", (uint64_t) g.n_expert, reads, file, err)) &&
+    const bool have_moe_norm = pack_.find(b + "moe_norm") != nullptr;
+    if (have_moe_norm) {
+        if (!(w.norm = small(b + "moe_norm", (uint64_t) E, reads, file, err))) return false;
+    } else if (b != "mtp.") {
+        err = b + "moe_norm is missing";
+        return false;
+    } else {
+        w.norm = nullptr;
+    }
+    return (w.bias = small(b + "moe_router_bias", (uint64_t) g.n_expert, reads, file, err)) &&
            (w.lat_norm = small(b + "moe_lat_norm", (uint64_t) LT, reads, file, err)) &&
            bf16(b + "moe_router", g.n_expert, E, reads, file, w.router, err) &&
            bf16(b + "moe_lat_down", LT, E, reads, file, w.lat_down, err) && bf16(b + "moe_lat_up", E, LT, reads, file, w.lat_up, err) &&
-           mx8(b + "shexp_up", sf, E, reads, file, w.sh_up, err) && mx8(b + "shexp_down", E, sf, reads, file, w.sh_down, err);
+           mx8(b + "shexp_up", sf, E, reads, file, w.sh_up, err) && mx8(b + "shexp_down", E, sf, reads, file, w.sh_down, err) &&
+           mlp_types(b + "shexp", w.sh_up, w.sh_down, err);
 }
 
 model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan& reads,
@@ -463,6 +493,8 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     const bool tensor = req.gpus.cards.size() > 1 && req.gpus.mode == program::GpuMode::Tensor;
     if (req.gpus.cards.size() > 1 && req.gpus.mode != program::GpuMode::Peer && !tensor)
         return fail("a second card runs in --gpu-mode peer or --gpu-mode tensor");
+    if (g.gguf_types && req.gpus.cards.size() > 1) return fail("experts or dense matrices in a GGUF's types run on one card");
+    if (g.gguf_types && !req.adapters.empty()) return fail("--adapter: not with experts or dense matrices in a GGUF's types");
     desc_.arch = "mistral5";
     desc_.n_layers = (int64_t) g.blocks.size();
     desc_.n_embd = g.n_embd;
@@ -523,7 +555,8 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
         auto S = [&](const std::string& n, uint64_t f) { return small(b + n, f, reads, file, err); };
         if (w.b.kind == Kind::Mlp) {
             if (!(w.ffn_norm = S("ffn_norm", (uint64_t) E)) || !ports(b, "ffn", reads, file, w.ffn, err) ||
-                !mx8(b + "ffn_up", g.n_ff, E, reads, file, w.up, err) || !mx8(b + "ffn_down", E, g.n_ff, reads, file, w.down, err))
+                !mx8(b + "ffn_up", g.n_ff, E, reads, file, w.up, err) || !mx8(b + "ffn_down", E, g.n_ff, reads, file, w.down, err) ||
+                !mlp_types(b + "ffn", w.up, w.down, err))
                 return fail(err);
             continue;
         }
@@ -562,15 +595,15 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
         if (!draft_vocab(err)) return fail(err);
         // the drafts pick from the draft head through a 2-bit copy of its rows: the rows near the copy's best scored exactly
         const int64_t dv = dmap_[0] ? dhead_[0].rows : V;
-        if (!basalt::kernels::mx_screen_supported((int) E) ||
-            !(head_screen_[0] = (uint8_t*) device_buf(basalt::kernels::mx_screen_bytes((int) E, dv))))
+        const bool screen = head_[0].mxfp8();   // the copy is of MXFP8 rows; another head's drafts score every row
+        if (!screen && !dmap_[0]) return fail("a head that is not MXFP8 drafts from a draft vocabulary: --draft-vocab FILE, or --spec 1");
+        if (screen && (!basalt::kernels::mx_screen_supported((int) E) ||
+            !(head_screen_[0] = (uint8_t*) device_buf(basalt::kernels::mx_screen_bytes((int) E, dv)))))
             return fail("the draft head's 2-bit copy: " + std::to_string(basalt::kernels::mx_screen_bytes((int) E, dv) >> 20) + " MiB");
-        basalt::log::info("basalt mistral5", "draft head: a 2-bit copy of its %lld rows, %.0f MiB", (long long) dv,
-                          (double) basalt::kernels::mx_screen_bytes((int) E, dv) / (1 << 20));
+        if (screen)
+            basalt::log::info("basalt mistral5", "draft head: a 2-bit copy of its %lld rows, %.0f MiB", (long long) dv,
+                              (double) basalt::kernels::mx_screen_bytes((int) E, dv) / (1 << 20));
     }
-    for (const ExpertLayer& el : pack_.experts)
-        if (el.blob_bytes != (uint64_t) g.n_ff_exp * (g.n_latent / 32) * 17 + (uint64_t) g.n_latent * (g.n_ff_exp / 32) * 17)
-            return fail("experts.layout: a blob is not an MXFP4 [up | down] expert of the geometry");
 
     // [vision] the encoder's weights in page-locked RAM; an encode borrows its buffers from the expert tier's slots
     if (req.vision) {
@@ -624,9 +657,11 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     uint64_t on_card = 0;
     for (const core::ExpertTier::CardSlots& c : tier_->slots_by_card()) on_card += c.bytes;
     const int layers = (int) pack_.experts.size();
-    basalt::log::info("basalt mistral5", "weights: %.2f GiB on the card, experts (MXFP4) %.2f GiB on the cards (%lld of %d a layer), "
+    const bool mxfp4 = std::all_of(pack_.experts.begin(), pack_.experts.end(),
+                                   [](const ExpertLayer& e) { return e.mxfp4(); });
+    basalt::log::info("basalt mistral5", "weights: %.2f GiB on the card, experts (%s) %.2f GiB on the cards (%lld of %d a layer), "
                       "%.2f GiB in RAM, embedding %.2f GiB in %s; context %lld, %s KV%s",
-                      (double) weight_bytes_ / (double) kGiB, (double) on_card / (double) kGiB,
+                      (double) weight_bytes_ / (double) kGiB, mxfp4 ? "MXFP4" : "a GGUF's types", (double) on_card / (double) kGiB,
                       (long long) (tier_->gpu_slots() / layers), g.n_expert, (double) tier_->ram_bytes() / (double) kGiB,
                       (double) V * E * 2 / (double) kGiB, embd_host_ ? "RAM" : "VRAM", (long long) ctx_,
                       kv_name(kv_), mtp_ ? (", MTP drafts " + std::to_string(drafts_)).c_str() : "");
@@ -699,6 +734,11 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     s.shared_ram_ok = true;  // pool replicas may share one canonical RAM expert region (ExpertTier gates it)
     if (layers == (int) std::size(kLayerSlotWeights) || layers == (int) std::size(kLayerSlotWeights) - 1)   // the drafter's block last
         s.layer_weights.assign(std::begin(kLayerSlotWeights), std::begin(kLayerSlotWeights) + layers);
+    else if (layers == (int) std::size(kLayerSlotWeightsFlash) || layers == (int) std::size(kLayerSlotWeightsFlash) - 1) {
+        s.layer_weights.assign(std::begin(kLayerSlotWeightsFlash), std::begin(kLayerSlotWeightsFlash) + layers);
+        // its drafter's block is weighted to stay whole on the main card: a second card takes none of its homes
+        if (mtp_ && layers == g.n_moe + 1) s.peer_layers = g.n_moe;
+    }
     if (g.mtp_layers > 0 && layers == g.n_moe) {   // no drafter: the profile still ranks the drafter's layer too, which the tier drops
         s.profile_layers = g.n_moe + 1;
         s.profile_layer_lo = 0;
@@ -743,7 +783,7 @@ bool Mistral5Model::pack_paired_downs(int rank, std::string& err) {
     if (slots_ > 1) return true;   // batch windows can exceed 32 rows; keep paired layout for solo windows
     namespace mx = basalt::prefill::mxfp8;
     auto fits = [](const Mx8& m) {
-        if (!m.w || m.rows != 3072 || (m.K != 2048 && m.K != 4096 && m.K != 6144 && m.K != 12288)) return false;
+        if (!m.w || !m.mxfp8() || m.rows != 3072 || (m.K != 2048 && m.K != 4096 && m.K != 6144 && m.K != 12288)) return false;
         return mx::dense_paired_shape_fits(m.K, m.rows, m.w);
     };
     size_t max_b = 0;
@@ -806,7 +846,7 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
                           (double) prompt_reserve_bytes_ / 1048576.0, max_off, max_off == 1 ? "" : "s");
     }
     if (dmap_[0]) {   // the head's rows are on the card now
-        kernels::gather_rows(head_[0].w, (int64_t) mx8_bytes(1, head_[0].K), dmap_[0], dhead_[0].rows,
+        kernels::gather_rows(head_[0].w, (int64_t) dense_bytes(head_[0].type, 1, head_[0].K), dmap_[0], dhead_[0].rows,
                              const_cast<uint8_t*>(dhead_[0].w), nullptr);
         if (cudaDeviceSynchronize() != cudaSuccess) return {model::Status::Error, "mistral5: the draft head's rows did not copy"};
     }
