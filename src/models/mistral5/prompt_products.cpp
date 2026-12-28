@@ -16,6 +16,7 @@
 #include "basalt/prefill/mx8_dense.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/pass_plan.hpp"
+#include "models/mistral5/prompt_mmq.hpp"
 #include "models/mistral5/prompt_peer_ping.hpp"
 #include "models/mistral5/session_internal.hpp"
 
@@ -43,6 +44,7 @@ mx::Product PromptPath::one(const Mx8& m, const void* act, int rows) const {
 }
 
 void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st, void* planes) {
+    if (!m.mxfp8()) return mmq_->dense(m, x, rows, y, st);
     if (!planes) planes = y == w_->upd ? out_act_ : act_;
     if (x) mx::quantize_tokens(x, rows, m.K, m.K, planes, st);
     mx8_planes(m, planes, rows, y, st);
@@ -101,6 +103,10 @@ void PromptPath::mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStr
     d.dst = y;
     d.ld_dst = down.rows;
     mx::run(d, st);
+}
+
+void PromptPath::mlp(const Mx8& up, const Mx8& down, const float* x, int rows, float* y, cudaStream_t st) {
+    mmq_->mlp(up, down, x, rows, y, st);
 }
 
 void PromptPath::bf16(const uint16_t* w, int64_t n_out, int64_t K, const float* x, int rows, float* y, int64_t ld_y,
@@ -198,13 +204,18 @@ void PromptPath::quantize_latent(const float* lat, int rows, cudaStream_t st) {
 void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st, bool lat_ready) {
     const Geometry& g = m_.geo();
     const int NE = g.n_expert;
-    if (!lat_ready) quantize_latent(lat, rows, st);
-    if (staging_ && routed_) return experts_routed(l, lat, ids, rows, out, st);
-    if (staging_) cudaStreamWaitEvent(st, copied_[l % banks_], 0);
-    const bool colmajor_dn = m_.tier() && m_.tier()->fmt(l).sparse_down;
-    expert_products(g, eb_, reinterpret_cast<const unsigned long long*>(up_ptrs_ + (size_t) l * NE),
-                    reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE), route_act_, rows, ids, rows,
-                    (int64_t) rows * g.n_used, out, st, colmajor_dn, m_.tier() && m_.tier()->fmt(l).down_sectors);
+    const void** const up = up_ptrs_ + (size_t) l * NE;
+    const void** const dn = dn_ptrs_ + (size_t) l * NE;
+    if (!m_.pack().experts[(size_t) l].mxfp4()) {   // neither a routed read nor beside the mixer (routed_unfit, alloc_scan_fork)
+        mmq_->experts(m_.expert_layout(l), eb_, up, dn, lat, ids, rows, out, staging_ ? copied_[l % banks_] : nullptr, st);
+    } else {
+        if (!lat_ready) quantize_latent(lat, rows, st);
+        if (staging_ && routed_) return experts_routed(l, lat, ids, rows, out, st);
+        if (staging_) cudaStreamWaitEvent(st, copied_[l % banks_], 0);
+        const bool colmajor_dn = m_.tier() && m_.tier()->fmt(l).sparse_down;
+        expert_products(g, eb_, reinterpret_cast<const unsigned long long*>(up), reinterpret_cast<const unsigned long long*>(dn), route_act_,
+                        rows, ids, rows, (int64_t) rows * g.n_used, out, st, colmajor_dn, m_.tier() && m_.tier()->fmt(l).down_sectors);
+    }
     if (l == 0) pass_rows_ += rows;
     if (staging_ && !hold_ && l + 1 == g.n_moe && pass_timed_ && cudaEventRecord(pass_ev_[1], st) == cudaSuccess) timed_rows_ = pass_rows_;
     if (staging_ && !hold_) {
