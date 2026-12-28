@@ -197,7 +197,7 @@ void ffn_input_case(std::mt19937& rng) {
             const size_t at = (size_t) r * E + i;
             const double want = x[at] * inv * n[(size_t) i];
             __half h;
-            std::memcpy(&h, &gh[(size_t) r * E + basalt::kernels::xt::xh_pos(i)], 2);
+            std::memcpy((void*) &h, &gh[(size_t) r * E + basalt::kernels::xt::xh_pos(i)], 2);
             e32.add(gn[at], want), eb.add(bf16(ga[at]), want), eh.add(__half2float(h), want);
         }
     }
