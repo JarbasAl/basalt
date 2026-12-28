@@ -152,7 +152,7 @@ bool PromptPath::begin(cudaStream_t st, std::string& err) {
         stage_n_ = most;
         // zeroed bytes after the last blob: the products' last loads read past it
         const size_t bytes = 2 * (size_t) most * m.stage_slot() + 4096;
-        if (cudaMalloc((void**) &staging_, bytes) == cudaSuccess && cudaMemset(staging_, 0, bytes) == cudaSuccess) break;
+        if (cudaMalloc((void**) &staging_, bytes) == cudaSuccess && cudaMemsetAsync(staging_, 0, bytes, copy_) == cudaSuccess) break;
         cudaGetLastError();
         if (staging_) { cudaFree(staging_); staging_ = nullptr; }
         stage_n_ = 0;
