@@ -133,6 +133,11 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.clamp = (float) num("activation_clamp");
     if (const Json* rbs = kv->get("mistral5.router_bias_space"); rbs && rbs->is_string())
         g.router_bias_logit = (rbs->s == "logit");
+    // the names a pack made by an earlier converter has for the same three facts
+    if (const Json* j = kv->get("mistral5.expert_router_bias_on_logits"); j && j->b) g.router_bias_logit = true;
+    if (const double floor = opt("gdp.decay_floor", 0.0); floor != 0.0) g.gdp.decay_lower_bound = (float) floor;
+    const Json* shortcut = kv->get("mistral5.nextn_shortcut_moe");
+    const bool mtp_after_mixer = shortcut && !shortcut->b;
     g.mtp_layers = (int) opt("nextn_predict_layers", 0);
     g.mtp_depth = (int) opt("nextn_depth", 0);
     if (kv->get("mistral5.vision.block_count")) {
@@ -185,6 +190,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         p.tensors.emplace(name, std::move(r));
     }
 
+    if (mtp_after_mixer) p.tensors.erase("mtp.moe_norm");   // a copy of its ffn_norm there; without it the block routes after its mixer
 
     p.experts_range = p.file.range("experts");
     std::vector<uint8_t> text;
