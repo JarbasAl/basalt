@@ -31,6 +31,18 @@ python3 tools/convert/convert.py \
 `--no-vision` leaves the image encoder out. Nano is 55.15 GiB with vision; Flash 422B is about 224.5 GiB without vision
 (or about 228 GiB with vision).
 
+For one card and less RAM, `flash_node_pack.py` writes a Flash pack whose routed experts are those of a GGUF (IQ2_XXS, IQ2_XS,
+IQ3_XXS or MXFP4, each layer its own types), reading both repositories over HTTP without a local copy:
+
+```sh
+python3 tools/convert/flash_node_pack.py --out models/Mistral-5-Flash-IQ2.basalt \
+  --checkpoint https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview/resolve/main \
+  --experts-gguf https://huggingface.co/REPO/resolve/main/MODEL-00001-of-0000N.gguf
+```
+
+`flash_dense_q5k.py IN OUT --ggml libggml-base.so` then makes its MXFP8 matrices Q5_K, about a third smaller. Packs of either kind
+run on one card, without adapters; a Q5_K head drafts from a draft vocabulary.
+
 - Routed experts: MXFP4 as released (the release's E2M1 values and power-of-two scales, packed bit-exact), each expert
   one blob of its up rows and its down rows (no gate).
 - Projections: where the release stores block-32 power-of-two scales (`qscale_weight` in F32 with BF16 weights, or U8
