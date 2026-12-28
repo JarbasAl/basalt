@@ -14,6 +14,12 @@ using namespace basalt::model::pack_json;
 
 }  // namespace
 
+kernels::NativeExpertLayout expert_layout(const Geometry& g, int gu_type, int d_type) {
+    kernels::NativeExpertLayout L = kernels::native_expert_layout(gu_type, d_type, g.n_latent, g.n_ff_exp);
+    kernels::native_expert_gateless(L, g.clamp);
+    return L;
+}
+
 bool parse_pattern(const std::string& pattern, std::vector<Block>& blocks, int& n_moe, std::string& err) {
     blocks.clear();
     n_moe = 0;
@@ -38,6 +44,39 @@ bool parse_pattern(const std::string& pattern, std::vector<Block>& blocks, int& 
         }
         blocks.push_back(b);
     }
+    return true;
+}
+
+bool read_experts_layout(const std::string& text, Geometry& g, std::vector<ExpertLayer>& experts, std::string& err) {
+    std::istringstream in(text);
+    std::string line;
+    const int n_layers = g.n_moe + (g.mtp_layers > 0 ? 1 : 0);
+    experts.assign((size_t) n_layers, ExpertLayer{});
+    std::vector<bool> seen((size_t) n_layers, false);
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ls(line);
+        long long l, gu, dt;
+        unsigned long long off, by;
+        if (!(ls >> l >> gu >> dt >> off >> by) || l < 0 || l >= n_layers || seen[(size_t) l] ||
+            !kernels::native_expert_supported((int) gu, (int) dt, g.n_latent, g.n_ff_exp)) {
+            err = "experts.layout: bad line '" + line + "'";
+            return false;
+        }
+        const kernels::NativeExpertLayout L = expert_layout(g, (int) gu, (int) dt);
+        if (by != L.bytes) {
+            err = "experts.layout: layer " + std::to_string(l) + "'s experts are not [up | down] blobs of " + std::to_string(L.bytes) + " bytes";
+            return false;
+        }
+        experts[(size_t) l] = {(int) gu, (int) dt, off, by};
+        if (!experts[(size_t) l].mxfp4()) g.gguf_types = true;
+        seen[(size_t) l] = true;
+    }
+    for (int l = 0; l < n_layers; ++l)
+        if (!seen[(size_t) l]) {
+            err = "experts.layout lists no experts for layer " + std::to_string(l);
+            return false;
+        }
     return true;
 }
 
@@ -141,36 +180,16 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
             return false;
         }
         r.offset = sec->offset + t.get("offset")->u64();
+        if (r.type == kTypeQ5K) g.gguf_types = true;
+        if (name == "output") g.head_type = r.type;
         p.tensors.emplace(name, std::move(r));
     }
+
 
     p.experts_range = p.file.range("experts");
     std::vector<uint8_t> text;
     if (!p.file.read("experts.layout", text, err)) return false;
-    std::istringstream in(std::string(text.begin(), text.end()));
-    std::string line;
-    const int n_layers = g.n_moe + (g.mtp_layers > 0 ? 1 : 0);
-    p.experts.assign((size_t) n_layers, ExpertLayer{});
-    std::vector<bool> seen((size_t) n_layers, false);
-    while (std::getline(in, line)) {
-        if (line.empty() || line[0] == '#') continue;
-        std::istringstream ls(line);
-        long long l, gu, dt;
-        unsigned long long off, by;
-        if (!(ls >> l >> gu >> dt >> off >> by) || l < 0 || l >= n_layers || seen[(size_t) l] || gu != kTypeMxfp4 ||
-            dt != kTypeMxfp4) {
-            err = "experts.layout: bad line '" + line + "'";
-            return false;
-        }
-        p.experts[(size_t) l] = {(int) gu, (int) dt, off, by};
-        seen[(size_t) l] = true;
-    }
-    for (int l = 0; l < n_layers; ++l)
-        if (!seen[(size_t) l]) {
-            err = "experts.layout lists no experts for layer " + std::to_string(l);
-            return false;
-        }
-    return true;
+    return read_experts_layout(std::string(text.begin(), text.end()), g, p.experts, err);
 }
 
 }  // namespace basalt::models::mistral5

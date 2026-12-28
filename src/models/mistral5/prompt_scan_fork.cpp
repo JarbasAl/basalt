@@ -17,6 +17,7 @@ bool PromptPath::alloc_scan_fork(bool protect, uint64_t loan_pool, uint64_t marg
     untouched = loan_pool;
     if (!inp_alias_ || boundary_ >= 0 || routed_) return true;   // opened for a routed read: no pass runs in these buffers
     const Geometry& g = m_.geo();
+    if (g.gguf_types) return true;   // their products share one input buffer, so the experts never run beside the mixer
     const uint64_t xq_b = ExpertBufs::hidden_bytes(g, rows_);
     const uint64_t ex_b = (uint64_t) rows_ * g.n_used * g.n_latent * sizeof(float);
     const uint64_t floor_m = m_.tier()->free_floor() + margin;

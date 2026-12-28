@@ -42,11 +42,13 @@ constexpr int kMaxDrafts = 3;
 // are given rows kDraftCtxMin at a time
 constexpr int64_t kDraftCtxRows = 512, kDraftCtxPromptRows = 384, kDraftCtxMin = 4;
 
-/// An MXFP8 matrix (type 46) [rows][K] on the card.
+/// A dense matrix [rows][K] on the card: MXFP8, or Q5_K in a pack of a GGUF's types.
 struct Mx8 {
     const uint8_t* w = nullptr;
     int64_t rows = 0, K = 0;
     bool paired = false;
+    int type = kTypeMxfp8;
+    bool mxfp8() const { return type == kTypeMxfp8; }
 };
 /// A BF16 matrix [rows][K] on the card.
 struct Bf16 {
@@ -119,6 +121,11 @@ public:
     /// The adapters served beside the weights; null: none.
     const adapter::Bank* adapters() const { return pack_.geo.adapter_rank > 0 ? &bank_ : nullptr; }
     const Geometry& geo() const { return pack_.geo; }
+    /// The blob of an expert of layer `l` (the MTP block's: n_moe), in the types the pack holds it in.
+    basalt::kernels::NativeExpertLayout expert_layout(int l) const {
+        const ExpertLayer& e = pack_.experts[(size_t) l];
+        return mistral5::expert_layout(pack_.geo, e.gu_type, e.d_type);
+    }
     /// A card's share of the geometry: geo() on one card or peer; in --gpu-mode tensor the DeltaProduct heads, the attention
     /// heads and the MLP width halved.
     const Geometry& local_geo() const { return local_geo_; }
@@ -134,6 +141,7 @@ public:
     /// (draft_map null).
     const Mx8& draft_head(int rank = 0) const { return dmap_[rank] ? dhead_[rank] : head_[rank]; }
     const int32_t* draft_map(int rank = 0) const { return dmap_[rank]; }
+    /// The draft head's 2-bit copy (null: a head that is not MXFP8 has none).
     const uint8_t* head_screen(int rank = 0) const { return head_screen_[rank]; }
     /// The main head's 2-bit verify proxy (mx_vhead; null: none).
     const uint8_t* vproxy(int rank = 0) const { return vproxy_[rank]; }
@@ -393,7 +401,7 @@ uint64_t vhead_bytes(const Geometry& g, const std::vector<ExpertLayer>& experts,
 /// head), cut to a multiple of 16, with the list's `path` and a `note` on a list skipped. A non-empty return is the error.
 std::string read_draft_ids(const Geometry& g, std::vector<int32_t>& ids, std::string& path, std::string& note);
 /// What of the pack --gpu-mode tensor does not compute (the router's bias on the logits, a floor on the decay, a drafter
-/// routing after its mixer), or empty when it runs the pack.
+/// routing after its mixer, a GGUF's types), or empty when it runs the pack.
 std::string tensor_unsupported(const Pack& p);
 /// The device bytes the MTP head takes beside the weights: the draft head's rows, their map and the spare rows' staging
 /// (`ids` tokens in the list, 0 for the whole head, which takes no rows of its own) and the 2-bit copy of its rows.

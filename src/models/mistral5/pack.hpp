@@ -3,6 +3,7 @@
 #pragma once
 
 #include "basalt/core/model_file.hpp"
+#include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/models/mistral5/kernels.hpp"
 
 #include <cstdint>
@@ -13,9 +14,13 @@
 namespace basalt::models::mistral5 {
 
 /// The numbers of the tensor types a pack stores.
-constexpr int kTypeF32 = 0, kTypeBF16 = 30, kTypeMxfp4 = 39, kTypeMxfp8 = 46;
+constexpr int kTypeF32 = 0, kTypeQ5K = 13, kTypeBF16 = 30, kTypeMxfp4 = 39, kTypeMxfp8 = 46;
 /// Bytes of an MXFP8 matrix [rows][K] (K a multiple of 128): per 128 values 4 UE8M0 scales, then 128 E4M3 codes.
 inline uint64_t mx8_bytes(int64_t rows, int64_t K) { return (uint64_t) rows * (uint64_t) (K / 128) * 132; }
+/// Bytes of a dense matrix [rows][K] of `type`: MXFP8, or Q5_K (K a multiple of 256; 176 bytes per 256 values).
+inline uint64_t dense_bytes(int type, int64_t rows, int64_t K) {
+    return type == kTypeQ5K ? (uint64_t) rows * (uint64_t) (K / 256) * 176 : mx8_bytes(rows, K);
+}
 
 /// A sublayer's mixer, by the pattern's letter: M a DeltaProduct, * a sparse attention, - a dense MLP.
 enum class Kind : int { Gdp, Sdsa, Mlp };
@@ -53,6 +58,8 @@ struct Geometry {
     int v_layers = 0, v_width = 0, v_ff = 0, v_heads = 0, v_patch = 0, v_image = 0, v_merge = 0;
     float v_theta = 10000.f;
     int img_token = 10, img_break = 12, img_end = 13;
+    int head_type = kTypeMxfp8;   ///< the output matrix's type
+    bool gguf_types = false;      ///< some experts or dense matrices are in a GGUF's types: their prompt products run on MMQ
     int adapter_rank = 0;   ///< the highest rank an adapter has at a place; 0: the start has none
 
     int sdsa_layers() const {
@@ -78,6 +85,7 @@ struct TensorRef {
 struct ExpertLayer {
     int gu_type = 0, d_type = 0;
     uint64_t offset = 0, blob_bytes = 0;   ///< offset inside the experts section
+    bool mxfp4() const { return gu_type == kTypeMxfp4 && d_type == kTypeMxfp4; }
 };
 
 struct Pack {
@@ -93,8 +101,15 @@ struct Pack {
     }
 };
 
+/// An expert's blob [up | down] of the geometry in these types, with its squared-ReLU's cap.
+kernels::NativeExpertLayout expert_layout(const Geometry& g, int gu_type, int d_type);
+
 /// The blocks of a layer pattern (M, *, - and E letters); false with `err` on a letter or order this engine does not run.
 bool parse_pattern(const std::string& pattern, std::vector<Block>& blocks, int& n_moe, std::string& err);
+
+/// The experts.layout section's lines (layer, up type, down type, offset, blob bytes): every layer once, in types the kernels take,
+/// its blobs the size of the geometry's two matrices. Sets g.gguf_types when a layer is not MXFP4.
+bool read_experts_layout(const std::string& text, Geometry& g, std::vector<ExpertLayer>& experts, std::string& err);
 
 /// Opens the pack and fills `p`. False with `err` when it is not a Mistral 5 pack, is malformed or has a layout this engine
 /// does not run.

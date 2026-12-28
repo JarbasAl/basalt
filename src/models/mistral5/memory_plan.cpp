@@ -491,7 +491,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
                                                      req.gpus.mode == program::GpuMode::Peer ? &peers : nullptr);
     // the routed reads' host room, where the start opens it (PromptPath::routed_fits, routed_measure): from what the tier, its spare
     // places and the buffers above leave of the RAM
-    if (p.why.empty() && p.cards.size() == 1 && !req.reproducible && !req.diag_tier_frozen && fit.file == 0 && fit.start < g.n_expert) {
+    if (p.why.empty() && p.cards.size() == 1 && !g.gguf_types && !req.reproducible && !req.diag_tier_frozen && fit.file == 0 && fit.start < g.n_expert) {
         const RoutedRoom room = routed_room(g.n_expert, g.n_used, g.n_latent);
         const uint64_t spare = fit.main > 0 ? fit.one_each_ram : 0;
         if (routed_room_opens(core::ram_tier_room(hm, t.ram_reserve, true, core::plan_reserve(t.ram_reserve) - t.ram_reserve),
