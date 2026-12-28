@@ -58,7 +58,8 @@ bool read_experts_layout(const std::string& text, Geometry& g, std::vector<Exper
         std::istringstream ls(line);
         long long l, gu, dt;
         unsigned long long off, by;
-        if (!(ls >> l >> gu >> dt >> off >> by) || l < 0 || l >= n_layers || seen[(size_t) l] ||
+        // NVFP4 experts have a scale each behind their matrices, which the prompt's products leave out
+        if (!(ls >> l >> gu >> dt >> off >> by) || l < 0 || l >= n_layers || seen[(size_t) l] || gu == kTypeNvfp4 || dt == kTypeNvfp4 ||
             !kernels::native_expert_supported((int) gu, (int) dt, g.n_latent, g.n_ff_exp)) {
             err = "experts.layout: bad line '" + line + "'";
             return false;

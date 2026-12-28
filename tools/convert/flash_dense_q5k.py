@@ -84,7 +84,8 @@ def main():
             jobs = [(ck.t[s], r, min(n, r + ROWS_PER_JOB), cols) for s, n in zip(srcs, rows) for r in range(0, n, ROWS_PER_JOB)]
             size = sum(rows) * cols // BLOCK_VALUES * BLOCK_BYTES
             parts.append(mf.Stream(size, F.S.bounded_imap(pool, rows_q5k, iter(jobs), 2 * a.workers)))
-        w = mf.ModelWriter(a.out, exclusive=True)
+        part_file = a.out + ".part"   # OUT exists only when it is whole; the next run writes over a part
+        w = mf.ModelWriter(part_file)
         for name in old.names():
             if name not in ("gguf", "meta"):
                 w.add_file(name, *old.at(name))
@@ -96,6 +97,7 @@ def main():
         meta["name"] = f"{meta.get('name', '')}, Q5_K dense"
         w.add_bytes("meta", json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode())
         w.close()
+        os.rename(part_file, a.out)
     print(f"done: {len(made)} matrices as Q5_K, {os.path.getsize(a.out) / 2**30:.2f} GiB in {time.time() - t0:.0f} s -> {a.out}")
 
 
