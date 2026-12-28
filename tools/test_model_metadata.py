@@ -166,8 +166,8 @@ def test_context_and_pack_follow_the_docs():
         else:
             assert "own" in context, (m["id"], context)
         linked = re.findall(r"https://huggingface\.co/[^)\s]+", pack)
-        if m["pack"] is None:
-            assert not linked, m["id"]
+        if m["pack"] is None:   # a guide of several models links only the packs of the others
+            assert set(linked) <= {o["pack"] for o in MODELS if o["guide"] == m["guide"]}, m["id"]
         else:
             assert m["pack"] in linked, m["id"]
         numbers = re.findall(r"\bto (\d{1,3}(?:,\d{3})+)", index_columns()[m["guide"]]["Context"])
