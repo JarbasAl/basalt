@@ -91,10 +91,11 @@ bool ExpertTier::shared_try_open(uint64_t host_room) {
         mix((uint64_t) (uint32_t) s_.layers[(size_t) l].d_type);
         // The remaining format predicates init_sparse_down checks are functions of the spec fields mixed here
         // and above (types, dims, blob size) plus relu2/clamp, which set the gateless layout and down_off/tail:
-        // bind those two floats by bit pattern so a layout disagreement cannot attach either.
+        // bind the gateless flag and those two floats by bit pattern so a layout disagreement cannot attach either.
         uint32_t relu2_bits = 0, clamp_bits = 0;
-        std::memcpy(&relu2_bits, &s_.layers[(size_t) l].relu2, sizeof(relu2_bits));
+        std::memcpy(&relu2_bits, &s_.layers[(size_t) l].relu2_cap, sizeof(relu2_bits));
         std::memcpy(&clamp_bits, &s_.layers[(size_t) l].clamp, sizeof(clamp_bits));
+        mix(s_.layers[(size_t) l].relu2 ? 1 : 0);
         mix(relu2_bits);
         mix(clamp_bits);
     }

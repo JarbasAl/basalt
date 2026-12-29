@@ -690,7 +690,8 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
         lay.d_type = el.d_type;
         lay.offset = el.offset;
         lay.blob_bytes = el.blob_bytes;
-        lay.relu2 = g.clamp;
+        lay.relu2 = true;
+        lay.relu2_cap = g.clamp;
         s.layers.push_back(lay);
     }
     s.path = req.paths.front();

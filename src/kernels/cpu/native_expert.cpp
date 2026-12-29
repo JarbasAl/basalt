@@ -325,6 +325,7 @@ bool native_fmt(int gu_type, int d_type, int64_t n_embd, int64_t n_ff, NativeFmt
 }
 
 void native_fmt_gateless(NativeFmt& f, float cap) {
+    f.relu2 = true;
     f.relu2_cap = cap;
     f.up_off = 0;
     f.down_off = f.up_row * (size_t) f.n_ff;
@@ -383,8 +384,9 @@ void native_quant_h(const NativeFmt& f, const float* h, void* dst) {
 
 void native_gu_rows(const NativeFmt& f, const uint8_t* blob, const void* const* act, int nt, float* const* ff,
                     int r0, int r1) {
-    if (f.relu2_cap > 0.f) {   // gateless: the up rows as a down product over n_embd, then the squared ReLU in place
+    if (f.relu2) {   // gateless: the up rows as a down product over n_embd, then the squared ReLU in place
         NativeFmt u = f;
+        u.relu2 = false;
         u.relu2_cap = 0.f;
         u.down_sectors = false;
         u.d_type = f.up_type;
@@ -393,14 +395,14 @@ void native_gu_rows(const NativeFmt& f, const uint8_t* blob, const void* const* 
         u.down_off = f.up_off;
         u.n_ff = u.n_ffk = f.n_embd;
         u.n_embd = f.n_ff;
-        u.tail = 0;
+        u.bytes = f.bytes - (f.tail ? 8 : 0);   // the down product reads its scale at +8 of the tail, the up scale is at +0
         native_down_rows(u, blob, act, nt, ff, r0, r1);
         const float c = f.relu2_cap;
         for (int t = 0; t < nt; ++t)
             for (int r = r0; r < r1; ++r) {
-                // The positive cap preserves the sign. A nonpositive row squares to +0 after ReLU.
+                // The positive cap preserves the sign. A nonpositive row squares to +0 after ReLU; cap 0 is a plain ReLU.
                 const float x = ff[t][r];
-                const float v = x <= 0.f && std::isfinite(c) ? 0.f : c * std::tanh(x / c);
+                const float v = c <= 0.f ? std::max(x, 0.f) : x <= 0.f && std::isfinite(c) ? 0.f : c * std::tanh(x / c);
                 ff[t][r] = v * v;
             }
         return;

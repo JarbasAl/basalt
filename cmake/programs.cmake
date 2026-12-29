@@ -151,6 +151,11 @@ if(BUILD_TESTING)
   endif()
   basalt_cpu_test(NAME tokenizer_test COMMAND tokenizer_test)
   set_tests_properties(tokenizer_test PROPERTIES TIMEOUT 60)
+  # the tekken split (Nemotron 3, Pixtral) against the pieces Python's regex gives for the checkpoint's own expression
+  add_executable(pretok_tekken_test tests/program/pretok_tekken_test.cpp)
+  target_include_directories(pretok_tekken_test PRIVATE src/program/tokenizer)
+  target_link_libraries(pretok_tekken_test PRIVATE tokenizer warnings)
+  basalt_cpu_test(NAME pretok_tekken_test COMMAND pretok_tekken_test)
 endif()
 # basalt-bench starts the engine, so it waits for it (add_dependencies below). Its sources are
 # an object library, which does not wait: on a clean build they compile beside the engine's, not after its link.

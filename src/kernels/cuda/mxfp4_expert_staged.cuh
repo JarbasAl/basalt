@@ -348,7 +348,7 @@ native_gu_relu2_halfwarp_kernel(const unsigned long long* __restrict__ grp_ptr, 
 }
 
 inline bool mxfp4_gu_relu2_halfwarp_usable(const NativeExpertLayout& L) {
-    return L.gu_type == 39 && L.up_type == 39 && L.n_embd == 768 && L.up_row == 408 && L.n_ff % 32 == 0 &&
+    return L.gu_type == 39 && L.up_type == 39 && L.relu2_cap > 0.0f && L.n_embd == 768 && L.up_row == 408 && L.n_ff % 32 == 0 &&
            L.up_off % 16 == 0 && L.bytes % 16 == 0;
 }
 
