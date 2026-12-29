@@ -300,6 +300,7 @@ void NemotronSession::finish_pending() {
 }
 
 void NemotronSession::reset_states() {
+    snap_valid_ = false;   // a snapshot belongs to the conversation that ends here
     const Geometry& g = g_;
     const int nm = g.count('M');
     if (ssm_state_) cudaMemsetAsync(ssm_state_, 0, (size_t) nm * g.ssm_heads * g.ssm_head_dim() * g.ssm_state * sizeof(float), stream_);
