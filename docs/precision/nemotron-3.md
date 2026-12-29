@@ -31,7 +31,7 @@ Where Nemotron 3 rounds. Guide: [Nemotron 3](../models/nemotron-3.md). Method: t
 A drafted window's rows go through the same layers as plain decoding's; its first row's Mamba-2 state is the one a
 dropped draft goes back to, bit for bit (`nemotronh_ops_parity`). Two rows in one window take the decode products
 with two columns, whose sums are the same per column, and the experts the tier places where it likes, so drafted
-output equals plain output where the placement does; the three short prompts above gave the same greedy text.
+output equals plain output where the placement does; the three short prompts below gave the same greedy text.
 
 ## Against the reference
 

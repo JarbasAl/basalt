@@ -17,7 +17,7 @@ struct SelectScratch {
     int le[kMaxExpert];
     float thr;
     int n;
-    float sel[16];
+    float sel[kMaxPick];
 };
 
 // Stage: one token, one thread per expert. An expert's rank counts the experts ahead of it (higher biased score, or

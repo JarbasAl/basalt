@@ -552,7 +552,10 @@ bool NemotronSession::moe(int layer, const float* normed, float* out, int T, std
         if (n_fetched) {
             fetched.start[ngf] = nef;
             fetched.ng[0] = ngf;
-            if (!tier->await_fetch(stream_, err)) return false;
+            if (!tier->await_fetch(stream_, err)) {
+                if (cpu) tier->finish_cpu();   // the pool still writes the host rows
+                return false;
+            }
             if (ngf) gpu_share(fetched, ngf, nef, plan_dev_[1]);
         }
         core::JoinWord jw;
@@ -624,6 +627,9 @@ bool NemotronSession::run_span(const int32_t* tokens, int T, int64_t pos, std::s
               "-token cache";
         return false;
     }
+    // a promotion under way leaves the expert it replaces without a copy until it lands, and the span reads the copies
+    finish_pending();
+    if (core::ExpertTier* tier = model_.tier()) tier->settle();
     cur_ = ws_.get();
     wide_ = true;
     bool ok = embed(tokens, T, sx_, err);
@@ -803,6 +809,20 @@ bool NemotronSession::layers(int T, int64_t pos, int logit_rows, std::string& er
     return ck(cudaGetLastError(), "the forward pass", err);
 }
 
+// The Mamba-2 states and conv histories at `pos`: when the last window's draft was dropped they go back to where its first
+// row left them. A decode window and a prompt chunk both start here, because a reply can end on a dropped draft.
+void NemotronSession::drop_draft(int64_t pos) {
+    if (mtp_ && snap_valid_ && pos == last_pos0_ + 1) {
+        const Geometry& g = g_;
+        const int nm = g.count('M');
+        cudaMemcpyAsync(ssm_state_, ssm_snap_, (size_t) nm * g.ssm_heads * g.ssm_head_dim() * g.ssm_state * sizeof(float),
+                        cudaMemcpyDeviceToDevice, stream_);
+        cudaMemcpyAsync(conv_hist_, conv_snap_, (size_t) nm * std::max(g.ssm_conv - 1, 0) * g.conv_dim() * sizeof(float),
+                        cudaMemcpyDeviceToDevice, stream_);
+    }
+    snap_valid_ = false;
+}
+
 model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "nemotronh: an empty decode window"};
     if (r.sampling && r.sampling->penalty_last_n > 0)
@@ -815,16 +835,7 @@ model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
         mtp_next_ = 0;
         last_pos0_ = -1;
     }
-    if (mtp_ && snap_valid_ && r.pos == last_pos0_ + 1) {
-        // the last window's draft was dropped: the states go back to where its first row left them
-        const Geometry& g = g_;
-        const int nm = g.count('M');
-        cudaMemcpyAsync(ssm_state_, ssm_snap_, (size_t) nm * g.ssm_heads * g.ssm_head_dim() * g.ssm_state * sizeof(float),
-                        cudaMemcpyDeviceToDevice, stream_);
-        cudaMemcpyAsync(conv_hist_, conv_snap_, (size_t) nm * std::max(g.ssm_conv - 1, 0) * g.conv_dim() * sizeof(float),
-                        cudaMemcpyDeviceToDevice, stream_);
-    }
-    snap_valid_ = false;
+    drop_draft(r.pos);
     std::string err;
     snap_rows_ = mtp_ && r.n_tokens >= 2;
     const bool ran = run(r.tokens, r.n_tokens, r.pos, rows, err);
@@ -887,7 +898,7 @@ model::Result NemotronSession::prefill_chunk(const model::PrefillRequest& r) {
         mtp_next_ = 0;
         last_pos0_ = -1;
     }
-    snap_valid_ = false;
+    drop_draft(r.pos);
     std::string err;
     for (int done = 0; done < r.n_tokens;) {
         const int left = r.n_tokens - done;

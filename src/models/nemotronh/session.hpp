@@ -95,6 +95,7 @@ private:
     /// The CPU's share of the last decode MoE layer, left running while the host queued what follows: waited for, its
     /// word raised, its misses promoted.
     void finish_pending();
+    void drop_draft(int64_t pos);
     const DevTensor* need(int layer, const char* suffix, std::string& err) const;
 
     NemotronModel& model_;
