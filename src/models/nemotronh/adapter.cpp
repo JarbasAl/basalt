@@ -29,9 +29,7 @@ namespace {
 
 class Adapter final : public model::ModelAdapter {
 public:
-    explicit Adapter(const char* name) : name_(name) {}
-
-    const char* arch() const override { return name_; }
+    const char* arch() const override { return kArch; }
     std::string validate(const GgufFile& g) const override { return validate_meta(g); }
     model::ModelDesc describe(const GgufFile& g) const override { return describe_meta(g); }
     std::unique_ptr<model::LoadedModel> make_model() const override { return std::make_unique<NemotronModel>(); }
@@ -55,9 +53,6 @@ public:
     model::TokenNames token_names() const override { return {{"<|im_end|>"}, "<|im_start|>", "", "", "assistant", "system"}; }
 
     program::grammar::ToolForm tool_form() const override { return program::qwen_tool_form(); }
-
-private:
-    const char* name_;
 };
 
 }  // namespace
@@ -66,8 +61,8 @@ std::unique_ptr<model::ModelAdapter> make_adapter() {
     // A pack keeps the GGUF's own `general.architecture` in its gguf_kv, which is what the registry looks an adapter up
     // by: the same adapter answers to the MoE and the dense spelling.
     for (const char* a : {kGgufArch, kGgufArchDense})
-        if (model::find_adapter(a) == nullptr) model::register_adapter(std::make_unique<Adapter>(a));
-    return std::make_unique<Adapter>(kArch);
+        if (model::find_adapter(a) == nullptr) model::register_adapter(std::make_unique<Adapter>(), a);
+    return std::make_unique<Adapter>();
 }
 
 }  // namespace basalt::models::nemotronh

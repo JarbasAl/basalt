@@ -101,6 +101,9 @@ int main(int argc, char** argv) {
     // and under the architectures a pack keeps from the GGUF it was converted from (the MoE and the dense spelling)
     check(model::find_adapter("nemotron_h_moe") != nullptr, "nemotronh also answers to nemotron_h_moe");
     check(model::find_adapter("nemotron_h") != nullptr, "nemotronh also answers to nemotron_h");
+    for (const char* name : {"nemotron_h_moe", "nemotron_h"})
+        check(model::find_adapter(name) != nullptr && model::find_flag("--spec", model::find_adapter(name)->arch()) != nullptr,
+              "a pack that keeps the GGUF's architecture takes --spec");
     built += 2;
 #else
     expect("nemotronh", false);
