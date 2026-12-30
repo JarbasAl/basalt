@@ -23,8 +23,18 @@ The converter keeps the type of each tensor. It leaves out the MTP layer.
 
 ## Run
 
+Save this as `basalt_config.json` in the Basalt folder:
+
+```json
+{
+  "version": 2,
+  "models": [{ "model": "Xing4.1-Flash.basalt", "alias": "xing", "gpu": 0, "max-context": 32768 }],
+  "server": { "port": 8080 }
+}
+```
+
 ```sh
-python3 serve/openai_server.py --model Xing4.1-Flash.basalt --max-context 32768
+bin/basalt serve --config basalt_config.json
 ```
 
 The card holds the dense tensors and as many experts as fit. The CPU computes the other experts from RAM.
