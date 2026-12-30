@@ -21,6 +21,9 @@ The converter keeps the type of each tensor. It leaves out the MTP layer.
 | Per-head matrices (`attn_k_b`, `attn_v_b`) | F32, BF16, Q8_0 |
 | Norms, router | F32 |
 
+A 2-bit GGUF made with IQ2_XS experts has Q8_0 for all the other matrices (`token_embd`, `output`, the per-head
+matrices and the indexer included) and F32 for the vectors and the router's gate.
+
 ## Run
 
 Save this as `basalt_config.json` in the Basalt folder:
@@ -41,6 +44,11 @@ The card holds the dense tensors and as many experts as fit. The CPU computes th
 The CPU rounds an expert's input differently from the card. Thus a run with experts in RAM can pick another token
 where two tokens are close, and it can differ from the run before.
 
+A prompt of 64 tokens or more goes through the prompt path: spans of up to 4,096 tokens, one layer at a time, in
+chunks of 256. The card computes all routed experts of a span, also the experts that are in RAM. The prompt path
+needs the MMQ products for every matrix that is not F32 or BF16. If one is missing, the server says so and reads
+prompts in windows of 8 tokens.
+
 The caches of the full context are allocated at start: 52 KiB per token for Xing4.1 Flash. The default context is
 32,768 tokens.
 
@@ -48,7 +56,6 @@ The caches of the full context are allocated at start: 52 KiB per token for Xing
 
 - One card and one conversation.
 - No drafter and no checkpoints.
-- A prompt is read in windows of 8 tokens. There is no prompt path for long prompts.
 - No repetition penalties.
 - Layer 0 must have an indexer. A layer without one uses the selection of the last layer that has one.
 
@@ -68,5 +75,9 @@ that file and 100 random tokens.
 | Control: a pack with the router's bias set to zero | 0.59 |
 
 The final difference comes from the two programs' activation rounding in the quantized experts.
+
+The prompt path was compared with the windows of 8 tokens on the same kind of file. The experts round their input
+differently in the two paths, and both are about 1e-2 from exact arithmetic. With expert outputs set to zero, the
+two paths give the same log-probabilities.
 
 The `mladsa_parity` test compares each kernel with a double-precision CPU reference.
