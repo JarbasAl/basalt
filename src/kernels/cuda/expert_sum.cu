@@ -1,5 +1,5 @@
-// src/kernels/cuda/expert_rows.cu - see expert_rows.hpp.
-#include "basalt/kernels/expert_rows.hpp"
+// src/kernels/cuda/expert_sum.cu - see expert_sum.hpp.
+#include "basalt/kernels/expert_sum.hpp"
 
 #include <cstring>
 

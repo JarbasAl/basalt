@@ -52,7 +52,7 @@ class Ggml:
 def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(layers="FSSSFS", dense_layers=2, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
-                           experts="Q8_0", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
+                           experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
                            seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0)
     for k, v in over.items():
         setattr(o, k, v)
@@ -164,7 +164,7 @@ def write(path, o, quantize=None) -> dict:
         e = o.experts_n
         put(p + "ffn_gate_exps.weight", rand((e, o.ff_expert, n), 1.0 / np.sqrt(n)), o.experts)
         put(p + "ffn_up_exps.weight", rand((e, o.ff_expert, n), 1.0 / np.sqrt(n)), o.experts)
-        put(p + "ffn_down_exps.weight", rand((e, n, o.ff_expert), 1.0 / np.sqrt(o.ff_expert)), o.experts)
+        put(p + "ffn_down_exps.weight", rand((e, n, o.ff_expert), 1.0 / np.sqrt(o.ff_expert)), o.experts_down or o.experts)
         matrix(p + "ffn_gate_shexp.weight", o.ff_shared, n, dense)
         matrix(p + "ffn_up_shexp.weight", o.ff_shared, n, dense)
         matrix(p + "ffn_down_shexp.weight", n, o.ff_shared, dense)

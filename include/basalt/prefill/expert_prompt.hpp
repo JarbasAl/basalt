@@ -7,7 +7,7 @@
 // experts in order.
 #pragma once
 
-#include "basalt/kernels/expert_rows.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 #include "basalt/kernels/iq_kernels.hpp"   // NativeExpertLayout
 #include "basalt/prefill/moe_mmq.hpp"
 

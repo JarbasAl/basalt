@@ -1,11 +1,11 @@
 // src/models/nemotronh/kernels/ops.hpp - the nemotronh layers' own kernels: the Mamba-2 mixer (its causal conv, the
 // selective scan, the gated group norm), attention over 128-wide heads with no positional encoding and relu^2; the expert
-// block's kernels are basalt/kernels/expert_rows.hpp's.
+// block's kernels are basalt/kernels/expert_sum.hpp's.
 //
 // Every activation is fp32 and every pointer device memory unless said otherwise; `stream` orders the launches.
 #pragma once
 
-#include "basalt/kernels/expert_rows.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 
 #include <cuda_runtime.h>
 
