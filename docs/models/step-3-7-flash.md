@@ -1,0 +1,54 @@
+# Step 3.7 Flash
+
+Architecture id `gqamoe`, file architecture `step35`. What it supports next to the others: [models](index.md).
+
+## Layers
+
+45 layers, hidden 4,096, heads of 128 values. Each layer is `x + attention(rms_norm(x))` then `x + ffn(rms_norm(x))`.
+
+- Every fourth layer (0, 4, ... 44) attends to all earlier positions: 64 query heads over 8 KV heads, rotary
+  encoding on the first half of each head with the file's llama3-scaled frequencies.
+- The other layers attend to the last 512 positions: 96 query heads over 8 KV heads, rotary encoding on all of each
+  head.
+- Queries and keys have an RMS norm per head. A sigmoid gate per head scales the attention output.
+- The first 3 layers have a dense SwiGLU MLP (11,264 wide). The others have 288 experts, a sigmoid router with a
+  correction bias that takes 8, normalized weights scaled by 3.0, and one shared expert (1,280 wide).
+- Layers 43 and 44 clamp the SwiGLU gate and up values.
+
+The KV cache is FP16. A full layer keeps the whole context, a sliding layer keeps a ring of 1,024 cells.
+
+## Pack
+
+No published pack. Convert a GGUF, split or whole:
+
+```sh
+python3 tools/convert/convert.py --gguf Step-3.7-Flash-UD-IQ3_XXS-00001-of-00004.gguf --out Step-3.7-Flash-UD-IQ3_XXS.basalt
+```
+
+The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The router tensors must
+be F32. The projections must have an MMQ product for the prompt path (without it the engine reads prompts in windows
+of 8 tokens).
+
+## Running
+
+- One card (`--gpu-mode` peer and split are refused) and one conversation slot.
+- The routed experts live in the expert tier: in RAM, with the copies the card has room for. The dense layers, the
+  caches and the window scratch stay on the card.
+- A window is at most 8 tokens. A prompt is read a layer at a time over spans of up to 8,192 tokens: the dense parts
+  in chunks of 512 rows, the routed experts once for each layer.
+- The session keeps no checkpoints. A request that goes back further than 512 positions reads its prompt from the
+  start.
+- No drafter.
+- The default `--vram-reserve-mib` is 3 GiB.
+
+## Chat
+
+The server renders the pack's chat template. Turns are `<|im_start|>` ROLE, closed by `<|im_end|>`. The model always
+opens a `<think>` block: a request that turns thinking off gets effort `low`. `reasoning_effort` writes a
+`Reasoning: ...` line in the system turn. Tools are called as `<tool_call><function=NAME><parameter=P>` blocks.
+
+## Known differences from llama.cpp
+
+A clamped routed expert computes `silu(min(g, L))`, and llama.cpp computes `min(silu(g), L)`. With `L = 7` they
+differ only when a gate value is above about 7.006, by less than 0.1 % of that value. The dense and shared-expert
+MLPs compute `min(silu(g), L)`.
