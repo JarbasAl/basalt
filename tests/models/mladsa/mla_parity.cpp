@@ -1,0 +1,339 @@
+// tests/models/mladsa/mla_parity.cpp - the mladsa kernels against double CPU references at Xing4.1's geometry: the latent
+// cache write and the query split with their YaRN rotation, the per-head matrices, the attention over selected cells (and
+// the same tokens one at a time, which must give the same bits) and the indexer's norm and rotation. Ends with each
+// kernel's time per call.
+#include "models/mladsa/kernels/mla.hpp"
+
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <vector>
+
+using namespace basalt::models::mladsa;
+namespace bk = basalt::kernels;
+
+namespace {
+
+int failures = 0;
+std::mt19937 rng(7);
+
+std::vector<float> rnd(size_t n, float scale = 1.f) {
+    std::normal_distribution<float> nd(0.f, scale);
+    std::vector<float> v(n);
+    for (auto& x : v) x = nd(rng);
+    return v;
+}
+
+template <class T>
+T* dev(const std::vector<T>& h) {
+    T* d = nullptr;
+    cudaMalloc((void**) &d, std::max<size_t>(h.size(), 1) * sizeof(T));
+    cudaMemcpy(d, h.data(), h.size() * sizeof(T), cudaMemcpyHostToDevice);
+    return d;
+}
+
+template <class T>
+std::vector<T> host(const T* d, size_t n) {
+    std::vector<T> h(n);
+    cudaDeviceSynchronize();
+    cudaMemcpy(h.data(), d, n * sizeof(T), cudaMemcpyDeviceToHost);
+    return h;
+}
+
+void report(const char* what, const std::vector<float>& got, const std::vector<double>& ref, double tol) {
+    double num = 0, den = 0, mx = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double d = got[i] - ref[i];
+        num += d * d;
+        den += ref[i] * ref[i];
+        mx = std::max(mx, std::fabs(d));
+    }
+    const double rel = std::sqrt(num / std::max(den, 1e-300));
+    const bool ok = rel < tol && std::isfinite(rel);
+    std::printf("%-44s rel %.2e  max abs %.2e  %s\n", what, rel, mx, ok ? "ok" : "FAIL");
+    failures += !ok;
+}
+
+constexpr float kBase = 1e5f, kFactor = 32.f, kOrig = 32768.f;
+
+Rope rope() {
+    bk::RopeScaling rs;
+    rs.type = bk::RopeScalingType::YaRN;
+    rs.freq_base = kBase;
+    rs.factor = kFactor;
+    rs.orig_ctx = kOrig;
+    rs.ext_factor = 1.0;
+    rs.attn_factor = 1.0 / (1.0 + 0.1 * std::log(32.0));
+    Rope r;
+    r.freq_base = kBase;
+    r.scaling = rs.kernel_args(kRope);
+    return r;
+}
+
+// ggml's rope_yarn in double: the angle of pair `pair` at `pos`, the magnitude coming out at 1
+double angle(int64_t pos, int pair) {
+    const double extrap = (double) pos * std::pow((double) kBase, -2.0 * pair / kRope);
+    const auto corr = [](double n_rot) {
+        return std::floor(kRope * std::log(kOrig / (n_rot * 2 * M_PI)) / (2 * std::log((double) kBase)));
+    };
+    const double lo = std::max(0.0, corr(32.0));
+    const double hi = std::min((double) kRope - 1, std::ceil(kRope * std::log(kOrig / (2 * M_PI)) / (2 * std::log((double) kBase))));
+    const double y = (pair - lo) / std::max(0.001, hi - lo);
+    const double mix = 1.0 - std::min(1.0, std::max(0.0, y));
+    return extrap / kFactor * (1 - mix) + extrap * mix;
+}
+
+void rot(double a, double b, double th, double& x, double& y) {
+    x = a * std::cos(th) - b * std::sin(th);
+    y = a * std::sin(th) + b * std::cos(th);
+}
+
+std::vector<float> f16_row(const std::vector<float>& v) {
+    std::vector<float> out(v.size());
+    for (size_t i = 0; i < v.size(); ++i) out[i] = __half2float(__float2half(v[i]));
+    return out;
+}
+
+void check_latent_write() {
+    const int T = 8;
+    const int64_t pos = 40000;
+    const float eps = 1e-5f;
+    auto x = rnd((size_t) T * kRowValues), w = rnd(kLatent, 0.3f);
+    float *dx = dev(x), *dw = dev(w);
+    std::vector<uint16_t> zero((size_t) (pos + T) * kRowValues);
+    uint16_t* dc = dev(zero);
+    latent_write(dx, dw, eps, rope(), dc, pos, T, nullptr);
+    auto c = host(dc + (size_t) pos * kRowValues, (size_t) T * kRowValues);
+    std::vector<float> got(c.size());
+    for (size_t i = 0; i < c.size(); ++i) got[i] = __half2float(*reinterpret_cast<const __half*>(&c[i]));
+    std::vector<double> ref(c.size());
+    for (int t = 0; t < T; ++t) {
+        const float* in = x.data() + (size_t) t * kRowValues;
+        double sq = 0;
+        for (int i = 0; i < kLatent; ++i) sq += (double) in[i] * in[i];
+        const double inv = 1.0 / std::sqrt(sq / kLatent + eps);
+        double* r = ref.data() + (size_t) t * kRowValues;
+        for (int i = 0; i < kLatent; ++i) r[i] = in[i] * inv * w[i];
+        for (int p = 0; p < kRope / 2; ++p)
+            rot(in[kLatent + 2 * p], in[kLatent + 2 * p + 1], angle(pos + t, p), r[kLatent + 2 * p], r[kLatent + 2 * p + 1]);
+    }
+    report("latent_write (pos 40000)", got, ref, 5e-4);
+    cudaFree(dx);
+    cudaFree(dw);
+    cudaFree(dc);
+}
+
+void check_query_and_indexer() {
+    const int T = 8, H = 128, nope = 128, Q = nope + kRope;
+    const int64_t pos = 3000;
+    auto q = rnd((size_t) T * H * Q);
+    float *dq = dev(q), *dn = dev(std::vector<float>((size_t) T * H * nope)), *dr = dev(std::vector<float>((size_t) T * H * kRowValues));
+    query_split(dq, dn, dr, nope, H, pos, T, rope(), nullptr);
+    auto n = host(dn, (size_t) T * H * nope);
+    auto r = host(dr, (size_t) T * H * kRowValues);
+    std::vector<double> nref(n.size()), rref((size_t) T * H * kRope);
+    std::vector<float> rgot(rref.size());
+    for (int t = 0; t < T; ++t)
+        for (int h = 0; h < H; ++h) {
+            const size_t head = (size_t) t * H + h;
+            for (int i = 0; i < nope; ++i) nref[head * nope + i] = q[head * Q + i];
+            for (int p = 0; p < kRope / 2; ++p)
+                rot(q[head * Q + nope + 2 * p], q[head * Q + nope + 2 * p + 1], angle(pos + t, p), rref[head * kRope + 2 * p],
+                    rref[head * kRope + 2 * p + 1]);
+            for (int i = 0; i < kRope; ++i) rgot[head * kRope + i] = r[head * kRowValues + kLatent + i];
+        }
+    report("query_split: nope dims", n, nref, 1e-7);
+    report("query_split: rotated dims", rgot, rref, 1e-5);
+
+    const int heads = 64;
+    auto x = rnd((size_t) T * heads * kIndexerDim), w = rnd(kIndexerDim, 0.3f), b = rnd(kIndexerDim, 0.1f);
+    for (bool norm : {false, true}) {
+        float *dx = dev(x), *dw = dev(w), *db = dev(b);
+        const int per = norm ? 1 : heads, rows = T * per;
+        indexer_rows(dx, norm ? dw : nullptr, norm ? db : nullptr, 1e-6f, rope(), pos, T, per, nullptr);
+        auto got = host(dx, (size_t) rows * kIndexerDim);
+        std::vector<double> ref(got.size());
+        for (int row = 0; row < rows; ++row) {
+            double* o = ref.data() + (size_t) row * kIndexerDim;
+            const float* in = x.data() + (size_t) row * kIndexerDim;
+            double mean = 0, var = 0;
+            for (int i = 0; i < kIndexerDim; ++i) mean += in[i];
+            mean /= kIndexerDim;
+            for (int i = 0; i < kIndexerDim; ++i) var += (in[i] - mean) * (in[i] - mean);
+            var /= kIndexerDim;
+            for (int i = 0; i < kIndexerDim; ++i)
+                o[i] = norm ? (in[i] - mean) / std::sqrt(var + 1e-6) * w[i] + b[i] : (double) in[i];
+            for (int p = 0; p < kRope / 2; ++p) {
+                const double a = o[p], c = o[p + kRope / 2];
+                rot(a, c, angle(pos + row / per, p), o[p], o[p + kRope / 2]);
+            }
+        }
+        report(norm ? "indexer_rows: keys (norm and rope)" : "indexer_rows: query heads (rope)", got, ref, 1e-5);
+        cudaFree(dx);
+        cudaFree(dw);
+        cudaFree(db);
+    }
+    cudaFree(dq);
+    cudaFree(dn);
+    cudaFree(dr);
+}
+
+void check_heads_gemv() {
+    const int H = 128;
+    for (auto [N, K] : {std::pair<int, int>{512, 128}, {128, 512}}) {
+        const int ldx = K + 32, ldy = N + 16;
+        auto x = rnd((size_t) H * ldx), w = rnd((size_t) H * N * K, 0.1f);
+        std::vector<uint16_t> wb(w.size());
+        for (size_t i = 0; i < w.size(); ++i) {
+            const __nv_bfloat16 v = __float2bfloat16(w[i]);
+            std::memcpy(&wb[i], &v, 2);
+        }
+        for (bool bf : {false, true}) {
+            float *dx = dev(x), *dy = dev(std::vector<float>((size_t) H * ldy));
+            float* dw = bf ? nullptr : dev(w);
+            uint16_t* dwb = bf ? dev(wb) : nullptr;
+            if (bf) heads_gemv(dx, ldx, dwb, dy, ldy, N, K, H, nullptr);
+            else heads_gemv(dx, ldx, dw, dy, ldy, N, K, H, nullptr);
+            auto all = host(dy, (size_t) H * ldy);
+            std::vector<float> got((size_t) H * N);
+            std::vector<double> ref(got.size());
+            for (int h = 0; h < H; ++h)
+                for (int n = 0; n < N; ++n) {
+                    got[(size_t) h * N + n] = all[(size_t) h * ldy + n];
+                    double acc = 0;
+                    for (int k = 0; k < K; ++k) {
+                        const size_t i = ((size_t) h * N + n) * K + k;
+                        double wv = w[i];
+                        if (bf) {
+                            __nv_bfloat16 v;
+                            std::memcpy(&v, &wb[i], 2);
+                            wv = __bfloat162float(v);
+                        }
+                        acc += wv * x[(size_t) h * ldx + k];
+                    }
+                    ref[(size_t) h * N + n] = acc;
+                }
+            char what[64];
+            std::snprintf(what, sizeof what, "heads_gemv %d x %d %s", N, K, bf ? "bf16" : "fp32");
+            report(what, got, ref, 2e-6);
+            cudaFree(dx);
+            cudaFree(dy);
+            cudaFree(dw);
+            cudaFree(dwb);
+        }
+    }
+}
+
+void check_attend() {
+    const int T = 4, H = 128, n_sel = 200, cells = 300;
+    const float scale = 0.13f;
+    auto q = rnd((size_t) T * H * kRowValues, 0.4f);
+    auto kv = f16_row(rnd((size_t) cells * kRowValues, 0.4f));
+    std::vector<uint16_t> cache(kv.size());
+    for (size_t i = 0; i < kv.size(); ++i) {
+        const __half v = __float2half(kv[i]);
+        std::memcpy(&cache[i], &v, 2);
+    }
+    std::vector<int32_t> ids((size_t) T * n_sel, -1);
+    for (int t = 0; t < T; ++t) {   // token t has 70 + 37 t selected cells, scattered, the rest padding
+        std::vector<int32_t> all(cells);
+        for (int i = 0; i < cells; ++i) all[(size_t) i] = i;
+        std::shuffle(all.begin(), all.end(), rng);
+        for (int j = 0; j < 70 + 37 * t; ++j) ids[(size_t) t * n_sel + j] = all[(size_t) j];
+    }
+    float *dq = dev(q), *out = dev(std::vector<float>((size_t) T * H * kLatent)),
+          *work = dev(std::vector<float>(attend_work_floats(T, H, n_sel)));
+    uint16_t* dc = dev(cache);
+    int32_t* di = dev(ids);
+    attend(dq, dc, di, out, scale, T, H, n_sel, work, nullptr);
+    auto got = host(out, (size_t) T * H * kLatent);
+    std::vector<double> ref(got.size());
+    for (int t = 0; t < T; ++t)
+        for (int h = 0; h < H; ++h) {
+            const float* qr = q.data() + ((size_t) t * H + h) * kRowValues;
+            std::vector<double> s;
+            std::vector<int> id;
+            double mx = -1e300;
+            for (int j = 0; j < n_sel; ++j) {
+                const int c = ids[(size_t) t * n_sel + j];
+                if (c < 0) continue;
+                double d = 0;
+                for (int i = 0; i < kRowValues; ++i) d += (double) qr[i] * kv[(size_t) c * kRowValues + i];
+                s.push_back(d * scale);
+                id.push_back(c);
+                mx = std::max(mx, s.back());
+            }
+            double den = 0;
+            double* o = ref.data() + ((size_t) t * H + h) * kLatent;
+            for (size_t j = 0; j < s.size(); ++j) {
+                const double p = std::exp(s[j] - mx);
+                den += p;
+                for (int i = 0; i < kLatent; ++i) o[i] += p * kv[(size_t) id[j] * kRowValues + i];
+            }
+            for (int i = 0; i < kLatent; ++i) o[i] /= den;
+        }
+    report("attend 4 tokens x 128 heads, 200 cells", got, ref, 1e-4);
+    // one token at a time: the same bits
+    std::vector<float> one(got.size());
+    for (int t = 0; t < T; ++t) {
+        attend(dq + (size_t) t * H * kRowValues, dc, di + (size_t) t * n_sel, out, scale, 1, H, n_sel, work, nullptr);
+        auto r = host(out, (size_t) H * kLatent);
+        std::copy(r.begin(), r.end(), one.begin() + (size_t) t * H * kLatent);
+    }
+    const bool same = one == got;
+    std::printf("%-44s %s\n", "attend: one token at a time, same bits", same ? "ok" : "FAIL");
+    failures += !same;
+    cudaFree(dq);
+    cudaFree(out);
+    cudaFree(work);
+    cudaFree(dc);
+    cudaFree(di);
+}
+
+template <class F>
+void bench(const char* what, F f) {
+    f();
+    cudaDeviceSynchronize();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i) f();
+    cudaDeviceSynchronize();
+    std::printf("BENCH %-38s %9.1f us\n", what, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 20);
+}
+
+void benches() {
+    const int H = 128, n_sel = kMaxSelected, cells = 32768, nope = 128;
+    std::vector<int32_t> ids((size_t) 8 * n_sel);
+    for (size_t i = 0; i < ids.size(); ++i) ids[i] = (int32_t) ((i * 13) % cells);
+    float *q = dev(rnd((size_t) 8 * H * kRowValues, 0.4f)), *out = dev(std::vector<float>((size_t) 8 * H * kLatent)),
+          *work = dev(std::vector<float>(attend_work_floats(8, H, n_sel))), *wk = dev(rnd((size_t) H * kLatent * nope, 0.1f)),
+          *x = dev(rnd((size_t) 8 * H * (nope + kRope))), *rows = dev(std::vector<float>((size_t) 8 * H * kRowValues));
+    uint16_t* cache = dev(std::vector<uint16_t>((size_t) cells * kRowValues, 0x3c00));
+    int32_t* di = dev(ids);
+    for (int T : {1, 8}) {
+        char what[64];
+        std::snprintf(what, sizeof what, "attend %d tokens x 2048 cells", T);
+        bench(what, [&] { attend(q, cache, di, out, 0.13f, T, H, n_sel, work, nullptr); });
+    }
+    bench("heads_gemv 512 x 128, fp32", [&] { heads_gemv(x, nope, wk, rows, kRowValues, kLatent, nope, H, nullptr); });
+    bench("query_split 8 tokens", [&] { query_split(x, out, rows, nope, H, 100, 8, rope(), nullptr); });
+    bench("latent_write 8 tokens", [&] { latent_write(x, wk, 1e-5f, rope(), cache, 100, 8, nullptr); });
+}
+
+}  // namespace
+
+int main() {
+    check_latent_write();
+    check_query_and_indexer();
+    check_heads_gemv();
+    check_attend();
+    benches();
+    std::printf("%s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
+    return failures ? 1 : 0;
+}
