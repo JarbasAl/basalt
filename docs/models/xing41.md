@@ -77,7 +77,12 @@ that file and 100 random tokens.
 The final difference comes from the two programs' activation rounding in the quantized experts.
 
 The prompt path was compared with the windows of 8 tokens on the same kind of file. The experts round their input
-differently in the two paths, and both are about 1e-2 from exact arithmetic. With expert outputs set to zero, the
-two paths give the same log-probabilities.
+differently in the two paths, and both are about 1e-2 from exact arithmetic. With F32 matrices and expert outputs
+set to zero, the two paths give the same log-probabilities.
+
+The table above has F32 matrices. A 2-bit file has Q8_0 matrices, and each product then rounds its input. On such a
+file the output of the first attention layer is 1.1e-2 from the F32 one, in both paths. The difference grows with
+the layers in the random model: the final log-probabilities of the engine and of llama.cpp are each 0.41 from
+llama.cpp's on F32 weights (mean of the top 8). No real weights were run.
 
 The `mladsa_parity` test compares each kernel with a double-precision CPU reference.
