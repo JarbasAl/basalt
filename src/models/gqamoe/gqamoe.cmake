@@ -6,6 +6,11 @@ add_library(model_gqamoe STATIC src/models/gqamoe/adapter.cpp src/models/gqamoe/
 target_include_directories(model_gqamoe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
 target_link_libraries(model_gqamoe PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
+  # the model's own kernels and the given-frequency rotation against references (GPU)
+  add_executable(gqamoe_ops_parity tests/models/gqamoe/ops_parity.cpp)
+  target_include_directories(gqamoe_ops_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
+  target_link_libraries(gqamoe_ops_parity PRIVATE model_gqamoe ${_gpu_runtime_target})
+  basalt_gpu_test(NAME gqamoe_ops_parity COMMAND gqamoe_ops_parity)
   # the pack's logits for token ids, compared with llama.cpp's on the same GGUF
   add_executable(gqamoe_logits tests/models/gqamoe/logits.cpp)
   target_link_libraries(gqamoe_logits PRIVATE models ${_gpu_runtime_target} warnings)
