@@ -57,9 +57,9 @@ bool GqaMoeModel::load(const std::string& path, core::LoadPlan& plan, std::strin
         desc_.expert_gate_up_type.push_back(e.gu_type);
         desc_.expert_down_type.push_back(e.d_type);
     }
-    if (g.head_dim != 128 || g.n_embd % 256) {
+    if ((g.head_dim != 128 && g.head_dim != 192) || g.n_embd % 256) {
         err = "gqamoe: heads of " + std::to_string(g.head_dim) + " values over a width of " + std::to_string(g.n_embd) +
-              "; the attention takes heads of 128 and the experts a width of whole 256-value tiles";
+              "; the attention takes heads of 128 or 192 and the experts a width of whole 256-value tiles";
         return false;
     }
     read_fd_ = platform::open_fd_utf8(path);

@@ -1,7 +1,7 @@
 // src/models/gqamoe/pack.hpp - the gqamoe .basalt pack as the loader sees it: geometry, the tensor table and the
 // routed-experts layout, all read from the pack's meta section. meta.geometry carries the GGUF's `step35.*` block with the
 // prefix stripped, `layer_kinds` (F full attention, S sliding window, one letter a layer) and the dropped MTP blocks. A
-// routed expert's blob is [gate | up | down].
+// routed expert's blob is [gate | up | down]. A pack with a sparse indexer names its numbers in `indexer.*`.
 #pragma once
 
 #include "basalt/core/model_file.hpp"
@@ -29,6 +29,9 @@ struct Geometry {
     int n_ff = 0;                ///< dense MLP width
     int n_expert = 0, n_used = 0, n_ff_exp = 0, n_ff_shexp = 0;
     float expert_scale = 1.f;
+    /// The full layers' sparse indexer (0 heads: none): attention over the `idx_top_k` best blocks of `idx_block`
+    /// earlier positions, and the current block, for every KV head.
+    int idx_heads = 0, idx_dim = 0, idx_rope = 0, idx_block = 0, idx_top_k = 0;
     float rms_eps = 1e-5f;
     int64_t context_length = 0;
     std::string kinds;           ///< one letter a layer

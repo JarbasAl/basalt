@@ -64,6 +64,18 @@ class Step35GgufTest(unittest.TestCase):
         self.assertEqual(len(meta["geometry"]["attention.head_count"]), 6)
         self.assertFalse([n for n in meta["tensors"] if n.startswith(("blk.6.", "blk.7."))])
 
+    def test_sparse_indexer(self):
+        over = dict(head=192, heads_full=32, rope_dims=64, indexer=1)
+        o, stored, f = self.convert(**over)
+        meta = json.loads(f.read("meta"))
+        geo = meta["geometry"]
+        self.assertEqual((geo["indexer.head_count"], geo["indexer.key_length"], geo["indexer.top_k"]), (16, 256, 512))
+        self.assertEqual((geo["rope.dimension_count"], geo["rope.dimension_count_swa"]), (64, 192))
+        for name in ("indexer.q_proj.weight", "indexer.proj.weight", "indexer.k_norm.bias"):
+            self.assertIn("blk.0." + name, meta["tensors"])
+        with self.assertRaisesRegex(SystemExit, "indexer.z_proj"):
+            self.convert(drop=("blk.0.indexer.z_proj.weight",), **over)
+
     def test_refusals(self):
         for over, text in (({"drop": ("rope_freqs.weight",)}, "rope_freqs"),
                            ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate")):

@@ -18,6 +18,12 @@ ATTN_TENSORS = ("attn_norm.weight", "attn_q.weight", "attn_k.weight", "attn_v.we
 DENSE_TENSORS = ("ffn_gate.weight", "ffn_up.weight", "ffn_down.weight")
 MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_shexp.weight", "ffn_up_shexp.weight",
                "ffn_down_shexp.weight")
+# The sparse indexer of the full layers (Step 5): the GGUF carries no key for its numbers, which are StepFun's config.
+# proj is F32 and the other projections BF16; attn_ssmax_s is at its initial value and the released code does not use it.
+INDEXER_TENSORS = ("indexer.q_proj.weight", "indexer.k_proj.weight", "indexer.z_proj.weight", "indexer.proj.weight",
+                   "indexer.q_norm.weight", "indexer.k_norm.weight", "indexer.k_norm.bias")
+INDEXER = {"indexer.head_count": 16, "indexer.key_length": 256, "indexer.rope_dimension_count": 32,
+           "indexer.block_size": 8, "indexer.top_k": 512}
 
 
 def _stack(kv: dict) -> int:
@@ -29,6 +35,20 @@ def layer_kinds(kv: dict) -> str:
     """One letter a layer: F full attention, S sliding window."""
     pattern = kv.get(P + "attention.sliding_window_pattern") or []
     return "".join("S" if s else "F" for s in pattern[:_stack(kv)])
+
+
+def _indexed_layers(names, kinds: str) -> list[int]:
+    """The full layers that carry a sparse indexer: all of them or none."""
+    from model_sections import ConvertError
+    full = [l for l, k in enumerate(kinds) if k == "F"]
+    have = [l for l in full if any(f"blk.{l}.{s}" in names for s in INDEXER_TENSORS)]
+    if have and have != full:
+        raise ConvertError(f"the sparse indexer is on {len(have)} of the {len(full)} full layers")
+    for l in have:
+        for s in INDEXER_TENSORS:
+            if f"blk.{l}.{s}" not in names:
+                raise ConvertError(f"layer {l} has no blk.{l}.{s}")
+    return have
 
 
 class GqaMoe(Arch):
@@ -93,6 +113,7 @@ class GqaMoe(Arch):
             for s in need:
                 if f"blk.{l}.{s}" not in names:
                     raise ConvertError(f"layer {l} has no blk.{l}.{s}")
+        indexed = _indexed_layers(names, kinds)
         if "F" in kinds and "rope_freqs.weight" not in names:
             raise ConvertError("the full layers' rope_freqs.weight (the llama3 rope factors) is missing")
         geometry = {k[len(P):]: (v[:n] if isinstance(v, list) else v) for k, v in kv.items() if k.startswith(P)}
@@ -100,6 +121,8 @@ class GqaMoe(Arch):
         geometry["layer_kinds"] = kinds
         geometry["vocab_size"] = int(tensors["output.weight"].shape[1])
         geometry["dropped_mtp_layers"] = int(kv.get(P + "nextn_predict_layers", 0) or 0)
+        if indexed:
+            geometry.update(INDEXER)
         return {"arch": self.name, "geometry": geometry}
 
 

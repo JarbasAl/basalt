@@ -13,6 +13,7 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/prefill/expert_prompt.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
+#include "models/gqamoe/indexer.hpp"
 #include "models/gqamoe/pack.hpp"
 
 #include <cuda_runtime.h>
@@ -82,6 +83,7 @@ private:
 
     GqaMoeModel& model_;
     const Geometry& g_;
+    const int kHd;   // head width: 128 or 192
     cudaStream_t stream_ = nullptr;
     // caches
     uint16_t* kv_full_ = nullptr;    // every full layer's K then V
@@ -90,6 +92,7 @@ private:
     uint64_t context_ = 0;
     int64_t end_ = 0;                // the cells written: [0, end_), a sliding layer keeping the last of them
     kernels::RopeSpec rope_full_, rope_sliding_;
+    std::unique_ptr<Indexer> indexer_;   // the full layers' sparse attention (Step 5)
     float* att_scr_ = nullptr;
     int64_t att_full_cells_ = 0, att_sliding_cells_ = 0;
     // scratch

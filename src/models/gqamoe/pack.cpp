@@ -114,11 +114,11 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": meta.geometry.layer_kinds '" + g.kinds + "' does not describe " + std::to_string(g.n_layers) + " layers";
         return false;
     }
-    // llama.cpp's step35: the rotary width is the dimension count (the head width without one) in the sliding layers and
-    // half of it in the full ones
+    // a file that names both rotary widths (Step 5) means them; otherwise llama.cpp's step35: the dimension count (the
+    // head width without one) in the sliding layers and half of it in the full ones
     const int rot = (int) opt("rope.dimension_count", g.head_dim);
-    g.full.rot = rot / 2;
-    g.sliding.rot = rot;
+    g.full.rot = gj->get("rope.dimension_count_swa") ? rot : rot / 2;
+    g.sliding.rot = (int) opt("rope.dimension_count_swa", rot);
     g.full.theta = (float) opt("rope.freq_base", 10000.0);
     g.sliding.theta = (float) opt("rope.freq_base_swa", g.full.theta);
     const std::vector<float> heads = per_layer(gj->get("attention.head_count"), g.n_layers);
@@ -132,6 +132,20 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         if (a.n_head <= 0 || a.n_head_kv <= 0 || a.n_head % a.n_head_kv) {
             err = path + ": the attention heads (" + std::to_string(a.n_head) + " over " + std::to_string(a.n_head_kv) +
                   " KV heads) do not divide";
+            return false;
+        }
+    }
+    g.idx_heads = (int) opt("indexer.head_count", 0);
+    if (g.idx_heads) {
+        g.idx_dim = (int) at("indexer.key_length");
+        g.idx_rope = (int) at("indexer.rope_dimension_count");
+        g.idx_block = (int) at("indexer.block_size");
+        g.idx_top_k = (int) at("indexer.top_k");
+        if (!missing.empty() || g.idx_dim != 256 || g.idx_block != 8 || g.idx_rope <= 0 || g.idx_rope % 2 || g.idx_rope > 256 ||
+            g.idx_top_k <= 0 || g.full.n_head_kv <= 0 || g.idx_heads % g.full.n_head_kv || g.full.n_head != 16 * g.full.n_head_kv ||
+            g.head_dim != 192) {
+            err = path + ": the sparse indexer takes keys of 256, blocks of 8, 16 query heads of 192 values a KV head and "
+                         "indexer heads that divide among the KV heads";
             return false;
         }
     }

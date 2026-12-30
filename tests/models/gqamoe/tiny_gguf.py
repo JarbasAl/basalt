@@ -1,6 +1,8 @@
-"""A tiny random `step35` GGUF of the real architecture: head width 128, full and sliding layers, per-layer head
+"""A tiny random `step35` GGUF of the real architecture: head width 128 (or 192, `--head`), full and sliding layers, per-layer head
 counts, partial RoPE with llama3 factors in the full layers, the head gate, dense layers, sigmoid-routed gated experts
-with a bias and a shared expert, SwiGLU clamps on the last layers.
+with a bias and a shared expert, SwiGLU clamps on the last layers. `--indexer 1` adds Step 5's sparse indexer to the
+full layers (16 query heads a KV head); it draws from its own generator, so every other tensor is that of the file
+without it.
 
     python3 tiny_gguf.py OUT.gguf [--experts IQ2_XXS] [--dense Q6_K] [--lib libggml-base.so] [--layers N] ...
 
@@ -53,7 +55,8 @@ def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(layers="FSSSFS", dense_layers=2, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
-                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0)
+                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
+                           rope_dims=0, indexer=0)
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -64,7 +67,7 @@ def write(path, o, quantize=None) -> dict:
     rng = np.random.default_rng(o.seed)
     g = GGUFWriter()
     stored = {}
-    n, hd, n_layers = o.n_embd, 128, len(o.layers)
+    n, hd, n_layers = o.n_embd, o.head, len(o.layers)
 
     def put(name, arr, type_name):
         if name in o.drop:
@@ -108,6 +111,9 @@ def write(path, o, quantize=None) -> dict:
     g.add(P + "attention.layer_norm_rms_epsilon", 1e-5, "f32")
     g.add(P + "attention.sliding_window", o.window, "u32")
     g.add(P + "attention.sliding_window_pattern", [k == "S" for k in o.layers] + [True] * o.mtp)
+    if o.rope_dims:   # the full layers' rotary width, the sliding ones the whole head (Step 5's two keys)
+        g.add(P + "rope.dimension_count", o.rope_dims, "u32")
+        g.add(P + "rope.dimension_count_swa", hd, "u32")
     g.add(P + "rope.freq_base", o.rope_full, "f32")
     g.add(P + "rope.freq_base_swa", o.rope_sliding, "f32")
     g.add(P + "expert_count", o.experts_n, "u32")
@@ -154,6 +160,17 @@ def write(path, o, quantize=None) -> dict:
         matrix(p + "attn_gate.weight", h, n, dense)
         matrix(p + "attn_output.weight", n, h * hd, dense)
         norm(p + "ffn_norm.weight", n)
+        if o.indexer and kind == "F":
+            own = np.random.default_rng([o.seed, l])
+            draw = lambda shape, std: own.standard_normal(shape) * std
+            put(p + "indexer.q_proj.weight", draw((16 * 256, n), 1.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.k_proj.weight", draw((256, n), 1.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.z_proj.weight", draw((256, n), 2.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.proj.weight", draw((16, n), 4.0 / np.sqrt(n)), "F32")
+            put(p + "indexer.q_norm.weight", draw(256, 0.1), "F32")
+            put(p + "indexer.k_norm.weight", 1.0 + draw(256, 0.1), "F32")
+            put(p + "indexer.k_norm.bias", draw(256, 0.1), "F32")
+            put(p + "attn_ssmax_s", np.full(h, 0.0849576), "F32")
         if l < o.dense_layers:
             matrix(p + "ffn_gate.weight", o.ff, n, dense)
             matrix(p + "ffn_up.weight", o.ff, n, dense)
