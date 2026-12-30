@@ -39,6 +39,7 @@ struct ExpertPromptSpec {
         uint64_t blob_bytes = 0;         ///< 0: the layer has no experts
         kernels::NativeExpertLayout layout;
         float limit = 0.0f;              ///< gated: the SwiGLU clamp
+        bool oai = false;                ///< gated: SwiGLU-OAI instead
     };
     std::vector<Layer> layers;           ///< by model layer
 };

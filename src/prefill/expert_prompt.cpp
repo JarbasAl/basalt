@@ -10,6 +10,7 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/kernels/cpu/native_expert.hpp"
+#include "basalt/kernels/dense_ops.hpp"
 
 #include <algorithm>
 #include <numeric>
@@ -93,7 +94,8 @@ bool ExpertPrompt::init(int tokens, std::string& err) {
               cudaMalloc((void**) &ident_, (size_t) (T + kIdentTile) * 4) == cudaSuccess &&
               cudaMalloc((void**) &tok_, (size_t) P * 4) == cudaSuccess &&
               cudaMalloc((void**) &u_, (size_t) T * gu_rows(s_) * 4) == cudaSuccess &&
-              (s_.gated || cudaMalloc((void**) &h_, (size_t) T * F * 4) == cudaSuccess) &&
+              ((s_.gated && std::none_of(s_.layers.begin(), s_.layers.end(), [](const Layer& e) { return e.oai; })) ||
+               cudaMalloc((void**) &h_, (size_t) T * F * 4) == cudaSuccess) &&
               cudaMalloc(&xq_tok_, mmq::q8_bytes(T, W)) == cudaSuccess && cudaMalloc(&xq1_, mmq::q8_bytes(T, W)) == cudaSuccess &&
               cudaMalloc(&xq2_, mmq::q8_bytes(T, F)) == cudaSuccess;
     if (ok) cudaEventRecord(host_done_, stream_);
@@ -173,7 +175,10 @@ void ExpertPrompt::products(int layer, int T, const Stage& s, int nb, int64_t po
     u.dst = u_;
     u.ld_dst = gu_rows(s_);
     ctx_.run(u, stream_);
-    if (s_.gated) {
+    if (el.oai) {
+        kernels::swiglu_oai(u_, u_ + F, h_, rows, F, gu_rows(s_), stream_);
+        mmq::quantize(h_, nullptr, xq2_, el.d_type, F, F, rows, stream_);
+    } else if (s_.gated) {
         mmq::swiglu_clamped_quantize(u_, nullptr, xq2_, el.d_type, rows, F, el.limit, stream_, nullptr, /*exact_exp=*/true);
     } else {
         kernels::relu2_rows(u_, h_, rows, (int) F, el.gu_type == kNvfp4 ? s.tails : nullptr, s.bounds, nb, stream_);

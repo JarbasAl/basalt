@@ -36,6 +36,8 @@ void swiglu_bf16(const float* g, const float* u, void* h, int64_t rows, int64_t 
 /// follows the same side of each factor as the checkpoint's own gate (the gate above, the rest below).
 void swiglu_clamped(const float* g, const float* u, float limit, float* h, int64_t rows, int64_t width, int64_t ld_gu,
                     void* stream);
+/// SwiGLU-OAI (cpu/swiglu.hpp) of rows x width of g and u at the row stride ld_gu, h packed.
+void swiglu_oai(const float* g, const float* u, float* h, int64_t rows, int64_t width, int64_t ld_gu, void* stream);
 /// Clamped SwiGLU quantized directly to Q8_1 blocks (bitwise swiglu_clamped then native_quantize_q8_1; n a multiple of 32).
 void swiglu_clamped_q8_1(const float* g, const float* u, float limit, void* x_q8_1, int64_t n, void* stream);
 /// y[t][n] = x[t] . w[n]  for BF16 rows w [N][K]: the small BF16 projections of a prompt chunk. Few outputs over a long K
