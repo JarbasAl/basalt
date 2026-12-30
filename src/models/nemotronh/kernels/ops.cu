@@ -10,7 +10,6 @@
 #include <cuda_runtime.h>
 
 #include <cmath>
-#include <cstring>
 
 namespace basalt::models::nemotronh {
 namespace {
@@ -182,32 +181,6 @@ __global__ void k_relu2(float* __restrict__ x, int64_t n) {
     x[i] = v * v;
 }
 
-__global__ void k_relu2_rows(const float* __restrict__ u, float* __restrict__ h, int n_ff, const float* __restrict__ tails,
-                             const int32_t* __restrict__ bounds, int n) {
-    const int64_t r = blockIdx.y;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n_ff) return;
-    float s_up = 1.f, s_down = 1.f;
-    if (tails) {
-        int q = 0;
-        while (q + 1 < n && r >= bounds[q + 1]) ++q;
-        s_up = tails[4 * q];
-        s_down = tails[4 * q + 2];
-    }
-    const float v = fmaxf(s_up * u[r * n_ff + i], 0.f);
-    h[r * n_ff + i] = v * v * s_down;
-}
-
-__global__ void k_scatter_rows_add(const float* __restrict__ rows, const int32_t* __restrict__ tok,
-                                   const int32_t* __restrict__ pair, const float* __restrict__ w, int n,
-                                   float* __restrict__ out) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n) return;
-    const int r = blockIdx.y;
-    float* o = out + (size_t) tok[r] * n + i;
-    *o = fmaf(w[pair[r]], rows[(size_t) r * n + i], *o);
-}
-
 }  // namespace
 
 void mamba_conv(const float* in, int ld, const float* w, const float* bias, const float* hist, float* out, int T, int C, int K,
@@ -257,21 +230,6 @@ void attn128(const float* q, const uint16_t* kc, const uint16_t* vc, float* out,
 void relu2(float* x, int64_t n, cudaStream_t stream) {
     if (n <= 0) return;
     k_relu2<<<(unsigned) ((n + 255) / 256), 256, 0, stream>>>(x, n);
-}
-
-void relu2_rows(const float* u, float* h, int64_t rows, int n_ff, const float* tails, const int32_t* bounds, int n,
-                cudaStream_t stream) {
-    if (rows <= 0) return;
-    k_relu2_rows<<<dim3((unsigned) ((n_ff + 255) / 256), (unsigned) rows), 256, 0, stream>>>(u, h, n_ff, tails, bounds, n);
-}
-
-void scatter_rows_add(const float* rows, const int32_t* tok, const int32_t* pair, const float* w, int n_rows, int n, float* out,
-                      cudaStream_t stream) {
-    for (int r0 = 0; r0 < n_rows; r0 += 65535) {   // grid.y
-        const int nr = n_rows - r0 < 65535 ? n_rows - r0 : 65535;
-        k_scatter_rows_add<<<dim3((unsigned) ((n + 255) / 256), (unsigned) nr), 256, 0, stream>>>(rows + (size_t) r0 * n, tok + r0,
-                                                                                                    pair + r0, w, n, out);
-    }
 }
 
 }  // namespace basalt::models::nemotronh

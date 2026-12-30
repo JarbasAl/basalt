@@ -1,0 +1,75 @@
+"""A tiny random step35 GGUF converted end to end: the routed experts as [gate | up | down] blobs that list only the MoE
+layers, the layer kinds and clamps in meta.geometry, the dropped MTP blocks, and what the converter refuses."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "models" / "gqamoe"))
+import convert  # noqa: E402
+import tiny_gguf  # noqa: E402
+from gguf_reader import BLOCK_GEOMETRY  # noqa: E402
+from model_file import ModelFile  # noqa: E402
+
+
+def fake_blocks(arr, type_name):
+    values, size = BLOCK_GEOMETRY[type_name]
+    return np.random.default_rng(arr.size).bytes(arr.size // values * size)
+
+
+class Step35GgufTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+
+    def convert(self, **over):
+        o = tiny_gguf.options(experts="IQ2_XXS", dense="Q6_K", **over)
+        src, out = self.t / "step.gguf", self.t / "step.basalt"
+        stored = tiny_gguf.write(src, o, fake_blocks)
+        args = dict(gguf=[str(src)], mmproj=None, out=str(out), mtp_source=None, mtp_dense=None, draft_vocab=None,
+                    profile=None, profile_from=None, hc8=None, name="Tiny", compat_bf16=False, no_vision=False, force=True,
+                    sections_from=None)
+        convert.convert(type("A", (), args)())
+        return o, stored, ModelFile(out)
+
+    def test_pack(self):
+        o, stored, f = self.convert()
+        meta = json.loads(f.read("meta"))
+        self.assertEqual(meta["arch"], "gqamoe")
+        geo = meta["geometry"]
+        self.assertEqual((geo["layer_kinds"], geo["block_count"], geo["dropped_mtp_layers"]), ("FSSSFS", 6, 0))
+        self.assertEqual(geo["vocab_size"], tiny_gguf.N_VOCAB)
+        self.assertEqual(geo["swiglu_clamp_exp"], [0.0, 0.0, 0.0, 0.0, 7.0, 7.0])
+        lines = [l.split() for l in f.read("experts.layout").decode().splitlines() if not l.startswith("#")]
+        self.assertEqual([int(l[0]) for l in lines], [2, 3, 4, 5])      # the two dense layers have no experts
+        blob = int(lines[0][4])
+        experts = f.read("experts")
+        for k, line in enumerate(lines):
+            l, off = int(line[0]), int(line[3])
+            for e in range(o.experts_n):
+                want = b"".join(stored[f"blk.{l}.ffn_{r}_exps.weight"][e * len(stored[f"blk.{l}.ffn_{r}_exps.weight"]) // o.experts_n:]
+                                [:len(stored[f"blk.{l}.ffn_{r}_exps.weight"]) // o.experts_n] for r in ("gate", "up", "down"))
+                self.assertEqual(experts[off + e * blob:off + (e + 1) * blob], want, f"layer {l} expert {e}")
+
+    def test_mtp_blocks_are_left_out(self):
+        _, _, f = self.convert(mtp=2)
+        meta = json.loads(f.read("meta"))
+        self.assertEqual((meta["geometry"]["block_count"], meta["geometry"]["dropped_mtp_layers"]), (6, 2))
+        self.assertEqual(len(meta["geometry"]["attention.head_count"]), 6)
+        self.assertFalse([n for n in meta["tensors"] if n.startswith(("blk.6.", "blk.7."))])
+
+    def test_refusals(self):
+        for over, text in (({"drop": ("rope_freqs.weight",)}, "rope_freqs"),
+                           ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate")):
+            with self.assertRaisesRegex(SystemExit, text):
+                self.convert(**over)
+
+
+if __name__ == "__main__":
+    unittest.main()

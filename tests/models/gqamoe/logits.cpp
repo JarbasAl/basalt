@@ -1,0 +1,155 @@
+// tests/models/gqamoe/logits.cpp - the logits a pack gives for token ids, for the comparison with llama.cpp.
+//
+//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--before OTHER.txt]
+//
+// MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
+// writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
+// reads of 17 and 300 and writes the row after each; `rewind` reads it whole, reads its last 100 ids again (the row
+// after them), then asks for a resume 900 positions back and prints the answer. `--before` reads another prompt first.
+#include "basalt/artifact/gguf_reader.hpp"
+#include "basalt/core/model_file.hpp"
+#include "basalt/model/adapter.hpp"
+#include "basalt/models/builtin.hpp"
+#include "basalt/program/options.hpp"
+
+#include <cuda_runtime.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace basalt;
+
+namespace {
+
+void require(bool ok, const std::string& what) {
+    if (ok) return;
+    std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+    std::exit(1);
+}
+
+std::vector<int32_t> read_ids(const std::string& path) {
+    std::ifstream f(path);
+    require((bool) f, "cannot read " + path);
+    std::vector<int32_t> ids;
+    for (int32_t v; f >> v;) ids.push_back(v);
+    return ids;
+}
+
+struct Run {
+    model::ModelSession& s;
+    int64_t n_vocab;
+    std::FILE* out;
+
+    void row() {
+        std::vector<float> l((size_t) n_vocab);
+        require(s.copy_logits(0, l.data()).ok(), "copy_logits");
+        std::fwrite(l.data(), sizeof(float), l.size(), out);
+    }
+    void decode(const std::vector<int32_t>& ids, int64_t pos, bool write) {
+        for (size_t i = 0; i < ids.size(); ++i) {
+            model::DecodeRequest r;
+            r.tokens = ids.data() + i;
+            r.n_tokens = 1;
+            r.pos = pos + (int64_t) i;
+            const model::Result res = s.decode_window(r);
+            require(res.ok(), "decode: " + res.message);
+            if (write) row();
+        }
+    }
+    void read(const std::vector<int32_t>& ids, int64_t pos, int n) {
+        model::PrefillRequest r;
+        r.tokens = ids.data() + pos;
+        r.n_tokens = r.total_tokens = n;
+        r.pos = pos;
+        const model::Result res = s.prefill_chunk(r);
+        require(res.ok(), "prefill: " + res.message);
+        s.end_prompt();
+    }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind [--context N] [--expert-cache N] [--before F] [--then F]");
+    const std::string pack_path = argv[1], mode = argv[4];
+    int64_t context = 4096;
+    int expert_cache = 0;
+    std::string before, then;
+    for (int i = 5; i + 1 < argc; i += 2) {
+        const std::string a = argv[i];
+        if (a == "--context") context = std::atoll(argv[i + 1]);
+        else if (a == "--expert-cache") expert_cache = std::atoi(argv[i + 1]);
+        else if (a == "--before") before = argv[i + 1];
+        else if (a == "--then") then = argv[i + 1];
+        else require(false, "unknown option " + a);
+    }
+    const std::vector<int32_t> ids = read_ids(argv[2]);
+    core::ModelFile pack;
+    std::string err;
+    require(pack.open(pack_path, err) && pack.load_meta(err) && pack.register_gguf_view(err), "open pack: " + err);
+    GgufFile meta(pack_path);
+    models::register_builtin_models();
+    const auto* adapter = model::adapter_for(meta, err);
+    require(adapter != nullptr, err);
+    model::LoadRequest request;
+    request.paths = {pack_path};
+    request.max_context = context;
+    request.sessions = 1;
+    request.expert_cache = expert_cache;
+    request.diag_tier_frozen = expert_cache > 0;
+    require(program::parse_gpu_mode("", request.gpus.mode, err), err);
+    model::GpuCards::Card card;
+    cudaDeviceProp props{};
+    size_t free = 0, total = 0;
+    require(cudaGetDeviceProperties(&props, 0) == cudaSuccess && cudaMemGetInfo(&free, &total) == cudaSuccess, "no device");
+    card.free = free;
+    card.info.name = props.name;
+    card.info.cc_major = props.major;
+    card.info.cc_minor = props.minor;
+    card.info.vram = total;
+    card.label = "GPU 0";
+    request.gpus.cards.push_back(card);
+    model::Started started;
+    const model::Result up = adapter->start(request, started);
+    require(up.ok(), "start: " + up.message);
+    for (auto& session : started.sessions) require(session->prepare().ok(), "prepare session");
+    std::FILE* out = std::fopen(argv[3], "wb");
+    require(out != nullptr, "cannot write");
+    Run run{*started.sessions[0], started.model->desc().n_vocab, out};
+    if (!before.empty()) {
+        const std::vector<int32_t> other = read_ids(before);
+        run.read(other, 0, (int) other.size());
+        run.decode({other.front(), other.back()}, (int64_t) other.size(), false);
+    }
+    if (mode == "tokens") {
+        run.decode(ids, 0, true);
+    } else if (mode == "whole") {
+        run.read(ids, 0, (int) ids.size());
+        run.row();
+        if (!then.empty()) run.decode(read_ids(then), (int64_t) ids.size(), true);
+    } else if (mode == "chunks") {
+        for (size_t at = 0, k = 0; at < ids.size(); ++k) {
+            const int n = (int) std::min<size_t>(k % 2 ? 300 : 17, ids.size() - at);
+            run.read(ids, (int64_t) at, n);
+            run.row();
+            at += (size_t) n;
+        }
+    } else if (mode == "rewind") {
+        const int n = (int) ids.size();
+        require(n > 900, "rewind wants more than 900 ids");
+        run.read(ids, 0, n);
+        run.row();
+        require(run.s.can_resume(n - 100, n), "a resume 100 positions back is refused");
+        run.read(ids, n - 100, 100);
+        run.row();
+        std::printf("resume 900 back: %s\n", run.s.can_resume(n - 900, n) ? "allowed" : "refused");
+    } else {
+        require(false, "unknown mode " + mode);
+    }
+    std::fclose(out);
+    std::printf("ok %zu\n", ids.size());
+    return 0;
+}

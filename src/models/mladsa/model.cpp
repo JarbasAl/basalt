@@ -3,7 +3,7 @@
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name
 #include "basalt/core/expert_tier.hpp"
-#include "basalt/kernels/expert_block.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 #include "basalt/core/loader.hpp"
 #include "basalt/log.hpp"
 #include "basalt/models/vram_reserve.hpp"

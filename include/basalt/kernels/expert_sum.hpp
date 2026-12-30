@@ -1,0 +1,51 @@
+// include/basalt/kernels/expert_sum.hpp - the last launches of a routed MoE block whose experts live in the shared
+// tier: the weighted sum of a token's expert rows (read from wherever the tier keeps them), the block's plan upload, and
+// a prompt span's per-expert rows added into their tokens' sums.
+//
+// Every activation is fp32 and every pointer device memory unless said otherwise; `stream` orders the launches.
+#pragma once
+
+#include <cuda_runtime.h>
+
+#include <cstdint>
+
+namespace basalt::kernels {
+
+/// Most experts a token routes to here (Nemotron 3 Super: 22), and most expert rows one block sums: kBlockTokens of them.
+constexpr int kMaxExpertsPerToken = 32;
+constexpr int kBlockTokens = 4;
+constexpr int kMaxSumRows = kBlockTokens * kMaxExpertsPerToken;
+
+/// A block's expert rows in the order the sum reads them: token t's k-th pick is p[t * K + k]; never null.
+struct RowPtrs {
+    const float* p[kMaxSumRows];
+};
+
+/// out[t][i] = sum over k < K of w[t * K + k] * p[t * K + k][i], K ascending.
+void weighted_sum_block(const RowPtrs& rows, const float* w, int n_tokens, int K, int n, float* out, cudaStream_t stream);
+
+/// The grouped experts of one block, as kernels::native_expert_grouped reads them.
+struct ExpertPlan {
+    unsigned long long ptr[kMaxSumRows];
+    int32_t start[kMaxSumRows + 1];
+    int32_t ng[1];
+    int32_t dst[kMaxSumRows];
+    int32_t tok[kMaxSumRows];
+};
+constexpr int kPlanWords = (int) (sizeof(ExpertPlan) / 4);
+
+/// dst[0..n_words) = src[0..n_words) for `src` in host memory, the words riding in the kernel's parameters.
+void put_words(const void* src, void* dst, int n_words, cudaStream_t stream);
+
+/// h[r][i] = max(s_up u[r][i], 0)^2 s_down over `rows` rows of n_ff values. Without `tails` the scales are 1; with them
+/// row r belongs to expert q where bounds[q] <= r < bounds[q + 1] (q < n), whose NVFP4 FP32 scales are the 16 bytes at
+/// tails + 16 q: {s_up, s_up, s_down, 0}.
+void relu2_rows(const float* u, float* h, int64_t rows, int n_ff, const float* tails, const int32_t* bounds, int n,
+                cudaStream_t stream);
+
+/// out[tok[r]][i] += w[pair[r]] * rows[r][i] for r < n_rows: one expert's rows of a prompt span, whose tokens are all
+/// different (`rows` and `out` n floats apart).
+void scatter_rows_add(const float* rows, const int32_t* tok, const int32_t* pair, const float* w, int n_rows, int n, float* out,
+                      cudaStream_t stream);
+
+}  // namespace basalt::kernels

@@ -11,6 +11,7 @@ from serve.models.gemma4 import Gemma4
 from serve.models.glm5next import Glm5Next
 from serve.models.hy4flash import OFFICIAL_SUFFIX, Hy4Flash, Tags
 from serve.models.inkling2 import END, HEADER, TOOL_JSON, Inkling2
+from serve.models.gqamoe import GqaMoe
 from serve.models.mistral5 import Mistral5
 from serve.models.mladsa import MlaDsa
 from serve.models.museglimmer import MuseGlimmer
@@ -55,6 +56,7 @@ def whole_calls():
         (Mistral5(), "[TOOL_CALLS]write[ARGS]" + json.dumps(ARGS)),
         (Qwen(), qwen),
         (NemotronH(), qwen),
+        (GqaMoe(), qwen),
         (Qwen4(), qwen),
     ):
         for tag in dialect.marked_controls:         # the control tokens its parser reads by id

@@ -1,11 +1,11 @@
 // src/models/nemotronh/kernels/ops.hpp - the nemotronh layers' own kernels: the Mamba-2 mixer (its causal conv, the
-// selective scan, the gated group norm), attention over 128-wide heads with no positional encoding, relu^2, and a prompt
-// chunk's expert rows.
+// selective scan, the gated group norm), attention over 128-wide heads with no positional encoding and relu^2; the expert
+// block's kernels are basalt/kernels/expert_sum.hpp's.
 //
 // Every activation is fp32 and every pointer device memory unless said otherwise; `stream` orders the launches.
 #pragma once
 
-#include "basalt/kernels/expert_block.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 
 #include <cuda_runtime.h>
 
@@ -53,22 +53,17 @@ void attn128(const float* q, const uint16_t* kc, const uint16_t* vc, float* out,
 /// x[i] = max(x[i], 0)^2.
 void relu2(float* x, int64_t n, cudaStream_t stream);
 
-// ---- the expert block ---------------------------------------------------------------------------------------------
+// ---- the expert block and a prompt chunk's experts: the shared kernels -------------------------------------------
 
-using kernels::kMaxExpertsPerToken, kernels::kBlockTokens, kernels::kMaxSumRows, kernels::kPlanWords;
-using kernels::RowPtrs, kernels::ExpertPlan, kernels::weighted_sum_block, kernels::put_words;
-
-// ---- a prompt chunk's experts -------------------------------------------------------------------------------------
-
-/// h[r][i] = max(s_up u[r][i], 0)^2 s_down over `rows` rows of n_ff values. Without `tails` the scales are 1; with them
-/// row r belongs to expert q where bounds[q] <= r < bounds[q + 1] (q < n), whose NVFP4 FP32 scales are the 16 bytes at
-/// tails + 16 q: {s_up, s_up, s_down, 0}.
-void relu2_rows(const float* u, float* h, int64_t rows, int n_ff, const float* tails, const int32_t* bounds, int n,
-                cudaStream_t stream);
-
-/// out[tok[r]][i] += w[pair[r]] * rows[r][i] for r < n_rows: one expert's rows of a prompt span, whose tokens are all
-/// different (`rows` and `out` n floats apart).
-void scatter_rows_add(const float* rows, const int32_t* tok, const int32_t* pair, const float* w, int n_rows, int n, float* out,
-                      cudaStream_t stream);
+using kernels::ExpertPlan;
+using kernels::kBlockTokens;
+using kernels::kMaxExpertsPerToken;
+using kernels::kMaxSumRows;
+using kernels::kPlanWords;
+using kernels::put_words;
+using kernels::relu2_rows;
+using kernels::RowPtrs;
+using kernels::scatter_rows_add;
+using kernels::weighted_sum_block;
 
 }  // namespace basalt::models::nemotronh

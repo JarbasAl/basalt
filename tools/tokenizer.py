@@ -52,7 +52,8 @@ JOYAI_PATTERNS = [
     r"[!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~][A-Za-z]+|[^\r\n\p{L}\p{P}\p{S}]?[\p{L}\p{M}]+"
     r"| ?[\p{P}\p{S}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
 ]
-# `hy_v4` (Hy4-flash) is the same three regexes (LLAMA_VOCAB_PRE_TYPE_HY_V4 shares the JOYAI_LLM case).
+# `deepseek-v3` (Step 3.7 Flash) and `hy_v4` (Hy4-flash) are the same three regexes (their llama.cpp pre types share the
+# JOYAI_LLM case).
 # `ernie55` (ERNIE-5.5-Flash, tokenizer.json / src/models/ernie55/tokenizer/pretok_ernie55.cpp): right-aligned
 # 3-digit runs, CJK/kana runs, then ERNIE 5.5's word/punctuation/whitespace regex.
 ERNIE55_PATTERNS = [
@@ -108,10 +109,10 @@ MISTRAL5_PATTERNS = [
     r"|\s+",
 ]
 # `llama-bpe` (Xing4.1): llama.cpp's LLAMA3 pre-type is the same expression as CHATGLM4, also with `ignore_merges`
-PRE_PATTERNS = {"llama-bpe": GLM4_PATTERNS, "joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS,
+PRE_PATTERNS = {"llama-bpe": GLM4_PATTERNS, "joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS, "deepseek-v3": JOYAI_PATTERNS,
                 "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
                 "pixtral": TEKKEN_PATTERNS}
-PRE_SOURCES = {"llama-bpe": "LLAMA3", "joyai-llm": "JOYAI_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
+PRE_SOURCES = {"llama-bpe": "LLAMA3", "joyai-llm": "JOYAI_LLM", "deepseek-v3": "DEEPSEEK3_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
                "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL"}
 # pre-tokenizers whose checkpoint sets Hugging Face BPE's ignore_merges: a piece that is a vocabulary entry is that token
 # (llama.cpp sets ignore_merges for the same pre-types)

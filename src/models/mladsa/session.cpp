@@ -12,7 +12,7 @@
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/dense_ops.hpp"
-#include "basalt/kernels/expert_block.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 #include "basalt/kernels/indexer.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/native_mmvq.hpp"

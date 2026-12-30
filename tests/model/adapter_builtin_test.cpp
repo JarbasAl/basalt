@@ -96,6 +96,14 @@ int main(int argc, char** argv) {
 #else
     expect("gemma4", false);
 #endif
+#ifdef BASALT_MODEL_GQAMOE
+    expect("gqamoe", true);
+    // and under the architecture a pack keeps from the GGUF it was converted from
+    check(model::find_adapter("step35") != nullptr, "gqamoe also answers to step35");
+    built += 1;
+#else
+    expect("gqamoe", false);
+#endif
 #ifdef BASALT_MODEL_NEMOTRONH
     expect("nemotronh", true);
     // and under the architectures a pack keeps from the GGUF it was converted from (the MoE and the dense spelling)

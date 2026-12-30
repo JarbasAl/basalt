@@ -1,44 +1,43 @@
-// src/models/nemotronh/prompt_moe.cpp - see prompt_moe.hpp.
+// src/prefill/expert_prompt.cpp - see basalt/prefill/expert_prompt.hpp.
 //
 // One layer: the host groups the span's pairs by expert, then stages the experts kPromptStageExperts at a time on a copy
 // stream - a set's copies run while the set before it multiplies - and the products of each set run over all of its
 // rows, each expert's rows then added into their tokens' sums. A staged expert's NVFP4 scale tail is copied out beside it
 // and the bytes after its down rows are zeroed: the down product reads the last row on to the next 256 values, and the
 // activations there are zeros, so zeroed weights keep the products finite.
-#include "models/nemotronh/prompt_moe.hpp"
+#include "basalt/prefill/expert_prompt.hpp"
 
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/kernels/cpu/native_expert.hpp"
-#include "basalt/kernels/iq_kernels.hpp"
-#include "models/nemotronh/kernels/ops.hpp"
-#include "models/nemotronh/model.hpp"
 
 #include <algorithm>
 #include <numeric>
 
-namespace basalt::models::nemotronh {
+namespace basalt::prefill {
 
 namespace {
-
-namespace mmq = basalt::prefill::mmq;
 
 constexpr int kNvfp4 = 40;
 constexpr int64_t kIdentTile = 512;   // the identity map reaches past the last row by a tile of the products
 
-size_t read_past(const Pack& p) {
+using Layer = ExpertPromptSpec::Layer;
+
+int64_t gu_rows(const ExpertPromptSpec& s) { return s.gated ? 2 * s.n_ff : s.n_ff; }
+
+size_t read_past(const ExpertPromptSpec& s) {
     size_t past = 16;
-    for (const ExpertLayer& e : p.experts) {
+    for (const Layer& e : s.layers) {
         if (!e.blob_bytes) continue;
-        past = std::max(past, mmq::read_past_bytes(e.gu_type, p.geo.expert_io()));
-        past = std::max(past, mmq::read_past_bytes(e.d_type, p.geo.n_ff_exp));
+        past = std::max(past, mmq::read_past_bytes(e.gu_type, s.width));
+        past = std::max(past, mmq::read_past_bytes(e.d_type, s.n_ff));
     }
     return past;
 }
 
-size_t stage_stride(const Pack& p) {
+size_t stage_stride(const ExpertPromptSpec& s) {
     uint64_t unit = 16, blob = 0;
-    for (const ExpertLayer& e : p.experts) {
+    for (const Layer& e : s.layers) {
         if (!e.blob_bytes) continue;
         for (int t : {e.gu_type, e.d_type}) unit = std::lcm<uint64_t>(unit, ggml_type_size((ggml_type) t));
         blob = std::max<uint64_t>(blob, e.blob_bytes);
@@ -48,21 +47,21 @@ size_t stage_stride(const Pack& p) {
 
 }  // namespace
 
-bool prompt_moe_usable(const Pack& p) {
+bool expert_prompt_usable(const ExpertPromptSpec& s) {
     if (!mmq::built()) return false;
-    const Geometry& g = p.geo;
     bool any = false;
-    for (const ExpertLayer& e : p.experts) {
+    for (const Layer& e : s.layers) {
         if (!e.blob_bytes) continue;
-        if (!mmq::supported(e.gu_type) || !mmq::supported(e.d_type) || !mmq::fits(e.gu_type, g.n_ff_exp) ||
-            !mmq::fits(e.d_type, g.expert_io()))
+        // the gated path reads NVFP4's scale tail for relu^2 only
+        if (!mmq::supported(e.gu_type) || !mmq::supported(e.d_type) || !mmq::fits(e.gu_type, gu_rows(s)) ||
+            !mmq::fits(e.d_type, s.width) || (s.gated && e.gu_type == kNvfp4))
             return false;
         any = true;
     }
-    return any && g.n_used <= kMaxExpertsPerToken;
+    return any && s.n_used <= kernels::kMaxExpertsPerToken;
 }
 
-PromptMoe::~PromptMoe() {
+ExpertPrompt::~ExpertPrompt() {
     if (copy_) cudaStreamSynchronize(copy_);
     if (stream_) cudaStreamSynchronize(stream_);
     for (Stage& s : stage_) {
@@ -81,12 +80,10 @@ PromptMoe::~PromptMoe() {
     if (copy_) cudaStreamDestroy(copy_);
 }
 
-bool PromptMoe::init(int tokens, std::string& err) {
-    const Pack& p = m_.pack();
-    const Geometry& g = m_.geo();
-    const int64_t T = tokens, P = T * g.n_used, W = g.expert_io(), F = g.n_ff_exp;
-    stride_ = stage_stride(p);
-    const size_t past = read_past(p);
+bool ExpertPrompt::init(int tokens, std::string& err) {
+    const int64_t T = tokens, P = T * s_.n_used, W = s_.width, F = s_.n_ff;
+    stride_ = stage_stride(s_);
+    const size_t past = read_past(s_);
     bool ok = cudaStreamCreateWithFlags(&copy_, cudaStreamNonBlocking) == cudaSuccess &&
               cudaEventCreateWithFlags(&host_done_, cudaEventDisableTiming) == cudaSuccess &&
               cudaHostAlloc((void**) &tok_pin_, (size_t) P * 4, cudaHostAllocDefault) == cudaSuccess &&
@@ -95,8 +92,8 @@ bool PromptMoe::init(int tokens, std::string& err) {
               cudaMalloc((void**) &pair_, (size_t) P * 4) == cudaSuccess &&
               cudaMalloc((void**) &ident_, (size_t) (T + kIdentTile) * 4) == cudaSuccess &&
               cudaMalloc((void**) &tok_, (size_t) P * 4) == cudaSuccess &&
-              cudaMalloc((void**) &u_, (size_t) T * F * 4) == cudaSuccess &&
-              cudaMalloc((void**) &h_, (size_t) T * F * 4) == cudaSuccess &&
+              cudaMalloc((void**) &u_, (size_t) T * gu_rows(s_) * 4) == cudaSuccess &&
+              (s_.gated || cudaMalloc((void**) &h_, (size_t) T * F * 4) == cudaSuccess) &&
               cudaMalloc(&xq_tok_, mmq::q8_bytes(T, W)) == cudaSuccess && cudaMalloc(&xq1_, mmq::q8_bytes(T, W)) == cudaSuccess &&
               cudaMalloc(&xq2_, mmq::q8_bytes(T, F)) == cudaSuccess;
     if (ok) cudaEventRecord(host_done_, stream_);
@@ -113,15 +110,15 @@ bool PromptMoe::init(int tokens, std::string& err) {
     }
     if (!ok) {
         cudaGetLastError();
-        err = "nemotronh: out of device memory for the prompt path's experts";
+        err = std::string(s_.area) + ": out of device memory for the prompt path's experts";
         return false;
     }
     mmq::iota(ident_, T + kIdentTile, stream_);
     // every tile the products may pick: a tile readied at its first launch would wait for the copies queued on the card
     std::vector<std::pair<int, int64_t>> tiles;
-    for (const ExpertLayer& e : p.experts) {
+    for (const Layer& e : s_.layers) {
         if (!e.blob_bytes) continue;
-        for (const auto& t : {std::make_pair(e.gu_type, F), std::make_pair(e.d_type, W)})
+        for (const auto& t : {std::make_pair(e.gu_type, gu_rows(s_)), std::make_pair(e.d_type, W)})
             if (std::find(tiles.begin(), tiles.end(), t) == tiles.end()) tiles.push_back(t);
     }
     for (const auto& [t, rows] : tiles) mmq::load(t, rows);
@@ -129,21 +126,20 @@ bool PromptMoe::init(int tokens, std::string& err) {
     return cudaDeviceSynchronize() == cudaSuccess;
 }
 
-bool PromptMoe::stage_expert(int layer, int e, Stage& s, int q, std::string& err) {
-    core::ExpertTier* tier = m_.tier();
-    const ExpertLayer& el = m_.pack().experts[(size_t) layer];
-    const kernels::NativeExpertLayout& L = m_.expert_layout(layer);
+bool ExpertPrompt::stage_expert(core::ExpertTier& tier, int layer, int e, Stage& s, int q, std::string& err) {
+    const Layer& el = s_.layers[(size_t) layer];
+    const kernels::NativeExpertLayout& L = el.layout;
     uint8_t* dst = s.blobs + stride_ * (size_t) q;
-    const core::ExpertTier::Source src = tier->locate(layer, e);
+    const core::ExpertTier::Source src = tier.locate(layer, e);
     cudaError_t ce;
     if (src.dev) {
         ce = cudaMemcpyAsync(dst, src.dev, el.blob_bytes, cudaMemcpyDeviceToDevice, copy_);
     } else if (src.pinned) {
         ce = cudaMemcpyAsync(dst, src.pinned, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
-    } else if (const uint8_t* hb = tier->host_blob(layer, e)) {
+    } else if (const uint8_t* hb = tier.host_blob(layer, e)) {
         ce = cudaMemcpyAsync(dst, hb, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
     } else {
-        err = "nemotronh prompt: expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " has no copy";
+        err = std::string(s_.area) + " prompt: expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " has no copy";
         return false;
     }
     const size_t down_end = L.down_off + (size_t) L.n_embd * L.d_row;
@@ -152,21 +148,20 @@ bool PromptMoe::stage_expert(int layer, int e, Stage& s, int q, std::string& err
                              cudaMemcpyDeviceToDevice, copy_);
     if (ce == cudaSuccess) ce = cudaMemsetAsync(dst + down_end, 0, stride_ - down_end, copy_);
     if (ce != cudaSuccess) {
-        err = std::string("nemotronh prompt: staging an expert: ") + cudaGetErrorString(ce);
+        err = std::string(s_.area) + " prompt: staging an expert: " + cudaGetErrorString(ce);
         return false;
     }
     return true;
 }
 
-void PromptMoe::products(int layer, int T, const Stage& s, int nb, int64_t pos, int64_t rows, int64_t max_rows) {
-    const Geometry& g = m_.geo();
-    const int64_t W = g.expert_io(), F = g.n_ff_exp;
-    const ExpertLayer& el = m_.pack().experts[(size_t) layer];
+void ExpertPrompt::products(int layer, int T, const Stage& s, int nb, int64_t pos, int64_t rows, int64_t max_rows) {
+    const int64_t W = s_.width, F = s_.n_ff;
+    const Layer& el = s_.layers[(size_t) layer];
     mmq::gather_q8(xq_tok_, T, tok_ + pos, xq1_, rows, W, stream_);
     mmq::Product u;
     u.w = s.blobs;
     u.type = el.gu_type;
-    u.w_rows = F;
+    u.w_rows = gu_rows(s_);
     u.w_cols = W;
     u.expert_bytes = stride_;
     u.n = nb;
@@ -176,12 +171,16 @@ void PromptMoe::products(int layer, int T, const Stage& s, int nb, int64_t pos, 
     u.total_rows = rows;
     u.max_rows = max_rows;
     u.dst = u_;
-    u.ld_dst = F;
+    u.ld_dst = gu_rows(s_);
     ctx_.run(u, stream_);
-    relu2_rows(u_, h_, rows, (int) F, el.gu_type == kNvfp4 ? s.tails : nullptr, s.bounds, nb, stream_);
-    mmq::quantize(h_, nullptr, xq2_, el.d_type, F, F, rows, stream_);
+    if (s_.gated) {
+        mmq::swiglu_clamped_quantize(u_, nullptr, xq2_, el.d_type, rows, F, el.limit, stream_, nullptr, /*exact_exp=*/true);
+    } else {
+        kernels::relu2_rows(u_, h_, rows, (int) F, el.gu_type == kNvfp4 ? s.tails : nullptr, s.bounds, nb, stream_);
+        mmq::quantize(h_, nullptr, xq2_, el.d_type, F, F, rows, stream_);
+    }
     mmq::Product d;
-    d.w = s.blobs + m_.expert_layout(layer).down_off;
+    d.w = s.blobs + el.layout.down_off;
     d.type = el.d_type;
     d.w_rows = W;
     d.w_cols = F;
@@ -197,23 +196,23 @@ void PromptMoe::products(int layer, int T, const Stage& s, int nb, int64_t pos, 
     ctx_.run(d, stream_);
 }
 
-bool PromptMoe::routed(int layer, int T, const float* x, const int32_t* ids, const float* w, float* out, std::string& err) {
-    const Geometry& g = m_.geo();
-    const int K = g.n_used, NE = g.n_expert, P = T * K;
-    const int64_t W = g.expert_io();
+bool ExpertPrompt::routed(core::ExpertTier& tier, int layer, int T, const float* x, const int32_t* ids, const float* w,
+                          float* out, std::string& err) {
+    const int K = s_.n_used, NE = s_.n_expert, P = T * K;
+    const int64_t W = s_.width;
     if (T > cap_) {
-        err = "nemotronh prompt: a chunk wider than its buffers";
+        err = std::string(s_.area) + " prompt: a chunk wider than its buffers";
         return false;
     }
     for (int i = 0; i < P; ++i)
         if (ids[i] < 0 || ids[i] >= NE) {
-            err = "nemotronh prompt: the router returned expert " + std::to_string(ids[i]);
+            err = std::string(s_.area) + " prompt: the router returned expert " + std::to_string(ids[i]);
             return false;
         }
     // the pinned maps of the last layer are uploaded before they are written again
     cudaEventSynchronize(host_done_);
     if (cudaMemsetAsync(out, 0, (size_t) T * W * sizeof(float), stream_) != cudaSuccess) {
-        err = "nemotronh prompt: clearing the experts' sums failed";
+        err = std::string(s_.area) + " prompt: clearing the experts' sums failed";
         return false;
     }
     start_.assign((size_t) NE + 1, 0);
@@ -233,10 +232,10 @@ bool PromptMoe::routed(int layer, int T, const float* x, const int32_t* ids, con
             pair_pin_[at] = pairs_[(size_t) i];
             ++at;
         }
-    const ExpertLayer& el = m_.pack().experts[(size_t) layer];
+    const Layer& el = s_.layers[(size_t) layer];
     if (cudaMemcpyAsync(tok_, tok_pin_, (size_t) P * 4, cudaMemcpyHostToDevice, stream_) != cudaSuccess ||
         cudaMemcpyAsync(pair_, pair_pin_, (size_t) P * 4, cudaMemcpyHostToDevice, stream_) != cudaSuccess) {
-        err = "nemotronh prompt: the row maps' upload failed";
+        err = std::string(s_.area) + " prompt: the row maps' upload failed";
         return false;
     }
     cudaEventRecord(host_done_, stream_);
@@ -256,7 +255,7 @@ bool PromptMoe::routed(int layer, int T, const float* x, const int32_t* ids, con
         Stage& s = stage_[launch_++ % kPromptStages];
         cudaEventSynchronize(s.done);   // its blobs, tails and pinned bounds are free
         for (int q = 0; q < nb; ++q)
-            if (!stage_expert(layer, experts[b0 + (size_t) q], s, q, err)) return false;
+            if (!stage_expert(tier, layer, experts[b0 + (size_t) q], s, q, err)) return false;
         cudaEventRecord(s.copied, copy_);
         s.host[0] = 0;
         for (int q = 0; q < nb; ++q) s.host[q + 1] = s.host[q] + (int32_t) n_rows(experts[b0 + (size_t) q]);
@@ -267,16 +266,16 @@ bool PromptMoe::routed(int layer, int T, const float* x, const int32_t* ids, con
         // each expert's rows into their tokens' sums, the experts in order: one expert's tokens are all different
         for (int q = 0; q < nb; ++q) {
             const int64_t r0 = s.host[q], n = s.host[q + 1] - s.host[q];
-            scatter_rows_add(rows_ + (size_t) r0 * W, tok_ + pos + r0, pair_ + pos + r0, w, (int) n, (int) W, out, stream_);
+            kernels::scatter_rows_add(rows_ + (size_t) r0 * W, tok_ + pos + r0, pair_ + pos + r0, w, (int) n, (int) W, out, stream_);
         }
         b0 += (size_t) nb;
         pos += rows;
     }
     if (const cudaError_t ce = cudaGetLastError(); ce != cudaSuccess) {
-        err = std::string("nemotronh prompt: ") + cudaGetErrorString(ce);
+        err = std::string(s_.area) + " prompt: " + cudaGetErrorString(ce);
         return false;
     }
     return true;
 }
 
-}  // namespace basalt::models::nemotronh
+}  // namespace basalt::prefill
