@@ -146,6 +146,9 @@ def dialect_for(arch: str | None, template: str | None = None, protocol: str | N
     if arch in ("glm5next", "glm5-next"):
         from serve.models.glm5next import Glm5Next
         return Glm5Next()
+    if arch in ("mladsa", "deepseek32"):
+        from serve.models.mladsa import MlaDsa
+        return MlaDsa()
     if arch in ("hy4flash", "hy_v4_flash"):
         from serve.models.hy4flash import Hy4Flash
         return Hy4Flash()
