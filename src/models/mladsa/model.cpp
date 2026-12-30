@@ -177,7 +177,7 @@ bool MlaDsaModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
     req_.vram_reserve_mib = reserve.mib;
     const int W = geo().n_embd;
     constexpr unsigned kPinned = cudaHostAllocMapped | cudaHostAllocPortable;
-    if (cudaHostAlloc(reinterpret_cast<void**>(&h_rows_), (size_t) kernels::kBlockTokens * geo().n_used * W * sizeof(float),
+    if (cudaHostAlloc(reinterpret_cast<void**>(&h_rows_), (size_t) kMaxWindow * geo().n_used * W * sizeof(float),
                       kPinned) != cudaSuccess ||
         cudaHostGetDevicePointer(reinterpret_cast<void**>(&h_rows_dev_), h_rows_, 0) != cudaSuccess) {
         err = "cannot allocate the pinned expert rows";

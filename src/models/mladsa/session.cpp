@@ -12,7 +12,6 @@
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/dense_ops.hpp"
-#include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/expert_block.hpp"
 #include "basalt/kernels/indexer.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
@@ -80,7 +79,6 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
             "the indexer's key cache", err) ||
         !alloc_scratch(err))
         return;
-    pend_ = std::make_unique<PendingCpu>();
     basalt::log::info("basalt mladsa session", "context=%llu caches=%.1f MiB", (unsigned long long) context_,
                       (double) context_ * (g.n_layers * kRowValues * 2.0 + n_full * kIndexerDim * 4.0) / 1048576.0);
 }
@@ -142,33 +140,19 @@ bool MlaDsaSession::alloc_scratch(std::string& err) {
            ck(cudaHostAlloc(reinterpret_cast<void**>(&h_ids_), T * g.n_used * sizeof(int32_t), cudaHostAllocDefault),
               "the pinned picks", err) &&
            ck(cudaHostAlloc(reinterpret_cast<void**>(&h_x_), T * E * sizeof(float), cudaHostAllocDefault), "the pinned rows", err) &&
-           ck(cudaHostAlloc(&h_join_, 64, cudaHostAllocMapped | cudaHostAllocPortable), "the join word", err) &&
-           ck(cudaHostGetDevicePointer(&d_join_, h_join_, 0), "the join word's mapping", err) &&
-           ck(cudaEventCreateWithFlags(&ids_ready_, cudaEventDisableTiming), "the picks' event", err) &&
-           (std::memset(h_join_, 0, 64), true);
+           ck(cudaEventCreateWithFlags(&ids_ready_, cudaEventDisableTiming), "the picks' event", err);
 }
 
 MlaDsaSession::~MlaDsaSession() {
     if (stream_) cudaStreamSynchronize(stream_);
-    finish_pending();
     for (void* q : blocks_) cudaFree(q);
     for (void* q : {(void*) latent_, (void*) keys_, dq8_, x_q8_, ex_scr_, plan_dev_[0], plan_dev_[1], (void*) d_bias_,
                     (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_, (void*) lp_pick_})
         if (q) cudaFree(q);
     if (h_ids_) cudaFreeHost(h_ids_);
     if (h_x_) cudaFreeHost(h_x_);
-    if (h_join_) cudaFreeHost(h_join_);
     if (ids_ready_) cudaEventDestroy(ids_ready_);
     if (stream_) cudaStreamDestroy(stream_);
-}
-
-void MlaDsaSession::finish_pending() {
-    if (!pend_ || !pend_->on) return;
-    core::ExpertTier* tier = model_.tier();
-    tier->finish_cpu();
-    pend_->jw.raise();
-    tier->promote(pend_->layer, pend_->lk);
-    pend_->on = false;
 }
 
 const DevTensor* MlaDsaSession::need(int layer, const char* suffix, std::string& err) const {
@@ -352,12 +336,12 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
         return false;
     // the shared expert, on the card while the host and the CPU work on the routed experts
     if (g.n_shared > 0 && !swiglu(layer, "_shexp.weight", g.n_ff_exp * g.n_shared, s.aux, T, err)) return false;
-    // the layer before's CPU share ends here: the copies above are queued behind its word
-    finish_pending();
     if (!ck(cudaEventSynchronize(ids_ready_), "expert ids", err)) return false;
     using kernels::kBlockTokens, kernels::kMaxSumRows;
     for (int t0 = 0; t0 < T; t0 += kBlockTokens) {
         const int nt = std::min(kBlockTokens, T - t0);
+        // this block's bus fetch may replace an expert the block before still has queued on the card
+        if (t0 > 0 && !ck(cudaStreamSynchronize(stream_), "the block before", err)) return false;
         tier->pump(layer, 2 + nt);
         kernels::native_quantize_q8_1(s.normed + (size_t) t0 * E, x_q8_, E, nt, stream_);
         int32_t uniq[kMaxSumRows];
@@ -380,6 +364,11 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
                 us.row[us.nt] = t * K + k;
                 ++us.nt;
             }
+        // each block of the window has its own host rows: the card may still be summing the block before while the CPU
+        // writes this one's
+        const size_t at = (size_t) t0 * K * E;
+        float* const host_rows = model_.host_rows() + at;
+        const float* const host_rows_dev = model_.host_rows_dev() + at;
         core::ExpertTier::Lookup lk;
         if (!tier->lookup(layer, uniq, nu, lk, err)) return false;
         const int n_fetched = tier->fetch(layer, lk, use);
@@ -388,11 +377,11 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
             cpu = cpu || (!lk.dev[i] && !lk.peer[i] && !lk.reading[i] && !lk.dropped[i]);
             reading = reading || lk.reading[i];
         }
-        if (cpu) tier->start_cpu_window(layer, h_x_ + (size_t) t0 * E, lk, use, model_.host_rows());
+        if (cpu) tier->start_cpu_window(layer, h_x_ + (size_t) t0 * E, lk, use, host_rows);
         kernels::RowPtrs rp{};
         for (int r = 0; r < nt * K; ++r) {
             const int i = uidx[r];
-            rp.p[r] = lk.dev[i] ? ex_rows_ + (size_t) r * E : lk.dropped[i] ? tier->zero_row() : model_.host_rows_dev() + (size_t) r * E;
+            rp.p[r] = lk.dev[i] ? ex_rows_ + (size_t) r * E : lk.dropped[i] ? tier->zero_row() : host_rows_dev + (size_t) r * E;
         }
         const auto gpu_share = [&](kernels::ExpertPlan& pl, int ngroups, int nentries, void* dev_plan) {
             kernels::put_words(&pl, dev_plan, kernels::kPlanWords, stream_);
@@ -428,32 +417,14 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
             }
             if (ngf) gpu_share(fetched, ngf, nef, plan_dev_[1]);
         }
-        core::JoinWord jw;
-        if (cpu || reading) {
-            jw.word = (uint32_t*) h_join_;
-            jw.value = ++join_seq_;
-            jw.armed = true;
-            kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
-        }
-        kernels::weighted_sum_block(rp, s.rweights + (size_t) t0 * K, nt, K, E, s.mix + (size_t) t0 * E, stream_);
-        if (cpu && !reading && T <= kBlockTokens) {
-            // the host goes on queueing the layers that follow, all behind the word; the CPU's share ends before the next
-            // wait on the host (finish_pending)
-            pend_->on = true;
-            pend_->layer = layer;
-            pend_->lk = lk;
-            pend_->jw = jw;
-            jw.armed = false;
-            tier->mark_gap(stream_);
-            break;
-        }
+        // the host waits for the CPU's share before it queues the sum and the layers that follow
         if (cpu) tier->finish_cpu();
         if (reading) {
             if (!tier->await_reads(err)) return false;
-            tier->start_cpu_window(layer, h_x_ + (size_t) t0 * E, lk, use, model_.host_rows(), /*reading=*/true);
+            tier->start_cpu_window(layer, h_x_ + (size_t) t0 * E, lk, use, host_rows, /*reading=*/true);
             tier->finish_cpu();
         }
-        jw.raise();
+        kernels::weighted_sum_block(rp, s.rweights + (size_t) t0 * K, nt, K, E, s.mix + (size_t) t0 * E, stream_);
         if (cpu || reading) tier->promote(layer, lk);
         tier->mark_gap(stream_);
     }
@@ -497,15 +468,10 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
     }
     const DevTensor* on = ok ? need(-1, "output_norm.weight", err) : nullptr;
     const DevTensor* head = model_.tensor("output.weight") ? model_.tensor("output.weight") : model_.tensor("token_embd.weight");
-    if (!on || !head) {
-        finish_pending();
-        return false;
-    }
+    if (!on || !head) return false;
     const int rows = std::max(1, std::min(logit_rows, T));
     kernels::rms_norm_rows(s.x + (size_t) (T - rows) * E, (const float*) on->ptr, s.normed, rows, E, g.rms_eps, stream_);
-    ok = proj(head, s.normed, rows_, rows, n_vocab_, E, err);
-    finish_pending();
-    if (!ok) return false;
+    if (!proj(head, s.normed, rows_, rows, n_vocab_, E, err)) return false;
     logit_rows_ = rows;
     ran_ = true;
     return ck(cudaGetLastError(), "the forward pass", err);

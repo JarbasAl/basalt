@@ -69,7 +69,6 @@ private:
     bool moe(int layer, int T, std::string& err);
     /// The CPU's share of the last decode MoE layer, left running while the host queued what follows: waited for, its
     /// word raised, its misses promoted.
-    void finish_pending();
     const DevTensor* need(int layer, const char* suffix, std::string& err) const;
 
     MlaDsaModel& model_;
@@ -92,17 +91,7 @@ private:
     void* plan_dev_[2] = {nullptr, nullptr};
     int32_t* h_ids_ = nullptr;       // pinned: the router's picks of a window
     float* h_x_ = nullptr;           // pinned: the experts' activations of a window
-    void* h_join_ = nullptr;         // mapped: the word the sum waits on while the pool writes its rows
-    void* d_join_ = nullptr;
     cudaEvent_t ids_ready_ = nullptr;
-    struct PendingCpu {
-        bool on = false;
-        int layer = -1;
-        core::ExpertTier::Lookup lk;
-        core::JoinWord jw;
-    };
-    std::unique_ptr<PendingCpu> pend_;
-    uint32_t join_seq_ = 0;
     // logits and sampling
     int n_vocab_ = 0;
     float* rows_ = nullptr;          // [kMaxWindow][n_vocab]
