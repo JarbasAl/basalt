@@ -41,10 +41,10 @@ void query_split(const float* q, float* nope_out, float* rows, int nope, int H, 
 /// Rows [H][n] of src into dst rows `ld` floats apart.
 void rows_put(const float* src, float* dst, int n, int ld, int H, cudaStream_t stream);
 
-/// y[h][n] = sum_k w[h][n][k] x[h][k] over H heads with their own matrices: `ldx` floats between x rows, `ldy` between y
-/// rows. K a multiple of 16. The weights are fp32 or bf16.
-void heads_gemv(const float* x, int ldx, const float* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream);
-void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream);
+/// y[t][h][n] = sum_k w[h][n][k] x[t][h][k] over T tokens' H heads with their own matrices: `ldx` floats between x rows,
+/// `ldy` between y rows. K a multiple of 16. The weights are fp32 or bf16.
+void heads_gemv(const float* x, int ldx, const float* w, float* y, int ldy, int N, int K, int H, int T, cudaStream_t stream);
+void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, int N, int K, int H, int T, cudaStream_t stream);
 
 /// Attention of each token's H heads over its selected cells: query rows q [T][H][kRowValues] (absorbed | rope), cells
 /// cache[ids[t][j]] (ids -1 padded to n_sel), softmax of `scale` times the dot, the weighted sum of the cells' latents

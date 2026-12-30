@@ -201,8 +201,8 @@ void check_heads_gemv() {
             float *dx = dev(x), *dy = dev(std::vector<float>((size_t) H * ldy));
             float* dw = bf ? nullptr : dev(w);
             uint16_t* dwb = bf ? dev(wb) : nullptr;
-            if (bf) heads_gemv(dx, ldx, dwb, dy, ldy, N, K, H, nullptr);
-            else heads_gemv(dx, ldx, dw, dy, ldy, N, K, H, nullptr);
+            if (bf) heads_gemv(dx, ldx, dwb, dy, ldy, N, K, H, 1, nullptr);
+            else heads_gemv(dx, ldx, dw, dy, ldy, N, K, H, 1, nullptr);
             auto all = host(dy, (size_t) H * ldy);
             std::vector<float> got((size_t) H * N);
             std::vector<double> ref(got.size());
@@ -323,7 +323,7 @@ void benches() {
         std::snprintf(what, sizeof what, "attend %d tokens x 2048 cells", T);
         bench(what, [&] { attend(q, cache, di, out, 0.13f, T, H, n_sel, work, nullptr); });
     }
-    bench("heads_gemv 512 x 128, fp32", [&] { heads_gemv(x, nope, wk, rows, kRowValues, kLatent, nope, H, nullptr); });
+    bench("heads_gemv 512 x 128, fp32", [&] { heads_gemv(x, nope, wk, rows, kRowValues, kLatent, nope, H, 1, nullptr); });
     bench("query_split 8 tokens", [&] { query_split(x, out, rows, nope, H, 100, 8, rope(), nullptr); });
     bench("latent_write 8 tokens", [&] { latent_write(x, wk, 1e-5f, rope(), cache, 100, 8, nullptr); });
 }

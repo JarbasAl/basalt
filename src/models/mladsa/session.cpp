@@ -11,6 +11,7 @@
 #include "basalt/artifact/dequant.hpp"
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/window_sync.hpp"
+#include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/expert_sum.hpp"
 #include "basalt/kernels/indexer.hpp"
@@ -77,15 +78,22 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
             "the latent cache", err) ||
         !ck(cudaMalloc(reinterpret_cast<void**>(&keys_), (size_t) n_full * context_ * kIndexerDim * sizeof(float)),
             "the indexer's key cache", err) ||
-        !alloc_scratch(err))
+        !alloc_window(err))
         return;
+    std::memset(h_join_, 0, 64);
+    cur_ = &s_;
+    std::string why;
+    if (!open_prompt_path(why)) {
+        basalt::log::warn("basalt mladsa session", "prompt path off (%s): prompts are read %d tokens a window", why.c_str(), kMaxWindow);
+        pmoe_.reset();
+    }
     basalt::log::info("basalt mladsa session", "context=%llu caches=%.1f MiB", (unsigned long long) context_,
                       (double) context_ * (g.n_layers * kRowValues * 2.0 + n_full * kIndexerDim * 4.0) / 1048576.0);
 }
 
-bool MlaDsaSession::alloc_scratch(std::string& err) {
+bool MlaDsaSession::alloc_scratch(Scratch& s, int rows, std::string& err) {
     const Geometry& g = g_;
-    const size_t T = kMaxWindow, E = (size_t) g.n_embd, H = (size_t) g.n_head, IH = (size_t) g.idx_heads;
+    const size_t T = rows, A = std::min(rows, kAttendRows), E = (size_t) g.n_embd, H = (size_t) g.n_head, IH = (size_t) g.idx_heads;
     const size_t SF = (size_t) g.n_ff_exp * std::max(g.n_shared, 1);
     const size_t MLP = std::max<size_t>(g.n_ff, SF);
     const int n_sel = (int) std::min<uint64_t>((uint64_t) g.top_k, context_);
@@ -93,10 +101,9 @@ bool MlaDsaSession::alloc_scratch(std::string& err) {
         if (!err.empty()) return;
         void* v = nullptr;
         if (!ck(cudaMalloc(&v, std::max<size_t>(n, 1) * sizeof(*q)), "the window scratch", err)) return;
-        blocks_.push_back(v);
+        s.blocks.push_back(v);
         q = static_cast<std::remove_reference_t<decltype(q)>>(v);
     };
-    Scratch& s = s_;
     f(s.x, T * E);
     f(s.normed, T * E);
     f(s.mix, T * E);
@@ -113,21 +120,40 @@ bool MlaDsaSession::alloc_scratch(std::string& err) {
     f(s.iq, T * IH * kIndexerDim);
     f(s.ik, T * kIndexerDim);
     f(s.iw, T * IH);
-    f(s.scores, T * context_);
-    f(s.ids, T * n_sel);
+    f(s.scores, A * context_);
+    f(s.ids, T == kMaxWindow ? T * n_sel : 0);
     f(s.out_n, T);
-    f(s.pos, T);
-    f(s.work, attend_work_floats(kMaxWindow, g.n_head, n_sel));
+    f(s.work, attend_work_floats(A, g.n_head, n_sel));
     f(s.gate, T * MLP);
     f(s.up, T * MLP);
     f(s.h, T * MLP);
     f(s.rlogits, T * g.n_expert);
     f(s.rweights, T * g.n_used);
     f(s.rids, T * g.n_used);
+    return err.empty();
+}
+
+bool MlaDsaSession::alloc_window(std::string& err) {
+    const Geometry& g = g_;
+    const size_t T = kMaxWindow, E = (size_t) g.n_embd, H = (size_t) g.n_head;
+    const size_t MLP = std::max<size_t>(g.n_ff, (size_t) g.n_ff_exp * std::max(g.n_shared, 1));
+    if (!alloc_scratch(s_, kMaxWindow, err)) return false;
+    auto f = [&](auto*& q, size_t n) {
+        if (!err.empty()) return;
+        void* v = nullptr;
+        if (!ck(cudaMalloc(&v, std::max<size_t>(n, 1) * sizeof(*q)), "the window scratch", err)) return;
+        s_.blocks.push_back(v);
+        q = static_cast<std::remove_reference_t<decltype(q)>>(v);
+    };
     f(ex_rows_, (size_t) kernels::kMaxSumRows * E);
     f(rows_, T * n_vocab_);
     f(pick_, T);
+    f(iota_, (size_t) context_);
     if (!err.empty()) return false;
+    std::vector<int32_t> ascending((size_t) context_);
+    for (size_t p = 0; p < ascending.size(); ++p) ascending[p] = (int32_t) p;
+    if (!ck(cudaMemcpy(iota_, ascending.data(), ascending.size() * sizeof(int32_t), cudaMemcpyHostToDevice), "positions", err))
+        return false;
     // a product's q8_1 input: a window's rows of the widest input, or one token's columns of every head
     const size_t widest = std::max({E, (size_t) g.q_lora, H * g.v_dim, MLP, (size_t) 32});
     const size_t per_head = H * std::max<size_t>(g.nope, kLatent);
@@ -140,19 +166,34 @@ bool MlaDsaSession::alloc_scratch(std::string& err) {
            ck(cudaHostAlloc(reinterpret_cast<void**>(&h_ids_), T * g.n_used * sizeof(int32_t), cudaHostAllocDefault),
               "the pinned picks", err) &&
            ck(cudaHostAlloc(reinterpret_cast<void**>(&h_x_), T * E * sizeof(float), cudaHostAllocDefault), "the pinned rows", err) &&
+           ck(cudaHostAlloc(&h_join_, 64, cudaHostAllocMapped | cudaHostAllocPortable), "the join word", err) &&
+           ck(cudaHostGetDevicePointer(&d_join_, h_join_, 0), "the join word's mapping", err) &&
            ck(cudaEventCreateWithFlags(&ids_ready_, cudaEventDisableTiming), "the picks' event", err);
 }
 
 MlaDsaSession::~MlaDsaSession() {
+    finish_pending();
     if (stream_) cudaStreamSynchronize(stream_);
-    for (void* q : blocks_) cudaFree(q);
+    pmoe_.reset();
+    for (Scratch* sc : {&s_, &ws_})
+        for (void* q : sc->blocks) cudaFree(q);
+    for (void* q : mmq_pad_) cudaFree(q);
     for (void* q : {(void*) latent_, (void*) keys_, dq8_, x_q8_, ex_scr_, plan_dev_[0], plan_dev_[1], (void*) d_bias_,
                     (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_, (void*) lp_pick_})
         if (q) cudaFree(q);
-    if (h_ids_) cudaFreeHost(h_ids_);
-    if (h_x_) cudaFreeHost(h_x_);
+    for (void* q : {(void*) h_ids_, (void*) h_x_, h_join_, (void*) h_sids_})
+        if (q) cudaFreeHost(q);
     if (ids_ready_) cudaEventDestroy(ids_ready_);
     if (stream_) cudaStreamDestroy(stream_);
+}
+
+void MlaDsaSession::finish_pending() {
+    if (!pend_.on) return;
+    core::ExpertTier* tier = model_.tier();
+    tier->finish_cpu();
+    pend_.jw.raise();
+    tier->promote(pend_.layer, pend_.lk);
+    pend_.on = false;
 }
 
 const DevTensor* MlaDsaSession::need(int layer, const char* suffix, std::string& err) const {
@@ -172,6 +213,8 @@ bool MlaDsaSession::proj(const DevTensor* w, const float* x, float* y, int T, in
         kernels::f32_rows_dot(x, (const float*) w->ptr, y, T, N, K, stream_);
     } else if (w->type == kBF16) {
         kernels::f32_rows_dot(x, (const uint16_t*) w->ptr, y, T, N, K, stream_);
+    } else if (cur_ == &ws_) {
+        return wide_proj(*w, x, y, T, N, K, err);
     } else if (kernels::native_mmvq_supported(w->type)) {
         kernels::native_quantize_q8_1(x, dq8_, K, T, stream_);
         kernels::native_mmvq(w->type, w->ptr, dq8_, y, K, N, T, stream_);
@@ -189,23 +232,24 @@ bool MlaDsaSession::heads_proj(const DevTensor* w, const float* x, int ldx, floa
         err = "mladsa: '" + w->name + "' is not " + std::to_string(H) + " matrices of " + std::to_string(K) + " x " + std::to_string(N);
         return false;
     }
-    for (int t = 0; t < T; ++t) {
-        const float* xt = x + (size_t) t * H * ldx;
-        float* yt = y + (size_t) t * H * ldy;
-        if (w->type == kF32) {
-            heads_gemv(xt, ldx, (const float*) w->ptr, yt, ldy, N, K, H, stream_);
-        } else if (w->type == kBF16) {
-            heads_gemv(xt, ldx, (const uint16_t*) w->ptr, yt, ldy, N, K, H, stream_);
-        } else if (w->type == kQ8_0 && ldx == K) {   // head h's matrix times column h
-            kernels::native_quantize_q8_1(xt, dq8_, K, H, stream_);
-            float* out = ldy == N ? yt : s_.absorbed;
+    if (w->type == kF32) {
+        heads_gemv(x, ldx, (const float*) w->ptr, y, ldy, N, K, H, T, stream_);
+    } else if (w->type == kBF16) {
+        heads_gemv(x, ldx, (const uint16_t*) w->ptr, y, ldy, N, K, H, T, stream_);
+    } else if (cur_ == &ws_) {
+        return wide_heads(*w, x, ldx, y, ldy, T, N, K, err);
+    } else if (w->type == kQ8_0 && ldx == K) {
+        for (int t = 0; t < T; ++t) {   // head h's matrix times column h
+            float* yt = y + (size_t) t * H * ldy;
+            kernels::native_quantize_q8_1(x + (size_t) t * H * ldx, dq8_, K, H, stream_);
+            float* out = ldy == N ? yt : cur_->absorbed;
             kernels::native_q8_0_mmvq_heads(w->ptr, dq8_, out, K, N, H, stream_);
             if (out != yt) rows_put(out, yt, N, ldy, H, stream_);
-        } else {
-            err = "mladsa: the per-head matrices '" + w->name + "' are " + ggml_type_name((uint32_t) w->type) +
-                  "; the products take F32, BF16 and Q8_0";
-            return false;
         }
+    } else {
+        err = "mladsa: the per-head matrices '" + w->name + "' are " + ggml_type_name((uint32_t) w->type) +
+              "; the products take F32, BF16 and Q8_0";
+        return false;
     }
     return true;
 }
@@ -245,7 +289,7 @@ bool MlaDsaSession::embed(const int32_t* tokens, int T, float* out, std::string&
 
 bool MlaDsaSession::indexer(int layer, int T, int64_t pos, std::string& err) {
     const Geometry& g = g_;
-    Scratch& s = s_;
+    Scratch& s = *cur_;
     const int E = g.n_embd, IH = g.idx_heads, D = kIndexerDim;
     const DevTensor *wq = need(layer, "indexer.attn_q_b.weight", err), *wk = need(layer, "indexer.attn_k.weight", err),
                     *wp = need(layer, "indexer.proj.weight", err), *nw = need(layer, "indexer.k_norm.weight", err),
@@ -265,16 +309,20 @@ bool MlaDsaSession::indexer(int layer, int T, int64_t pos, std::string& err) {
     if (!ck(cudaMemcpyAsync(keys + (size_t) pos * D, s.ik, (size_t) T * D * sizeof(float), cudaMemcpyDeviceToDevice, stream_),
             "the indexer keys", err))
         return false;
+    // a token's own position bounds the cells it may pick, so every row scores all the cells the call reaches
     const int n_cells = (int) pos + T;
-    n_sel_ = std::min(g.top_k, n_cells);
-    kernels::idx_score(s.iq, s.iw, keys, s.pos, s.scores, T, n_cells, IH, D, 1, idx_scale_, stream_);
-    kernels::idx_select(s.scores, s.ids, s.out_n, T, n_cells, n_sel_, stream_);
+    for (int t0 = 0; t0 < T; t0 += kAttendRows) {
+        const int n = std::min(kAttendRows, T - t0);
+        kernels::idx_score(s.iq + (size_t) t0 * IH * D, s.iw + (size_t) t0 * IH, keys, iota_ + pos + t0, s.scores, n, n_cells, IH, D,
+                           1, idx_scale_, stream_);
+        kernels::idx_select(s.scores, sel_ + (size_t) t0 * n_sel_, s.out_n, n, n_cells, n_sel_, stream_);
+    }
     return true;
 }
 
 bool MlaDsaSession::attention(int layer, int T, int64_t pos, std::string& err) {
     const Geometry& g = g_;
-    Scratch& s = s_;
+    Scratch& s = *cur_;
     const int E = g.n_embd, H = g.n_head, Q = g.nope + kRope;
     const DevTensor *qa = need(layer, "attn_q_a.weight", err), *qn = need(layer, "attn_q_a_norm.weight", err),
                     *qb = need(layer, "attn_q_b.weight", err), *kva = need(layer, "attn_kv_a_mqa.weight", err),
@@ -287,13 +335,16 @@ bool MlaDsaSession::attention(int layer, int T, int64_t pos, std::string& err) {
     }
     if (!proj(qa, s.normed, s.qr, T, g.q_lora, E, err)) return false;
     kernels::rms_norm_rows(s.qr, (const float*) qn->ptr, s.qrn, T, g.q_lora, g.rms_eps, stream_);
+    n_sel_ = (int) std::min<int64_t>(g.top_k, pos + T);
     if (g.full[(size_t) layer] && !indexer(layer, T, pos, err)) return false;
     if (!proj(qb, s.qrn, s.q, T, H * Q, g.q_lora, err) || !proj(kva, s.normed, s.kv, T, kRowValues, E, err)) return false;
     uint16_t* cache = latent_ + (size_t) layer * context_ * kRowValues;
     latent_write(s.kv, (const float*) kvn->ptr, g.rms_eps, rope_, cache, pos, T, stream_);
     query_split(s.q, s.nope, s.qabs, g.nope, H, pos, T, rope_, stream_);
     if (!heads_proj(kb, s.nope, g.nope, s.qabs, kRowValues, T, kLatent, g.nope, err)) return false;
-    attend(s.qabs, cache, s.ids, s.ao, kq_scale_, T, H, n_sel_, s.work, stream_);
+    for (int t0 = 0; t0 < T; t0 += kAttendRows)
+        attend(s.qabs + (size_t) t0 * H * kRowValues, cache, sel_ + (size_t) t0 * n_sel_, s.ao + (size_t) t0 * H * kLatent, kq_scale_,
+               std::min(kAttendRows, T - t0), H, n_sel_, s.work, stream_);
     if (!heads_proj(vb, s.ao, kLatent, s.vo, g.v_dim, T, g.v_dim, kLatent, err)) return false;
     return proj(wo, s.vo, s.mix, T, E, H * g.v_dim, err);
 }
@@ -304,14 +355,25 @@ bool MlaDsaSession::swiglu(int layer, const char* suffix, int ff, float* out, in
                     *down = need(layer, ("ffn_down" + sfx).c_str(), err);
     if (!err.empty()) return false;
     const int E = g_.n_embd;
-    if (!proj(gate, s_.normed, s_.gate, T, ff, E, err) || !proj(up, s_.normed, s_.up, T, ff, E, err)) return false;
-    kernels::swiglu_scaled(s_.gate, s_.up, nullptr, nullptr, s_.h, T, ff, ff, stream_);
-    return proj(down, s_.h, out, T, E, ff, err);
+    Scratch& s = *cur_;
+    if (!proj(gate, s.normed, s.gate, T, ff, E, err) || !proj(up, s.normed, s.up, T, ff, E, err)) return false;
+    kernels::swiglu_scaled(s.gate, s.up, nullptr, nullptr, s.h, T, ff, ff, stream_);
+    return proj(down, s.h, out, T, E, ff, err);
+}
+
+kernels::RouterArgs MlaDsaSession::router_args() const {
+    kernels::RouterArgs ra;
+    ra.n_expert = g_.n_expert;
+    ra.n_embd = g_.n_embd;
+    ra.k = g_.n_used;
+    ra.weight_scale = g_.expert_scale;
+    ra.gate = kernels::RouterGate::Sigmoid;
+    return ra;
 }
 
 bool MlaDsaSession::moe(int layer, int T, std::string& err) {
     const Geometry& g = g_;
-    Scratch& s = s_;
+    Scratch& s = *cur_;
     const int E = g.n_embd, K = g.n_used;
     core::ExpertTier* tier = model_.tier();
     const kernels::NativeExpertLayout& L = model_.expert_layout(layer);
@@ -322,12 +384,7 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
         err = "mladsa: layer " + std::to_string(layer) + "'s router is not F32";
         return false;
     }
-    kernels::RouterArgs ra;
-    ra.n_expert = g.n_expert;
-    ra.n_embd = E;
-    ra.k = K;
-    ra.weight_scale = g.expert_scale;
-    ra.gate = kernels::RouterGate::Sigmoid;
+    const kernels::RouterArgs ra = router_args();
     kernels::router(s.normed, (const float*) gate->ptr, bias ? (const float*) bias->ptr : nullptr, T, ra, s.rlogits, s.rids,
                     s.rweights, stream_);
     if (!ck(cudaMemcpyAsync(h_ids_, s.rids, (size_t) T * K * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_), "expert ids", err) ||
@@ -336,6 +393,8 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
         return false;
     // the shared expert, on the card while the host and the CPU work on the routed experts
     if (g.n_shared > 0 && !swiglu(layer, "_shexp.weight", g.n_ff_exp * g.n_shared, s.aux, T, err)) return false;
+    // the ids wait behind the last layer's word: its CPU share ends here at the latest
+    finish_pending();
     if (!ck(cudaEventSynchronize(ids_ready_), "expert ids", err)) return false;
     using kernels::kBlockTokens, kernels::kMaxSumRows;
     for (int t0 = 0; t0 < T; t0 += kBlockTokens) {
@@ -417,14 +476,32 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
             }
             if (ngf) gpu_share(fetched, ngf, nef, plan_dev_[1]);
         }
-        // the host waits for the CPU's share before it queues the sum and the layers that follow
+        core::JoinWord jw;
+        if (cpu || reading) {
+            jw.word = (uint32_t*) h_join_;
+            jw.value = ++join_seq_;
+            jw.armed = true;
+            kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
+        }
+        kernels::weighted_sum_block(rp, s.rweights + (size_t) t0 * K, nt, K, E, s.mix + (size_t) t0 * E, stream_);
+        if (cpu && !reading && T <= kBlockTokens) {
+            // the sum and the layers that follow are queued behind the word while the pool is still computing; its share
+            // ends before the host next waits for the card (finish_pending)
+            pend_.on = true;
+            pend_.layer = layer;
+            pend_.lk = lk;
+            pend_.jw = jw;
+            jw.armed = false;
+            tier->mark_gap(stream_);
+            break;
+        }
         if (cpu) tier->finish_cpu();
         if (reading) {
             if (!tier->await_reads(err)) return false;
             tier->start_cpu_window(layer, h_x_ + (size_t) t0 * E, lk, use, host_rows, /*reading=*/true);
             tier->finish_cpu();
         }
-        kernels::weighted_sum_block(rp, s.rweights + (size_t) t0 * K, nt, K, E, s.mix + (size_t) t0 * E, stream_);
+        jw.raise();
         if (cpu || reading) tier->promote(layer, lk);
         tier->mark_gap(stream_);
     }
@@ -446,11 +523,9 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
         return false;
     }
     if (core::ExpertTier* tier = model_.tier()) tier->begin_token(T);
-    int32_t positions[kMaxWindow];
-    for (int t = 0; t < T; ++t) positions[t] = (int32_t) pos + t;
-    if (!ck(cudaMemcpyAsync(s.pos, positions, (size_t) T * sizeof(int32_t), cudaMemcpyHostToDevice, stream_), "positions", err) ||
-        !embed(tokens, T, s.x, err))
-        return false;
+    cur_ = &s_;
+    sel_ = s.ids;
+    if (!embed(tokens, T, s.x, err)) return false;
     bool ok = true;
     for (int l = 0; ok && l < g.n_layers; ++l) {
         const DevTensor *an = need(l, "attn_norm.weight", err), *fn = need(l, "ffn_norm.weight", err);
@@ -468,10 +543,15 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
     }
     const DevTensor* on = ok ? need(-1, "output_norm.weight", err) : nullptr;
     const DevTensor* head = model_.tensor("output.weight") ? model_.tensor("output.weight") : model_.tensor("token_embd.weight");
-    if (!on || !head) return false;
+    if (!on || !head) {
+        finish_pending();
+        return false;
+    }
     const int rows = std::max(1, std::min(logit_rows, T));
     kernels::rms_norm_rows(s.x + (size_t) (T - rows) * E, (const float*) on->ptr, s.normed, rows, E, g.rms_eps, stream_);
-    if (!proj(head, s.normed, rows_, rows, n_vocab_, E, err)) return false;
+    const bool head_ok = proj(head, s.normed, rows_, rows, n_vocab_, E, err);
+    finish_pending();
+    if (!head_ok) return false;
     logit_rows_ = rows;
     ran_ = true;
     return ck(cudaGetLastError(), "the forward pass", err);
@@ -534,8 +614,11 @@ model::Result MlaDsaSession::prefill_chunk(const model::PrefillRequest& r) {
         if (core::ExpertTier* t = model_.tier()) t->forget_use();
     std::string err;
     for (int done = 0; done < r.n_tokens;) {
-        const int piece = std::min(kMaxWindow, r.n_tokens - done);
-        if (!run(r.tokens + done, piece, r.pos + done, 1, err)) return {model::Status::Error, err};
+        const int left = r.n_tokens - done;
+        const bool span = pmoe_ && left >= kPromptMin;
+        const int piece = std::min(span ? kPromptSpan : kMaxWindow, left);
+        const bool ok = span ? run_span(r.tokens + done, piece, r.pos + done, err) : run(r.tokens + done, piece, r.pos + done, 1, err);
+        if (!ok) return {model::Status::Error, err};
         done += piece;
         if (r.progress) r.progress(done);
         if (r.stop && r.stop()) return {};

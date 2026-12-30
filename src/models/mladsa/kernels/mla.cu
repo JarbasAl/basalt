@@ -85,20 +85,21 @@ __device__ __forceinline__ float wval(const uint16_t* w, size_t i) {
     return __bfloat162float(reinterpret_cast<const __nv_bfloat16*>(w)[i]);
 }
 
-// One warp per (output, head): a lane sums every 32nd input, its own terms in order, then the lanes meet.
+// One warp per (output, head, token): a lane sums every 32nd input, its own terms in order, then the lanes meet.
 template <class W>
 __global__ void __launch_bounds__(256) heads_gemv_kernel(const float* __restrict__ x, int ldx, const W* __restrict__ w,
-                                                         float* __restrict__ y, int ldy, int N, int K) {
+                                                         float* __restrict__ y, int ldy, int N, int K, int H) {
     const int h = blockIdx.y, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int n = blockIdx.x * 8 + warp;
     if (n >= N) return;
     const size_t row = ((size_t) h * N + n) * K;
-    const float* xh = x + (size_t) h * ldx;
+    const size_t head = (size_t) blockIdx.z * H + h;
+    const float* xh = x + head * ldx;
     float acc = 0.f;
     for (int k = lane; k < K; k += 32) acc = fmaf(wval(w, row + k), xh[k], acc);
 #pragma unroll
     for (int o = 16; o; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
-    if (lane == 0) y[(size_t) h * ldy + n] = acc;
+    if (lane == 0) y[head * ldy + n] = acc;
 }
 
 // A cache cell: kLatent fp16 latent values (the value and the key's first dims), then the key's rope dims.
@@ -206,8 +207,8 @@ __global__ void __launch_bounds__(kIndexerDim) indexer_rows_kernel(float* __rest
 }
 
 template <class W>
-void launch_gemv(const float* x, int ldx, const W* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream) {
-    heads_gemv_kernel<W><<<dim3((unsigned) ((N + 7) / 8), (unsigned) H), 256, 0, stream>>>(x, ldx, w, y, ldy, N, K);
+void launch_gemv(const float* x, int ldx, const W* w, float* y, int ldy, int N, int K, int H, int T, cudaStream_t stream) {
+    heads_gemv_kernel<W><<<dim3((unsigned) ((N + 7) / 8), (unsigned) H, (unsigned) T), 256, 0, stream>>>(x, ldx, w, y, ldy, N, K, H);
 }
 
 }  // namespace
@@ -226,12 +227,12 @@ void rows_put(const float* src, float* dst, int n, int ld, int H, cudaStream_t s
     rows_put_kernel<<<dim3((unsigned) ((n + 255) / 256), (unsigned) H), 256, 0, stream>>>(src, dst, n, ld);
 }
 
-void heads_gemv(const float* x, int ldx, const float* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream) {
-    launch_gemv(x, ldx, w, y, ldy, N, K, H, stream);
+void heads_gemv(const float* x, int ldx, const float* w, float* y, int ldy, int N, int K, int H, int T, cudaStream_t stream) {
+    launch_gemv(x, ldx, w, y, ldy, N, K, H, T, stream);
 }
 
-void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream) {
-    launch_gemv(x, ldx, w, y, ldy, N, K, H, stream);
+void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, int N, int K, int H, int T, cudaStream_t stream) {
+    launch_gemv(x, ldx, w, y, ldy, N, K, H, T, stream);
 }
 
 size_t attend_work_floats(int T, int H, int n_sel) {
