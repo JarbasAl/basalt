@@ -62,6 +62,8 @@ void report(const char* what, const std::vector<float>& got, const std::vector<d
 }
 
 constexpr float kBase = 1e5f, kFactor = 32.f, kOrig = 32768.f;
+// the kernels' angle is a float, as ggml's is: a few thousand radians keep 2.4e-4 rad
+constexpr double kRopeTol = 1e-4;
 
 Rope rope() {
     bk::RopeScaling rs;
@@ -150,7 +152,7 @@ void check_query_and_indexer() {
             for (int i = 0; i < kRope; ++i) rgot[head * kRope + i] = r[head * kRowValues + kLatent + i];
         }
     report("query_split: nope dims", n, nref, 1e-7);
-    report("query_split: rotated dims", rgot, rref, 1e-5);
+    report("query_split: rotated dims", rgot, rref, kRopeTol);
 
     const int heads = 64;
     auto x = rnd((size_t) T * heads * kIndexerDim), w = rnd(kIndexerDim, 0.3f), b = rnd(kIndexerDim, 0.1f);
@@ -175,7 +177,7 @@ void check_query_and_indexer() {
                 rot(a, c, angle(pos + row / per, p), o[p], o[p + kRope / 2]);
             }
         }
-        report(norm ? "indexer_rows: keys (norm and rope)" : "indexer_rows: query heads (rope)", got, ref, 1e-5);
+        report(norm ? "indexer_rows: keys (norm and rope)" : "indexer_rows: query heads (rope)", got, ref, kRopeTol);
         cudaFree(dx);
         cudaFree(dw);
         cudaFree(db);

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from gguf_writer import GGUFWriter  # noqa: E402
+from gguf_writer import TYPE_IDS, GGUFWriter  # noqa: E402
 from tokenizer import bytes_to_unicode  # noqa: E402
 
 P = "deepseek32."
@@ -26,9 +26,9 @@ IDX_HEADS, IDX_DIM = 8, 128
 FF, N_EXPERT, TOP_K, FF_EXP, TOPK_IDX, VOCAB = 256, 32, 4, 256, 12, 1024
 FULL = [True, True, False, False, True, False]
 LEAD = 2
+BIAS_STD = 0.05                      # of the router's selection bias; 0 and another TOPK_IDX make a parity control
 SPECIALS = ("<_start>", "<_end>", "<_pad>", "<_user>", "<_bot>", "<_system>", "<_sep>", "<_observation>",
             "<think>", "</think>", "<tool_call>", "</tool_call>")
-TYPES = {"F32": 0, "Q8_0": 8, "Q4_K": 15, "IQ2_XXS": 19, "IQ2_XS": 20, "IQ3_XXS": 18}
 BLOCKS = {"Q8_0": (32, 34), "Q4_K": (256, 144), "IQ2_XXS": (256, 66), "IQ2_XS": (256, 74), "IQ3_XXS": (256, 98)}
 
 
@@ -60,8 +60,8 @@ class Quantizer:
         vals, size = BLOCKS[type_name]
         out = np.empty((rows, n // vals * size), np.uint8)
         weights = np.ones(n, np.float32)
-        self.g.ggml_quantize_init(TYPES[type_name])
-        self.g.ggml_quantize_chunk(TYPES[type_name], x.ctypes.data, out.ctypes.data, 0, rows, n, weights.ctypes.data)
+        self.g.ggml_quantize_init(TYPE_IDS[type_name])
+        self.g.ggml_quantize_chunk(TYPE_IDS[type_name], x.ctypes.data, out.ctypes.data, 0, rows, n, weights.ctypes.data)
         return out.tobytes()
 
 
@@ -144,7 +144,7 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
             matrix(b + "ffn_down.weight", FF, E)
         else:
             matrix(b + "ffn_gate_inp.weight", E, N_EXPERT, type_name="F32")
-            vector(b + "exp_probs_b.bias", N_EXPERT, mean=0.0, std=0.05)
+            vector(b + "exp_probs_b.bias", N_EXPERT, mean=0.0, std=BIAS_STD)
             matrix(b + "ffn_gate_shexp.weight", E, FF_EXP)
             matrix(b + "ffn_up_shexp.weight", E, FF_EXP)
             matrix(b + "ffn_down_shexp.weight", FF_EXP, E)
@@ -158,7 +158,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out")
     ap.add_argument("--weights", default="F32", choices=["F32", "Q8_0"])
-    ap.add_argument("--experts", default="Q8_0", choices=[t for t in TYPES if t != "F32"])
+    ap.add_argument("--experts", default="Q8_0", choices=list(BLOCKS))
     ap.add_argument("--ggml-lib")
     ap.add_argument("--template")
     ap.add_argument("--seed", type=int, default=7)

@@ -4,6 +4,7 @@
 
 #include "basalt/kernels/logprobs.hpp"
 #include "basalt/kernels/sampler.hpp"
+#include "models/mladsa/model.hpp"
 
 #include <string>
 
