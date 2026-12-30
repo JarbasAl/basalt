@@ -4,6 +4,7 @@
 
 #include "basalt/log.hpp"
 #include "basalt/program/options.hpp"
+#include "basalt/program/tokenizer.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/diag.hpp"
