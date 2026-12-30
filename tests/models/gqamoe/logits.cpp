@@ -4,7 +4,8 @@
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
-// reads of 17 and 300 and writes the row after each. `--before` reads another prompt first (a second conversation).
+// reads of 17 and 300 and writes the row after each; `rewind` reads it whole, reads its last 100 ids again (the row
+// after them), then asks for a resume 900 positions back and prints the answer. `--before` reads another prompt first.
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/model_file.hpp"
 #include "basalt/model/adapter.hpp"
@@ -72,7 +73,7 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks [--context N] [--expert-cache N] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind [--context N] [--expert-cache N] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0;
@@ -136,6 +137,15 @@ int main(int argc, char** argv) {
             run.row();
             at += (size_t) n;
         }
+    } else if (mode == "rewind") {
+        const int n = (int) ids.size();
+        require(n > 900, "rewind wants more than 900 ids");
+        run.read(ids, 0, n);
+        run.row();
+        require(run.s.can_resume(n - 100, n), "a resume 100 positions back is refused");
+        run.read(ids, n - 100, 100);
+        run.row();
+        std::printf("resume 900 back: %s\n", run.s.can_resume(n - 900, n) ? "allowed" : "refused");
     } else {
         require(false, "unknown mode " + mode);
     }
