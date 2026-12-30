@@ -429,6 +429,9 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
     if (!ck(cudaEventSynchronize(ids_ready_), "expert ids", err)) return false;
     for (int t0 = 0; t0 < T; t0 += kBlockTokens) {
         const int nt = std::min(kBlockTokens, T - t0);
+        // the blocks share the host rows the card sums from, and this block's fetch may replace an expert the block before
+        // still has queued
+        if (t0 > 0 && !ck(cudaStreamSynchronize(stream_), "the block before", err)) return false;
         tier->pump(layer, 2 + nt);
         kernels::native_quantize_q8_1(normed + (size_t) t0 * E, x_q8_, E, nt, stream_);
         int32_t uniq[kMaxSumRows];

@@ -5,7 +5,12 @@
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
 // reads of 17 and 300 and writes the row after each; `rewind` reads it whole, reads its last 100 ids again (the row
-// after them), then asks for a resume 900 positions back and prints the answer. `--before` reads another prompt first.
+// after them), then asks for a resume 900 positions back and prints the answer; `repeat` reads it whole 40 times and
+// fails unless every read gives the same row. `--before` reads another prompt first.
+//
+// `repeat` with 5 to 8 ids (one window of two blocks of experts) and an --expert-cache below the experts checks that the
+// second block's CPU share does not overwrite host rows the card still sums for the first. It sees that race only when
+// the card lags the host (a few ms of delay before each block's sum does it).
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/model_file.hpp"
 #include "basalt/model/adapter.hpp"
@@ -14,6 +19,7 @@
 
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -73,7 +79,7 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind [--context N] [--expert-cache N] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind|repeat [--context N] [--expert-cache N] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0;
@@ -137,6 +143,16 @@ int main(int argc, char** argv) {
             run.row();
             at += (size_t) n;
         }
+    } else if (mode == "repeat") {
+        std::vector<std::vector<float>> seen;
+        for (int i = 0; i < 40; ++i) {
+            std::vector<float> l((size_t) run.n_vocab);
+            run.read(ids, 0, (int) ids.size());
+            require(run.s.copy_logits(0, l.data()).ok(), "copy_logits");
+            if (std::find(seen.begin(), seen.end(), l) == seen.end()) seen.push_back(std::move(l));
+        }
+        std::fwrite(seen[0].data(), sizeof(float), seen[0].size(), out);
+        require(seen.size() == 1, "40 reads of one prompt gave " + std::to_string(seen.size()) + " different rows");
     } else if (mode == "rewind") {
         const int n = (int) ids.size();
         require(n > 900, "rewind wants more than 900 ids");
