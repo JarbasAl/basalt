@@ -42,5 +42,19 @@ The caches of the full context are allocated at start: 52 KiB per token for Xing
 
 ## Parity
 
-`tools/convert/mladsa_tiny_gguf.py` makes a small random model with all the features of the architecture. The
-`mladsa_parity` test compares each kernel with a double-precision CPU reference.
+`tools/convert/mladsa_tiny_gguf.py` makes a small random model with all the features of the architecture: 6 layers,
+width 512, 32 experts, an indexer that selects 12 cells. The engine was compared with llama.cpp (CPU, fp32 caches) on
+that file and 100 random tokens.
+
+| Compared | Result |
+| --- | --- |
+| Outputs of the two dense layers, relative difference | 2e-5 (layer 0), 1e-4 (layer 1) |
+| Cells the indexer selects, layers 0 and 1 | the same for all 99 tokens |
+| Q8_0 expert layers against exact arithmetic from the same input | engine and llama.cpp 9e-3 to 1e-2; the same experts |
+| Final log-probabilities, Q8_0 experts, mean difference of the top 8 | 0.05 |
+| The same with Q4_K, IQ2_XXS, IQ2_XS, IQ3_XXS experts | 0.09 to 0.11 |
+| Control: a pack with the router's bias set to zero | 0.59 |
+
+The final difference comes from the two programs' activation rounding in the quantized experts.
+
+The `mladsa_parity` test compares each kernel with a double-precision CPU reference.
