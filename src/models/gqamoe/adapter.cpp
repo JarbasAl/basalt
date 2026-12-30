@@ -12,6 +12,7 @@
 #include "basalt/program/options.hpp"
 #include "basalt/program/qwen_forms.hpp"
 #include "basalt/program/tokenizer.hpp"
+#include "pretok_cased.hpp"
 #include "models/gqamoe/meta.hpp"
 #include "models/gqamoe/model.hpp"
 
@@ -20,7 +21,7 @@
 namespace basalt::models::gqamoe {
 namespace {
 
-class Adapter final : public model::ModelAdapter {
+class Adapter : public model::ModelAdapter {
 public:
     const char* arch() const override { return kArch; }
     std::string validate(const GgufFile& g) const override { return validate_meta(g); }
@@ -41,11 +42,28 @@ public:
     program::grammar::ToolForm tool_form() const override { return program::qwen_tool_form(); }
 };
 
+// MiniMax M3 splits text as o200k does (llama.cpp's minimax-m2 pre type).
+void pretok_minimax(const char* text, size_t size, std::vector<size_t>& ends) {
+    program::tokenizer::pretok_cased(text, size, ends, {true, false});
+}
+
+// MiniMax M3.1: the turn is `]~b]` ROLE, closed by `[e~[`; the model's own role is `ai`. Its calls close each
+// parameter with a tag of the parameter's name, which the tool grammar cannot write, so calls are not constrained.
+class MiniMaxAdapter final : public Adapter {
+public:
+    std::string validate(const GgufFile& g) const override { return validate_minimax(g); }
+    model::ModelDesc describe(const GgufFile& g) const override { return describe_minimax(g); }
+    PreTokenizer pretokenizer() const override { return {"minimax-m2", pretok_minimax}; }
+    model::TokenNames token_names() const override { return {{"[e~["}, "]~b]", "", "", "ai", "system"}; }
+    program::grammar::ToolForm tool_form() const override { return {}; }
+};
+
 }  // namespace
 
 std::unique_ptr<model::ModelAdapter> make_adapter() {
     // a pack keeps the GGUF's own `general.architecture` in its gguf_kv, which is what the registry looks an adapter up by
     if (model::find_adapter(kGgufArch) == nullptr) model::register_adapter(std::make_unique<Adapter>(), kGgufArch);
+    if (model::find_adapter(kMiniMaxArch) == nullptr) model::register_adapter(std::make_unique<MiniMaxAdapter>(), kMiniMaxArch);
     return std::make_unique<Adapter>();
 }
 

@@ -65,20 +65,28 @@ GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(mode
     const int64_t ring = std::min<int64_t>((int64_t) context_, (int64_t) g.window + kPromptChunk);
     size_t full_cells = 0, ring_cells = 0;
     for (int l = 0; l < g.n_layers; ++l) {
-        const bool full = g.kinds[(size_t) l] == 'F';
+        const bool full = g.kinds[(size_t) l] != 'S';
         (full ? full_cells : ring_cells) += (size_t) (full ? (int64_t) context_ : ring) * g.attention(l).n_head_kv * kHd;
     }
+    const size_t index_cells = (size_t) std::count(g.kinds.begin(), g.kinds.end(), 'B') * (size_t) context_ * kHd;
+    if (index_cells && !ck(cudaMalloc(reinterpret_cast<void**>(&kv_index_), index_cells * sizeof(uint16_t)), "the indexer's keys", err))
+        return;
     if ((full_cells && !ck(cudaMalloc(reinterpret_cast<void**>(&kv_full_), 2 * full_cells * sizeof(uint16_t)), "the KV cache", err)) ||
         (ring_cells && !ck(cudaMalloc(reinterpret_cast<void**>(&kv_ring_), 2 * ring_cells * sizeof(uint16_t)), "the KV cache", err)))
         return;
     uint16_t* at_full = kv_full_;
     uint16_t* at_ring = kv_ring_;
+    uint16_t* at_index = kv_index_;
     for (int l = 0; l < g.n_layers; ++l) {
-        const bool full = g.kinds[(size_t) l] == 'F';
+        const bool full = g.kinds[(size_t) l] != 'S';
         const int64_t cap = full ? (int64_t) context_ : ring;
         const size_t n = (size_t) cap * g.attention(l).n_head_kv * kHd;
         uint16_t*& at = full ? at_full : at_ring;
         kv_.push_back({at, at + n, cap});
+        if (g.kinds[(size_t) l] == 'B') {
+            kv_.back().idx = at_index;
+            at_index += (size_t) cap * kHd;
+        }
         at += 2 * n;
     }
     for (auto [spec, a] : {std::pair<kernels::RopeSpec*, const Attention*>{&rope_full_, &g.full}, {&rope_sliding_, &g.sliding}}) {
@@ -87,6 +95,11 @@ GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(mode
     }
     rope_full_.inv_freq_given = true;
     std::copy(model.full_inv_freq().begin(), model.full_inv_freq().end(), rope_full_.inv_freq);
+    const std::vector<float>& freq = model.full_inv_freq();
+    if (g.sparse() &&
+        (!ck(cudaMalloc(reinterpret_cast<void**>(&d_inv_freq_), freq.size() * sizeof(float)), "the indexer's frequencies", err) ||
+         !ck(cudaMemcpy(d_inv_freq_, freq.data(), freq.size() * sizeof(float), cudaMemcpyHostToDevice), "the indexer's frequencies", err)))
+        return;
     s_ = std::make_unique<Scratch>();
     const int T = kMaxWindow;
     if (!alloc_scratch(*s_, T, err)) return;
@@ -94,7 +107,7 @@ GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(mode
     att_full_cells_ = (int64_t) context_ + kAttnRows;
     att_sliding_cells_ = g.window + kAttnRows;
     // a decode window's attention splits its cells finely; a prompt chunk's ("wide") a quarter as much over more rows
-    const size_t att = std::max(kernels::gqa_decode_scratch_floats(att_full_cells_, kMaxWindow, max_heads(g), kHd),
+    const size_t att = g.sparse() ? 1 : std::max(kernels::gqa_decode_scratch_floats(att_full_cells_, kMaxWindow, max_heads(g), kHd),
                                 kernels::gqa_decode_scratch_floats(att_full_cells_ / 4 + kAttnRows, kAttnRows, max_heads(g), kHd));
     for (float** q : {&ex_rows_, &rows_, &att_scr_}) {
         const size_t n = q == &ex_rows_ ? (size_t) kMaxSumRows * g.n_embd : q == &rows_ ? (size_t) kMaxWindow * n_vocab_ : att;
@@ -159,6 +172,13 @@ bool GqaMoeSession::alloc_scratch(Scratch& sc, int T, std::string& err) {
     f(sc.rweights, (size_t) T * std::max(g.n_used, 1));
     f(sc.rids, (size_t) T * std::max(g.n_used, 1));
     f(sc.pos, (size_t) T * 3);
+    if (g.sparse()) {
+        const size_t H = (size_t) g.index_heads, blocks = (size_t) ((context_ + g.block - 1) / g.block);
+        f(sc.iq, (size_t) T * H * kHd);
+        f(sc.ik, (size_t) T * kHd);
+        f(sc.scores, (size_t) T * H * blocks);
+        f(sc.picked, (size_t) T * H * g.top_k);
+    }
     return err.empty();
 }
 
@@ -176,7 +196,7 @@ bool GqaMoeSession::open_prompt_path(std::string& err) {
     for (int l = 0; l < g.n_layers; ++l) {
         const ExpertLayer& e = p.experts[(size_t) l];
         spec.layers.push_back({e.gu_type, e.d_type, e.blob_bytes,
-                               e.blob_bytes ? model_.expert_layout(l) : kernels::NativeExpertLayout{}, g.clamp_exp[(size_t) l]});
+                               e.blob_bytes ? model_.expert_layout(l) : kernels::NativeExpertLayout{}, g.clamp_exp[(size_t) l], g.oai});
     }
     if (!prefill::expert_prompt_usable(spec)) {
         err = "the build or the experts' formats have no MMQ product";
@@ -186,8 +206,8 @@ bool GqaMoeSession::open_prompt_path(std::string& err) {
     for (int l = 0; l < g.n_layers; ++l) {
         const Attention& a = g.attention(l);
         std::vector<std::pair<const char*, int>> names = {{"attn_q.weight", a.n_head * kHd}, {"attn_k.weight", a.n_head_kv * kHd},
-                                                          {"attn_v.weight", a.n_head_kv * kHd}, {"attn_gate.weight", a.n_head},
-                                                          {"attn_output.weight", g.n_embd}};
+                                                          {"attn_v.weight", a.n_head_kv * kHd}, {"attn_output.weight", g.n_embd}};
+        if (g.head_gate()) names.push_back({"attn_gate.weight", a.n_head});
         const char* mlp = g.is_moe(l) ? "_shexp" : "";
         const int width = g.is_moe(l) ? g.n_ff_shexp : g.n_ff;
         const std::string gate = std::string("ffn_gate") + mlp + ".weight", up = std::string("ffn_up") + mlp + ".weight",
@@ -236,7 +256,7 @@ GqaMoeSession::~GqaMoeSession() {
     for (auto* sc : {s_.get(), ws_.get()})
         if (sc)
             for (void* p : sc->blocks) cudaFree(p);
-    for (void* p : {(void*) kv_full_, (void*) kv_ring_, (void*) att_scr_, (void*) ex_rows_, (void*) rows_, dq8_, x_q8_, ex_scr_, plan_dev_[0],
+    for (void* p : {(void*) kv_full_, (void*) kv_ring_, (void*) kv_index_, (void*) d_inv_freq_, (void*) att_scr_, (void*) ex_rows_, (void*) rows_, dq8_, x_q8_, ex_scr_, plan_dev_[0],
                     plan_dev_[1], (void*) pick_, (void*) d_bias_, (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_,
                     (void*) lp_pick_, wxq_, (void*) wbounds_, (void*) wids_, (void*) sx_, (void*) snorm_, (void*) sesum_,
                     (void*) sids_, (void*) sw_})
@@ -345,22 +365,25 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
     const Geometry& g = g_;
     const Attention& a = g.attention(layer);
     const int E = g.n_embd, NH = a.n_head, NKV = a.n_head_kv;
-    const bool full = g.kinds[(size_t) layer] == 'F';
+    const char kind = g.kinds[(size_t) layer];
+    const bool full = kind != 'S', gated = g.head_gate();
     const DevTensor *wq = need(layer, "attn_q.weight", err), *wk = need(layer, "attn_k.weight", err),
-                    *wv = need(layer, "attn_v.weight", err), *wg = need(layer, "attn_gate.weight", err),
+                    *wv = need(layer, "attn_v.weight", err), *wg = gated ? need(layer, "attn_gate.weight", err) : nullptr,
                     *qn = need(layer, "attn_q_norm.weight", err), *kn = need(layer, "attn_k_norm.weight", err),
                     *wo = need(layer, "attn_output.weight", err);
     if (!err.empty()) return false;
     Scratch* s = cur_;
     if (!wide_) kernels::native_quantize_q8_1(normed, dq8_, E, T, stream_);   // the four projections read the same row
     if (!proj(wq, normed, s->q, T, NH * kHd, E, err, !wide_) || !proj(wk, normed, s->k, T, NKV * kHd, E, err, !wide_) ||
-        !proj(wv, normed, s->v, T, NKV * kHd, E, err, !wide_) || !proj(wg, normed, s->gate, T, NH, E, err, !wide_))
+        !proj(wv, normed, s->v, T, NKV * kHd, E, err, !wide_) || (gated && !proj(wg, normed, s->gate, T, NH, E, err, !wide_)))
         return false;
     const LayerKv& kv = kv_[(size_t) layer];
     fill_positions(s->pos, pos, T, stream_);
     kernels::attn_qk_prepare(s->q, s->k, s->v, (const float*) qn->ptr, (const float*) kn->ptr, g.rms_eps,
                              full ? rope_full_ : rope_sliding_, s->pos, T, NH, NKV, s->qr, kv.k, kv.v, pos, stream_, kHd,
                              /*gated=*/false, kv.cap);
+    if (kind == 'B')
+        return sparse_attention(layer, normed, T, pos, err) && proj(wo, s->ao, out, T, E, NH * kHd, err);
     kernels::GqaWindowSeg segs[(kPromptChunk + kAttnRows - 1) / kAttnRows];
     int n = 0;
     for (int off = 0; off < T; off += kAttnRows) {
@@ -379,7 +402,7 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
         kernels::gqa_window_attn_segs(s->qr + (size_t) i * kAttnRows * NH * kHd, NH, NKV, kHd, &segs[i], 1, att_scr_,
                                       full ? att_full_cells_ : att_sliding_cells_, s->ao + (size_t) i * kAttnRows * NH * kHd,
                                       stream_, wide_);
-    head_gate(s->ao, s->gate, T, NH, kHd, stream_);
+    if (gated) head_gate(s->ao, s->gate, T, NH, kHd, stream_);
     return proj(wo, s->ao, out, T, E, NH * kHd, err);
 }
 
@@ -391,7 +414,10 @@ bool GqaMoeSession::mlp(int layer, const char* suffix, int width, const float* n
     if (!err.empty()) return false;
     Scratch* s = cur_;
     if (!proj(gate, normed, s->g, T, width, g.n_embd, err) || !proj(up, normed, s->u, T, width, g.n_embd, err)) return false;
-    swiglu(s->g, s->u, g.clamp_shexp[(size_t) layer], s->h, (int64_t) T * width, stream_);
+    if (g.oai)
+        kernels::swiglu_oai(s->g, s->u, s->h, T, width, width, stream_);
+    else
+        swiglu(s->g, s->u, g.clamp_shexp[(size_t) layer], s->h, (int64_t) T * width, stream_);
     return proj(down, s->h, out, T, g.n_embd, width, err);
 }
 

@@ -104,7 +104,7 @@ bool GqaMoeModel::load_rope(std::string& err) {
     const TensorRef* t = pack_.find("rope_freqs.weight");
     const int pairs = g.full.rot / 2;
     std::vector<float> factors((size_t) pairs, 1.f);
-    if (g.kinds.find('F') != std::string::npos) {
+    if (g.kinds.find('F') != std::string::npos) {   // Step's llama3 factors
         if (!t || t->type != 0 || t->shape.empty() || (int) t->shape[0] < pairs ||
             !platform::pread_all(read_fd_, factors.data(), (size_t) pairs * sizeof(float), t->offset)) {
             err = "gqamoe: the pack has no " + std::to_string(pairs) + " F32 rope factors (rope_freqs.weight)";
@@ -137,6 +137,7 @@ bool GqaMoeModel::check_expert_layouts(std::string& err) {
             return false;
         }
         kernels::NativeExpertLayout L = kernels::native_expert_layout(e.gu_type, e.d_type, g.n_embd, g.n_ff_exp, limit);
+        L.oai = g.oai;
         // the blob may be padded to whole blocks and 16 bytes (the NVFP4 packs are): the rows and the tail are the layout's
         if (e.blob_bytes != L.bytes && e.blob_bytes != kernels::native_expert_stride(e.gu_type, L.bytes)) {
             err = "gqamoe: layer " + std::to_string(l) + "'s expert blob is " + std::to_string(e.blob_bytes) + " bytes; its " +
@@ -169,6 +170,7 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
         L.offset = e.offset;
         L.blob_bytes = e.blob_bytes;
         L.clamp = g.clamp_exp[(size_t) l];
+        L.oai = g.oai;
         s.layers.push_back(L);
     }
     s.path = path_;
