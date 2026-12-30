@@ -96,6 +96,8 @@ __global__ void __launch_bounds__(128, HD == 128 ? 3 : (NTL == 2 ? 2 : 1))
     [[maybe_unused]] __half* const ps = &ks[0][0];
     static_assert(R * PL <= CHUNK * LD, "decode attention: the probabilities fit the K tile");
     pdl_launch_dependents();
+    // a sparse launch's row counts come from the kernel before
+    if constexpr (std::is_same_v<SegView, SparseSegs>) pdl_wait();
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31, g = lane >> 2, c = lane & 3;
     const int kvh = blockIdx.y, gx = gridDim.x, G = n_head / n_kv;
     const int* tile0 = seg_tile0(segs);
@@ -119,6 +121,7 @@ __global__ void __launch_bounds__(128, HD == 128 ? 3 : (NTL == 2 ? 2 : 1))
             if (c0 + cell < hi_max) {
                 int64_t ce = cell0 + cell;
                 if (ce >= r.cap) ce -= r.cap;
+                ce = seg_cell(segs, m0 / G, kvh, c0 + cell, ce);
                 const bool far_kv = kv_far(fr, ce);
                 if (q8.k8v5) {
                     const KvInt8& c8 = far_kv ? fr.q8 : q8;
@@ -183,6 +186,7 @@ __global__ void __launch_bounds__(128, HD == 128 ? 3 : (NTL == 2 ? 2 : 1))
             if (cell < to && c0 + cell < hi_max) {
                 int64_t ce = cell0 + cell;
                 if (ce >= r.cap) ce -= r.cap;
+                ce = seg_cell(segs, m0 / G, kvh, c0 + cell, ce);
                 const bool far_kv = kv_far(fr, ce);
                 if constexpr (F4) {
                     const KvInt8& c8 = far_kv ? fr.q8 : q8;
@@ -241,8 +245,8 @@ __global__ void __launch_bounds__(128, HD == 128 ? 3 : (NTL == 2 ? 2 : 1))
     // the window's first position, which earlier windows wrote; the window's own cells and the queries come after it
     if (tid < R) {
         const int m = m0 + tid;
-        rlo[tid] = m < M ? row_lo(r, m / G) : 0;
-        rhi[tid] = m < M ? row_hi(r, m / G) : 0;
+        rlo[tid] = m < M ? seg_row_lo(segs, r, m / G) : 0;
+        rhi[tid] = m < M ? seg_row_hi(segs, r, m / G, kvh) : 0;
         if constexpr (NTL != 2) {
             st_smem.rm[tid] = kNeg;
             st_smem.rl[tid] = 0.0f;
@@ -599,7 +603,7 @@ void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scr
         tiles_max = std::max(tiles_max, ((segs.row0[k + 1] - segs.row0[k]) * (n_head / n_kv) + 15) / 16);
     const bool i8 = segs.q8[0].k != nullptr, f4 = i8 && segs.q8[0].fp4;
     const size_t smem2 = decode_mma_dyn_smem<HD, 2>();
-    bool want_ntl2 = (HD == 128 || HD == 256) && tiles_max > 1 && (wide || n_chunks >= 4 * gx);
+    bool want_ntl2 = (HD == 128 || HD == 192 || HD == 256) && tiles_max > 1 && (wide || n_chunks >= 4 * gx);
     if constexpr (HD == 256) {
         if (want_ntl2 && smem2 > 0) {
             if (f4) want_ntl2 = ensure_decode_dyn_smem<HD, true, true>(smem2);
@@ -617,6 +621,11 @@ void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scr
     const auto run = [&](auto kernel) {
         launch_pdl(kernel, grid, dim3(128), dyn_smem, s, q, n_head, n_kv, segs, n_chunks, scale, scratch);
     };
+    // 192-wide heads have no quantized cache
+    if constexpr (HD == 192) {
+        if (ntl == 2) run(decode_mma_kernel<HD, false, false, 2, DecSegs>);
+        else run(decode_mma_kernel<HD, false, false, 1, DecSegs>);
+    }
     if constexpr (HD == 128 || HD == 256) {
         if (ntl == 2) {
             if (HD == 256 && f4) run(decode_mma_kernel<256, true, true, 2, DecSegs>);   // a drafter's cache is not NVFP4
@@ -624,10 +633,12 @@ void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scr
             else run(decode_mma_kernel<HD, false, false, 2, DecSegs>);
         }
     }
-    if (ntl == 1) {
-        if (HD == 256 && f4) run(decode_mma_kernel<256, true, true, 1, DecSegs>);
-        else if (i8) run(decode_mma_kernel<HD, true, false, 1, DecSegs>);
-        else run(decode_mma_kernel<HD, false, false, 1, DecSegs>);
+    if constexpr (HD != 192) {
+        if (ntl == 1) {
+            if (HD == 256 && f4) run(decode_mma_kernel<256, true, true, 1, DecSegs>);
+            else if (i8) run(decode_mma_kernel<HD, true, false, 1, DecSegs>);
+            else run(decode_mma_kernel<HD, false, false, 1, DecSegs>);
+        }
     }
     check("gqa decode attention");
     launch_pdl(decode_merge_kernel<HD, DecSegs>, dim3((unsigned) n_head, (unsigned) segs.row0[segs.n]), dim3(HD), 0, s,
