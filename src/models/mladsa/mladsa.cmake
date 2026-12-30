@@ -9,7 +9,7 @@ target_link_libraries(model_mladsa PUBLIC model tokenizer core kernels expert_ti
 if(BUILD_TESTING)
   # the mladsa kernels against double CPU references (GPU)
   add_executable(mladsa_parity tests/models/mladsa/mla_parity.cpp)
-  target_include_directories(mladsa_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
+  target_include_directories(mladsa_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/include ${_gpu_include_directories})
   target_link_libraries(mladsa_parity PRIVATE model_mladsa ${_gpu_runtime_target})
   basalt_gpu_test(NAME mladsa_parity COMMAND mladsa_parity)
 endif()
