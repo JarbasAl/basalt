@@ -28,6 +28,8 @@ python3 serve/openai_server.py --model Xing4.1-Flash.basalt --max-context 32768
 ```
 
 The card holds the dense tensors and as many experts as fit. The CPU computes the other experts from RAM.
+The CPU rounds an expert's input differently from the card. Thus a run with experts in RAM can pick another token
+where two tokens are close, and it can differ from the run before.
 
 The caches of the full context are allocated at start: 52 KiB per token for Xing4.1 Flash. The default context is
 32,768 tokens.
