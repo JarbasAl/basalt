@@ -8,7 +8,7 @@ from serve import frontend
 
 
 CHAT_PROTOCOL_KEY = "tokenizer.chat_protocol"      # the pack's gguf_kv key naming the protocol its chat is written in
-PROTOCOL_PRETOKENIZERS = {"qwen4": "qwen4"}         # a pre-tokenizer only one chat protocol's models use -> that protocol
+PROTOCOL_PRETOKENIZERS = {"qwen4": "qwen4", "minimax-m2": "minimax-m3"}         # a pre-tokenizer only one chat protocol's models use -> that protocol
 
 
 def chat_protocol(kv: dict) -> str | None:
@@ -137,6 +137,9 @@ def dialect_for(arch: str | None, template: str | None = None, protocol: str | N
     if arch == "flint":
         from serve.models.flint import Flint
         return Flint()
+    if arch == "minimax-m3" or (arch == "gqamoe" and protocol == "minimax-m3"):
+        from serve.models.minimaxm3 import MiniMaxM3
+        return MiniMaxM3()
     if arch in ("gqamoe", "step35"):
         from serve.models.gqamoe import GqaMoe
         return GqaMoe()

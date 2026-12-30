@@ -109,9 +109,9 @@ MISTRAL5_PATTERNS = [
     r"|\s+",
 ]
 PRE_PATTERNS = {"joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS, "deepseek-v3": JOYAI_PATTERNS,
-                "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
+                "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "minimax-m2": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
                 "pixtral": TEKKEN_PATTERNS}
-PRE_SOURCES = {"joyai-llm": "JOYAI_LLM", "deepseek-v3": "DEEPSEEK3_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
+PRE_SOURCES = {"joyai-llm": "JOYAI_LLM", "deepseek-v3": "DEEPSEEK3_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O", "minimax-m2": "MINIMAX_M2",
                "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL"}
 # pre-tokenizers whose checkpoint sets Hugging Face BPE's ignore_merges: a piece that is a vocabulary entry is that token
 # (llama.cpp sets ignore_merges for the same pre-types)
