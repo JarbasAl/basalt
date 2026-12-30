@@ -418,6 +418,10 @@ if(BASALT_MODEL_NEMOTRONH)
   include(src/models/nemotronh/nemotronh.cmake)
 endif()
 
+if(BASALT_MODEL_MLADSA)
+  include(src/models/mladsa/mladsa.cmake)
+endif()
+
 if(BASALT_MODEL_MISTRAL5)
   include(src/models/mistral5/mistral5.cmake)
 endif()

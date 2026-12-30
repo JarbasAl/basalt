@@ -1,0 +1,62 @@
+// src/models/mladsa/kernels/mla.hpp - the mladsa layers' own kernels: the latent cache write, the query split and
+// assembly around MLA's per-head matrices, those matrices' products in float, the attention over the selected cells, and
+// the indexer's norm and rotation.
+//
+// Every activation is fp32 and every pointer device memory; `stream` orders the launches. A latent cache cell is
+// [kRowValues] fp16: the normed latent (kLatent), then the rotated key dims (kRope).
+#pragma once
+
+#include "basalt/kernels/rope_scaling.hpp"
+
+#include <cuda_runtime.h>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace basalt::models::mladsa {
+
+constexpr int kLatent = 512;              ///< the KV latent's width
+constexpr int kRope = 64;                 ///< rotated query and key dims
+constexpr int kRowValues = kLatent + kRope;
+constexpr int kMaxSelected = 2048;        ///< cells a token attends
+constexpr int kIndexerDim = 128;
+
+/// The rotation both rope forms apply: the trained frequencies of `n_rot` = kRope dims at `freq_base`, scaled as
+/// `scaling` says (llama.cpp's rope_yarn arguments).
+struct Rope {
+    float freq_base = 1e5f;
+    kernels::RopeKernelArgs scaling;
+};
+
+/// Row t of x [T][kRowValues] (latent | key rope dims) into cache cell pos0 + t of `cache`: the latent RMS-normed with
+/// weight `w`, the rope dims rotated in consecutive pairs (2i, 2i + 1) at position pos0 + t.
+void latent_write(const float* x, const float* w, float eps, const Rope& rope, uint16_t* cache, int64_t pos0, int T,
+                  cudaStream_t stream);
+
+/// Of q [T][H][nope + kRope]: the nope dims into nope_out [T][H][nope], the rope dims rotated in consecutive pairs into
+/// rows [T][H][kRowValues] at [kLatent ..] (the absorbed query goes in front of them).
+void query_split(const float* q, float* nope_out, float* rows, int nope, int H, int64_t pos0, int T, const Rope& rope,
+                 cudaStream_t stream);
+
+/// Rows [H][n] of src into dst rows `ld` floats apart.
+void rows_put(const float* src, float* dst, int n, int ld, int H, cudaStream_t stream);
+
+/// y[h][n] = sum_k w[h][n][k] x[h][k] over H heads with their own matrices: `ldx` floats between x rows, `ldy` between y
+/// rows. K a multiple of 16. The weights are fp32 or bf16.
+void heads_gemv(const float* x, int ldx, const float* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream);
+void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, int N, int K, int H, cudaStream_t stream);
+
+/// Attention of each token's H heads over its selected cells: query rows q [T][H][kRowValues] (absorbed | rope), cells
+/// cache[ids[t][j]] (ids -1 padded to n_sel), softmax of `scale` times the dot, the weighted sum of the cells' latents
+/// into out [T][H][kLatent]. H is a multiple of 8. `work` holds attend_work_floats(T, H, n_sel) floats.
+size_t attend_work_floats(int T, int H, int n_sel);
+void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
+            float* work, cudaStream_t stream);
+
+/// Rows of kIndexerDim: LayerNorm with weight and bias (eps), then the first kRope dims rotated in pairs (i, i + kRope/2)
+/// at the row's position. `rows_per_token` rows share position pos0 + t (the query's heads; 1 for keys, with w = null:
+/// no norm).
+void indexer_rows(float* x, const float* w, const float* b, float eps, const Rope& rope, int64_t pos0, int T,
+                  int rows_per_token, cudaStream_t stream);
+
+}  // namespace basalt::models::mladsa

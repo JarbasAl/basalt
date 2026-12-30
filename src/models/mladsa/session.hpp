@@ -1,0 +1,125 @@
+// src/models/mladsa/session.hpp - one mladsa conversation: the latent and indexer-key caches, the window scratch, and the
+// forward pass a request runs through.
+//
+// Both caches are read by position only, so a read at position 0 starts over without clearing them: a token attends the
+// cells the indexer selects among 0 .. its own. A prompt is read in the same windows as a decode.
+#pragma once
+
+#include "basalt/core/expert_tier.hpp"
+#include "basalt/kernels/sampler.hpp"
+#include "basalt/model/adapter.hpp"
+#include "models/mladsa/kernels/mla.hpp"
+#include "models/mladsa/pack.hpp"
+
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace basalt::models::mladsa {
+
+class MlaDsaModel;
+struct DevTensor;
+
+/// The widest window the pass runs: the packed products take that many columns.
+constexpr int kMaxWindow = 8;
+
+class MlaDsaSession final : public model::ModelSession {
+public:
+    MlaDsaSession(MlaDsaModel& model, std::string& err);
+    ~MlaDsaSession() override;
+    MlaDsaSession(const MlaDsaSession&) = delete;
+    MlaDsaSession& operator=(const MlaDsaSession&) = delete;
+
+    model::Result decode_window(const model::DecodeRequest& r) override;
+    model::Result prefill_chunk(const model::PrefillRequest& r) override;
+    model::Result copy_logits(int row, float* out) override;
+    model::Result set_logit_bias(const float* bias) override;
+    model::Result resample_row(int row, const uint32_t* allow_mask, const float* bias, int32_t& token) override;
+    void end_prompt() override;
+    model::Result row_logprobs(int row0, int n, const int32_t* picks, int top, float* out) override;
+    int max_window() const override { return 1; }
+
+private:
+    struct Scratch {
+        float *x, *normed, *mix, *aux;                     // [T][E]
+        float *qr, *qrn;                                   // [T][q_lora]
+        float *q, *kv, *nope, *qabs, *absorbed, *ao, *vo;  // the attention's rows
+        float *iq, *ik, *iw, *scores;                      // the indexer's
+        int32_t *ids, *out_n, *pos;                        // [T][top_k], [T], [T]
+        float* work;                                       // the attention's chunk partials
+        float *gate, *up, *h;                              // [T][widest MLP]
+        float *rlogits, *rweights;
+        int32_t* rids;
+    };
+    bool alloc_scratch(std::string& err);
+    /// The model over `T` <= kMaxWindow tokens at positions pos .. pos + T - 1; the last `logit_rows` rows' logits land
+    /// in `rows_`.
+    bool run(const int32_t* tokens, int T, int64_t pos, int logit_rows, std::string& err);
+    bool embed(const int32_t* tokens, int T, float* out, std::string& err);
+    /// y[T][N] = x[T][K] . w, `w` the pack tensor [K] x N (GGUF order): fp32, bf16 or packed.
+    bool proj(const DevTensor* w, const float* x, float* y, int T, int N, int K, std::string& err);
+    /// y[t][h][N] = w[h] x[t][h][K] for the per-head matrices `w` (GGUF [K, N, H]); x and y rows `ldx`/`ldy` apart.
+    bool heads_proj(const DevTensor* w, const float* x, int ldx, float* y, int ldy, int T, int N, int K, std::string& err);
+    bool attention(int layer, int T, int64_t pos, std::string& err);
+    bool indexer(int layer, int T, int64_t pos, std::string& err);
+    bool swiglu(int layer, const char* suffix, int ff, float* out, int T, std::string& err);
+    bool moe(int layer, int T, std::string& err);
+    /// The CPU's share of the last decode MoE layer, left running while the host queued what follows: waited for, its
+    /// word raised, its misses promoted.
+    void finish_pending();
+    const DevTensor* need(int layer, const char* suffix, std::string& err) const;
+
+    MlaDsaModel& model_;
+    const Geometry& g_;
+    cudaStream_t stream_ = nullptr;
+    uint64_t context_ = 0;
+    int n_sel_ = 0;                  // the current window's selection width
+    Rope rope_;
+    float kq_scale_ = 0.f, idx_scale_ = 0.f;
+    // caches
+    uint16_t* latent_ = nullptr;     // [n_layers][context][kRowValues] fp16
+    float* keys_ = nullptr;          // [n_full][context][kIndexerDim]
+    std::vector<int> key_index_;     // per layer: its key cache, or -1
+    Scratch s_{};
+    std::vector<void*> blocks_;
+    void* dq8_ = nullptr;            // q8_1 columns of a product's input
+    void* x_q8_ = nullptr;           // the experts' q8_1 activations
+    void* ex_scr_ = nullptr;         // native_expert_grouped's scratch
+    float* ex_rows_ = nullptr;       // the rows the card's experts write
+    void* plan_dev_[2] = {nullptr, nullptr};
+    int32_t* h_ids_ = nullptr;       // pinned: the router's picks of a window
+    float* h_x_ = nullptr;           // pinned: the experts' activations of a window
+    void* h_join_ = nullptr;         // mapped: the word the sum waits on while the pool writes its rows
+    void* d_join_ = nullptr;
+    cudaEvent_t ids_ready_ = nullptr;
+    struct PendingCpu {
+        bool on = false;
+        int layer = -1;
+        core::ExpertTier::Lookup lk;
+        core::JoinWord jw;
+    };
+    std::unique_ptr<PendingCpu> pend_;
+    uint32_t join_seq_ = 0;
+    // logits and sampling
+    int n_vocab_ = 0;
+    float* rows_ = nullptr;          // [kMaxWindow][n_vocab]
+    int logit_rows_ = 0;
+    int32_t* pick_ = nullptr;
+    float* d_bias_ = nullptr;
+    float* d_resample_bias_ = nullptr;
+    uint32_t* d_mask_ = nullptr;
+    float* lp_ = nullptr;
+    int32_t* lp_pick_ = nullptr;
+    std::vector<float> host_bias_;
+    bool bias_on_ = false;
+    uint64_t draws_ = 0;
+    kernels::SamplerParams sampling_{};
+    bool ran_ = false;
+};
+
+std::unique_ptr<model::ModelSession> make_session(MlaDsaModel& model, std::string& err);
+
+}  // namespace basalt::models::mladsa
