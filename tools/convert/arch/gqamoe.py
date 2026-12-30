@@ -86,6 +86,8 @@ class GqaMoe(Arch):
         names = set(tensors)
         kinds = layer_kinds(kv)
         dense = int(kv.get(P + "leading_dense_block_count", 0))
+        if "output.weight" not in names or "token_embd.weight" not in names:
+            raise ConvertError("the GGUF has no output.weight and token_embd.weight")
         for l in range(n):
             need = ATTN_TENSORS + (DENSE_TENSORS if l < dense else MOE_TENSORS)
             for s in need:
@@ -96,6 +98,7 @@ class GqaMoe(Arch):
         geometry = {k[len(P):]: (v[:n] if isinstance(v, list) else v) for k, v in kv.items() if k.startswith(P)}
         geometry["block_count"] = n
         geometry["layer_kinds"] = kinds
+        geometry["vocab_size"] = int(tensors["output.weight"].shape[1])
         geometry["dropped_mtp_layers"] = int(kv.get(P + "nextn_predict_layers", 0) or 0)
         return {"arch": self.name, "geometry": geometry}
 

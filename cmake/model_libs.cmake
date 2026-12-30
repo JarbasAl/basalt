@@ -414,6 +414,10 @@ if(BASALT_MODEL_ERNIE55)
   include(src/models/ernie55/ernie55.cmake)
 endif()
 
+if(BASALT_MODEL_GQAMOE)
+  include(src/models/gqamoe/gqamoe.cmake)
+endif()
+
 if(BASALT_MODEL_NEMOTRONH)
   include(src/models/nemotronh/nemotronh.cmake)
 endif()

@@ -44,6 +44,7 @@ class Step35GgufTest(unittest.TestCase):
         self.assertEqual(meta["arch"], "gqamoe")
         geo = meta["geometry"]
         self.assertEqual((geo["layer_kinds"], geo["block_count"], geo["dropped_mtp_layers"]), ("FSSSFS", 6, 0))
+        self.assertEqual(geo["vocab_size"], tiny_gguf.N_VOCAB)
         self.assertEqual(geo["swiglu_clamp_exp"], [0.0, 0.0, 0.0, 0.0, 7.0, 7.0])
         lines = [l.split() for l in f.read("experts.layout").decode().splitlines() if not l.startswith("#")]
         self.assertEqual([int(l[0]) for l in lines], [2, 3, 4, 5])      # the two dense layers have no experts
