@@ -72,7 +72,7 @@ public:
         return f;
     }
 
-    PreTokenizer pretokenizer() const override { return {"joyai-llm", pretok_joyai}; }
+    PreTokenizer pretokenizer() const override { return {"joyai-llm", program::tokenizer::pretok_joyai}; }
 
     /// Peer: the second cards hold experts, each a contiguous block of layers. Split: the layers divide between two cards.
     int max_slots() const override { return kMaxRows; }   // one row each of a batch window
