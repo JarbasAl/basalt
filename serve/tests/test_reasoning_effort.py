@@ -184,7 +184,7 @@ class EffortTiers(unittest.TestCase):
             if not svc.dialect.caps["supports_reasoning_effort"]:
                 continue
             tiers = svc.supported_efforts()
-            if name not in ("mistral5", "museglimmer"):                   # always thinks: no `none` level
+            if name not in ("mistral5", "museglimmer", "gqamoe"):                   # always thinks: no `none` level
                 self.assertEqual(tiers[-1], "none", name)
             levels = [t for t in tiers if t != "none"]
             self.assertEqual(len({rendered(svc, t) for t in levels}), len(levels), name)
@@ -257,7 +257,7 @@ class EffortTiers(unittest.TestCase):
                 self.assertEqual(svc.default_effort(), "high" if name in ("hy4flash", "hy41flash") else "low", name)   # Hy4's low is high
         for name, svc in dialect_services("none"):
             if svc.dialect.caps["supports_reasoning_effort"]:
-                if name in ("mistral5", "museglimmer"):                 # always thinks: `none` asks for `low`
+                if name in ("mistral5", "museglimmer", "gqamoe"):                 # always thinks: `none` asks for `low`
                     self.assertEqual(svc.default_effort(), "low")
                     continue
                 self.assertEqual(svc.default_effort(), "none", name)
