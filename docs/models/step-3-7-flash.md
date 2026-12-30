@@ -45,7 +45,7 @@ of 8 tokens).
 
 The server renders the pack's chat template. Turns are `<|im_start|>` ROLE, closed by `<|im_end|>`. The model always
 opens a `<think>` block: a request that turns thinking off gets effort `low`. `reasoning_effort` writes a
-`Reasoning: ...` line in the system turn. Tools are called as `<tool_call><function=NAME><parameter=P>` blocks.
+`Reasoning: ...` line in the system turn; a request that names no effort gets `medium`. Tools are called as `<tool_call><function=NAME><parameter=P>` blocks.
 
 ## Known differences from llama.cpp
 

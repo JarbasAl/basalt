@@ -27,7 +27,7 @@ class Registry(unittest.TestCase):
 
 class Template(unittest.TestCase):
     def test_the_prompt_opens_with_bos_and_an_open_reasoning_block(self):
-        self.assertEqual(render(MESSAGES), BOS + "<|im_start|>system\nBe brief.<|im_end|>\n"
+        self.assertEqual(render(MESSAGES), BOS + "<|im_start|>system\nReasoning: medium\n\nBe brief.<|im_end|>\n"
                          "<|im_start|>user\nWeather in Paris?<|im_end|>\n<|im_start|>assistant\n<think>\n")
 
     def test_effort_is_a_line_of_the_system_turn_and_off_is_low(self):

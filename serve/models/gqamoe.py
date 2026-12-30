@@ -30,5 +30,6 @@ class GqaMoe(Qwen):
         out.pop("preserve_reasoning", None)
         if out.pop("enable_thinking", True) is False:
             out["reasoning_effort"] = "low"
+        out.setdefault("reasoning_effort", "medium")   # a request that names none still states a level
         out["bos_token"] = BOS
         return out
