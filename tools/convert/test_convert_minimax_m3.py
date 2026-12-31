@@ -22,7 +22,7 @@ class MiniMaxGgufTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def convert(self, **over):
-        o = tiny.options(experts="IQ3_XXS,IQ2_XS", experts_down="IQ3_XXS,IQ4_XS", dense="Q6_K", **over)
+        o = tiny.options(**{"experts": "IQ3_XXS,IQ2_XS", "experts_down": "IQ3_XXS,IQ4_XS", "dense": "Q6_K", **over})
         src, out = self.t / "mm.gguf", self.t / "mm.basalt"
         stored = tiny.write(src, o, fake_blocks)
         args = dict(gguf=[str(src)], mmproj=None, out=str(out), mtp_source=None, mtp_dense=None, draft_vocab=None,
@@ -52,6 +52,13 @@ class MiniMaxGgufTest(unittest.TestCase):
     def test_refusals(self):
         with self.assertRaisesRegex(SystemExit, "indexer.k_proj"):
             self.convert(drop=("blk.2.indexer.k_proj.weight",))
+        for name in ("blk.2.ffn_up_exps.weight", "output_norm.weight"):
+            with self.assertRaisesRegex(SystemExit, name.replace(".", "[.]")):
+                self.convert(drop=(name,))
+
+    def test_bf16_products_need_blocks_of_16(self):
+        with self.assertRaisesRegex(SystemExit, "is BF16 with .* rows"):
+            self.convert(dense="BF16", ff=776)
 
 
 if __name__ == "__main__":

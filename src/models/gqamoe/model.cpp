@@ -6,6 +6,7 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/loader.hpp"
 #include "basalt/kernels/expert_sum.hpp"
+#include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/log.hpp"
 #include "basalt/models/vram_reserve.hpp"
 #include "basalt/platform/file.hpp"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace basalt::models::gqamoe {
 
@@ -93,9 +95,32 @@ bool GqaMoeModel::load(const std::string& path, core::LoadPlan& plan, std::strin
         total += d.bytes;
         dev_.emplace(name, std::move(d));
     }
-    if (!load_rope(err) || !check_expert_layouts(err) || (g.ergo && !split_qkv(err))) return false;
+    if (!load_rope(err) || !check_expert_layouts(err) || (g.ergo && !split_qkv(err)) || !check_products(err)) return false;
     basalt::log::info("basalt gqamoe", "%d layers (%s), %zu dense tensors, %.2f MiB on the GPU", g.n_layers, g.kinds.c_str(),
                       dev_.size(), (double) total / (1024.0 * 1024.0));
+    return true;
+}
+
+// Every dense matrix the window pass multiplies has a decode product at its rows: without this the first request
+// ends the engine.
+bool GqaMoeModel::check_products(std::string& err) const {
+    constexpr int kBF16 = 30, kMXFP8 = 46, kBlockRows = 16;
+    static constexpr const char* kProducts[] = {"attn_q.weight", "attn_k.weight", "attn_v.weight", "attn_gate.weight",
+                                                "attn_output.weight", "ffn_gate.weight", "ffn_up.weight", "ffn_down.weight",
+                                                "ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight",
+                                                "output.weight"};
+    for (const auto& [name, t] : dev_) {
+        bool product = false;
+        for (const char* p : kProducts) product = product || std::string_view(name).ends_with(p);
+        if (!product) continue;
+        const uint64_t rows = t.bytes && t.shape.size() == 2 ? t.shape[1] : 0;
+        const bool blocks = t.type == kBF16 || t.type == kMXFP8;
+        if (kernels::native_mmvq_supported(t.type) && (!blocks || rows % kBlockRows == 0)) continue;
+        err = "gqamoe: " + name + " is " + ggml_type_name((uint32_t) t.type) + " with " + std::to_string(rows) +
+              " rows, which the engine cannot multiply (BF16 and MXFP8 take blocks of 16 rows); convert from a GGUF "
+              "that holds this tensor as Q8_0";
+        return false;
+    }
     return true;
 }
 
