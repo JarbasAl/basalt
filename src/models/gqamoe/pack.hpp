@@ -25,7 +25,7 @@ struct Geometry {
     int n_embd = 0, n_vocab = 0, head_dim = 0;
     Attention full, sliding;
     int window = 0;              ///< the sliding layers' cells, the row's own included
-    int leading_dense = 0;       ///< layers 0 .. leading_dense - 1 have a dense MLP
+    std::vector<bool> moe;       ///< by layer: routed experts and a shared one; false: a dense MLP
     int n_ff = 0;                ///< dense MLP width
     int n_expert = 0, n_used = 0, n_ff_exp = 0, n_ff_shexp = 0;
     float expert_scale = 1.f;
@@ -38,7 +38,7 @@ struct Geometry {
     std::vector<float> clamp_exp, clamp_shexp;   ///< by layer; 0: none. The dense layers take clamp_shexp.
 
     const Attention& attention(int l) const { return kinds[(size_t) l] == 'F' ? full : sliding; }
-    bool is_moe(int l) const { return l >= leading_dense; }
+    bool is_moe(int l) const { return moe[(size_t) l]; }
 };
 
 struct TensorRef {

@@ -96,7 +96,6 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.n_ff_exp = (int) at("expert_feed_forward_length");
     g.n_ff_shexp = (int) at("expert_shared_feed_forward_length");
     g.n_ff = (int) at("feed_forward_length");
-    g.leading_dense = (int) opt("leading_dense_block_count", 0);
     g.expert_scale = (float) opt("expert_weights_scale", 1.0);
     g.rms_eps = (float) opt("attention.layer_norm_rms_epsilon", 1e-5);
     g.context_length = (int64_t) opt("context_length", 0);
@@ -177,12 +176,14 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     }
     p.experts_range = p.file.range("experts");
     if (!read_expert_layout(p.file, g.n_layers, p.experts, err)) return false;
+    // the dense layers lead the stack, and Step 5's last layer is dense too: the tensors say which they are
     for (int l = 0; l < g.n_layers; ++l) {
         const bool listed = l < (int) p.experts.size() && p.experts[(size_t) l].blob_bytes != 0;
-        if (listed != g.is_moe(l)) {
-            err = path + ": layer " + std::to_string(l) + " " + (listed ? "lists" : "does not list") + " experts in experts.layout";
+        if (listed == (p.find("blk." + std::to_string(l) + ".ffn_up.weight") != nullptr)) {
+            err = path + ": layer " + std::to_string(l) + " needs either experts in experts.layout or a dense ffn_up.weight";
             return false;
         }
+        g.moe.push_back(listed);
     }
     p.experts.resize((size_t) g.n_layers);
     return true;

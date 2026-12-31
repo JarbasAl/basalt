@@ -89,7 +89,7 @@ class GqaMoe(Arch):
             v = kv.get(P + key)
             if not isinstance(v, list) or len(v) < n:
                 raise ConvertError(f"{P}{key} is not a list of the {n} layers")
-        if int(kv.get(P + "expert_gating_func", 0)) != SIGMOID:
+        if int(kv.get(P + "expert_gating_func", SIGMOID)) != SIGMOID:   # a step35 file without the key is sigmoid, as in llama.cpp
             raise ConvertError(f"{P}expert_gating_func is not sigmoid ({SIGMOID})")
         if not kv.get(P + "expert_weights_norm"):
             raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
@@ -105,11 +105,11 @@ class GqaMoe(Arch):
         n = _stack(kv)
         names = set(tensors)
         kinds = layer_kinds(kv)
-        dense = int(kv.get(P + "leading_dense_block_count", 0))
         if "output.weight" not in names or "token_embd.weight" not in names:
             raise ConvertError("the GGUF has no output.weight and token_embd.weight")
         for l in range(n):
-            need = ATTN_TENSORS + (DENSE_TENSORS if l < dense else MOE_TENSORS)
+            # Step 5's last layer is dense like the leading ones, which no key says
+            need = ATTN_TENSORS + (DENSE_TENSORS if f"blk.{l}.ffn_up.weight" in names else MOE_TENSORS)
             for s in need:
                 if f"blk.{l}.{s}" not in names:
                     raise ConvertError(f"layer {l} has no blk.{l}.{s}")

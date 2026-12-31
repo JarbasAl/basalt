@@ -76,6 +76,19 @@ class Step35GgufTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "indexer.z_proj"):
             self.convert(drop=("blk.0.indexer.z_proj.weight",), **over)
 
+    def test_dense_last_layer(self):
+        """Step 5: the layer after the experts' is dense, and no key says so."""
+        _, _, f = self.convert(dense_last=1)
+        lines = [l.split() for l in f.read("experts.layout").decode().splitlines() if not l.startswith("#")]
+        self.assertEqual([int(l[0]) for l in lines], [2, 3, 4])
+        self.assertIn("blk.5.ffn_up.weight", json.loads(f.read("meta"))["tensors"])
+
+    def test_router_kind(self):
+        """No expert_gating_func is sigmoid; another kind is refused."""
+        self.convert(gating=0)
+        with self.assertRaisesRegex(SystemExit, "sigmoid"):
+            self.convert(gating=1)
+
     def test_refusals(self):
         for over, text in (({"drop": ("rope_freqs.weight",)}, "rope_freqs"),
                            ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate")):

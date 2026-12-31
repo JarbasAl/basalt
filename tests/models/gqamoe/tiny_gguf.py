@@ -52,11 +52,11 @@ class Ggml:
 
 
 def options(**over) -> argparse.Namespace:
-    o = argparse.Namespace(layers="FSSSFS", dense_layers=2, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
+    o = argparse.Namespace(layers="FSSSFS", dense_layers=2, dense_last=0, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
                            seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
-                           rope_dims=0, indexer=0, sharp=1.0)
+                           rope_dims=0, indexer=0, sharp=1.0, gating=2)
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -120,7 +120,8 @@ def write(path, o, quantize=None) -> dict:
     g.add(P + "expert_used_count", o.experts_used, "u32")
     g.add(P + "expert_feed_forward_length", o.ff_expert, "u32")
     g.add(P + "expert_shared_feed_forward_length", o.ff_shared, "u32")
-    g.add(P + "expert_gating_func", 2, "u32")
+    if o.gating:
+        g.add(P + "expert_gating_func", o.gating, "u32")
     g.add(P + "expert_weights_scale", 3.0, "f32")
     g.add(P + "expert_weights_norm", True)
     g.add(P + "leading_dense_block_count", o.dense_layers, "u32")
@@ -171,7 +172,7 @@ def write(path, o, quantize=None) -> dict:
             put(p + "indexer.k_norm.weight", 1.0 + draw(256, 0.1), "F32")
             put(p + "indexer.k_norm.bias", draw(256, 0.1), "F32")
             put(p + "attn_ssmax_s", np.full(h, 0.0849576), "F32")
-        if l < o.dense_layers:
+        if l < o.dense_layers or (o.dense_last and l == len(o.layers) - 1):
             matrix(p + "ffn_gate.weight", o.ff, n, dense)
             matrix(p + "ffn_up.weight", o.ff, n, dense)
             matrix(p + "ffn_down.weight", n, o.ff, dense)
