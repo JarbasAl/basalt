@@ -748,7 +748,7 @@ bool GqaMoeSession::span_moe(int layer, float* X, int T, std::string& err) {
 model::Result GqaMoeSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "gqamoe: an empty decode window"};
     if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::NotImplemented, "gqamoe: repetition penalties need the window's token history, which this session does not keep"};
+        return {model::Status::Refused, "gqamoe: repetition penalties need the window's token history, which this session does not keep"};
     const int rows = r.row_tokens ? r.n_tokens : 1;
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "gqamoe: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
