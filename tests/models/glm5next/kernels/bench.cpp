@@ -5,6 +5,7 @@
 //
 // Not a correctness test - the *_parity binaries are that - but the two run from the same fixtures, so a kernel that
 // gets slower between two builds shows up next to the number that says it still answers the same.
+#include "models/glm5next/kernels/ling.hpp"
 #include "models/glm5next/kernels/cell_expand.hpp"
 #include "models/glm5next/kernels/expert_sum.hpp"
 #include "models/glm5next/kernels/head_transpose.hpp"
@@ -236,6 +237,25 @@ int main() {
                ((double) n_tokens * kHeads * kKv + (double) n_tokens * kTopK * kKv +
                 (double) n_tokens * kHeads * kKv) * 4.0);
         cudaFree(q_abs); cudaFree(latent); cudaFree(out); cudaFree(ids); cudaFree(cl); cudaFree(ws);
+    }
+
+    // --- the bailingmoe3 (Ling) kernels: one token and a prompt window at the release's geometry
+    for (const int n_tokens : {1, 256}) {
+        float* x = d_alloc((size_t) n_tokens * kHeads * kKv * 4);
+        float* gate = d_alloc((size_t) n_tokens * kHeads * 4);
+        float* logit = d_alloc((size_t) n_tokens * 512 * 4);
+        float* weights = d_alloc((size_t) n_tokens * 8 * 4);
+        int32_t* ids = (int32_t*) d_alloc((size_t) n_tokens * 8 * 4);
+        const char* shape = n_tokens == 1 ? "1 tok" : "256 tok";
+        const int iters = n_tokens == 1 ? kIters : kItersBig;
+        report("rope_rows", shape, microseconds_per_call([&] { g::rope_rows(x, 192, 128, n_tokens * kHeads, kHeads, 0, 1, 2e7f, 0); }, iters),
+               2.0 * n_tokens * kHeads * g::kRope * 4.0);
+        report("gate_heads", shape, microseconds_per_call([&] { g::gate_heads(x, gate, n_tokens, kHeads, 128, 0); }, iters),
+               2.0 * n_tokens * kHeads * 128 * 4.0);
+        report("group_route", shape,
+               microseconds_per_call([&] { g::group_route(logit, logit, n_tokens, 512, 8, 4, 8, 2.5f, ids, weights, 0); }, iters),
+               (double) n_tokens * 512 * 4.0);
+        cudaFree(x); cudaFree(gate); cudaFree(logit); cudaFree(weights); cudaFree(ids);
     }
 
     // --- head_major / head_store: the layout the per-head products read
