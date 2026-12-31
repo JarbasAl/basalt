@@ -1,6 +1,8 @@
 // src/kernels/cuda/expert_sum.cu - see expert_sum.hpp.
 #include "basalt/kernels/expert_sum.hpp"
 
+#include "basalt/kernels/cuda_launch.hpp"
+
 #include <cstring>
 
 namespace basalt::kernels {
@@ -85,6 +87,8 @@ __global__ void k_put_words(const PutWords s, int* __restrict__ dst, int n) {
 }
 
 }  // namespace
+
+void load_weighted_sum_block() { cuda_launch::load_module<k_weighted_sum_block>(); }
 
 void weighted_sum_block(const RowPtrs& rows, const float* w, int n_tokens, int K, int n, float* out, cudaStream_t stream) {
     k_weighted_sum_block<<<dim3((unsigned) ((n + 255) / 256), (unsigned) n_tokens), 256, 0, stream>>>(rows, w, K, n, out);
