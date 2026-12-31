@@ -76,6 +76,8 @@ int main(int argc, char** argv) {
         {"Mistral-5-Nano", "mistral5", "mistral5", 72, 3072, 512, ""},       {"Mistral-5-Flash-422B", "mistral5", "mistral5", 92, 5632, 512, ""},
         {"Muse-Glimmer-1.5-30B", "museglimmer", "museglimmer", 52, 6656, -1, ""},
         {"Flint-1.1", "flint", "flint", 49, 2048, 256, "fp16"},
+        {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, ""},
+        {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, ""},
     };
     basalt::models::register_model_table();
     size_t n = 0;

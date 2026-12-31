@@ -154,6 +154,7 @@ add_library(kernels STATIC src/kernels/cuda/quantize_act.cu
                         src/kernels/cuda/gdn_prompt.cu
                         src/kernels/cuda/dense_ops.cu
                         src/kernels/cuda/moe_ffn.cu
+                        src/kernels/cuda/expert_sum.cu
                         src/kernels/cuda/nvfp4_planes.cu
                         src/kernels/cuda/mhc.cu
                         src/kernels/cuda/mhc_plain.cu
@@ -276,6 +277,11 @@ add_library(expert_tier STATIC src/core/expert_tier.cpp src/core/expert_tier_dir
   src/core/tier_reports.cpp)
 target_include_directories(expert_tier PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${_gpu_include_directories})
 target_link_libraries(expert_tier PUBLIC model tiers peer_share mmq core kernels kernels_cpu platform ${_gpu_runtime_target})
+
+# a prompt span's routed experts, one staged batch per expert through the MMQ products (nemotronh, gqamoe)
+add_library(expert_prompt STATIC src/prefill/expert_prompt.cpp)
+target_include_directories(expert_prompt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${_gpu_include_directories})
+target_link_libraries(expert_prompt PUBLIC expert_tier mmq kernels ${_gpu_runtime_target} PRIVATE warnings)
 if(BASALT_MODEL_QWEN4EXP)
 include(src/models/qwen4exp/qwen4exp.cmake)
 endif()
