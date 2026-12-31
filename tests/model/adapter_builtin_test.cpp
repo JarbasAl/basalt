@@ -118,6 +118,9 @@ int main(int argc, char** argv) {
         check(model::find_adapter(name) != nullptr && model::find_flag("--spec", model::find_adapter(name)->arch()) != nullptr,
               "a pack that keeps the GGUF's architecture takes --spec");
     built += 2;
+    const auto pres = model::find_adapter("nemotronh")->pretokenizers();
+    check(pres.size() == 2 && std::string(pres[1].name) == "tekken" && pres[1].split == pres[0].split && pres[1].ignore_merges,
+          "nemotronh splits a `tekken` pack as a `pixtral` one");
 #else
     expect("nemotronh", false);
 #endif

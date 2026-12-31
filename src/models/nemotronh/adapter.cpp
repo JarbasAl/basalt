@@ -46,6 +46,8 @@ public:
         program::tokenizer::pretok_cased(text, size, ends, {false, false, true});
     }
     PreTokenizer pretokenizer() const override { return {"pixtral", pretok_tekken, true}; }
+    // llama.cpp names this same split `tekken` in files whose tokenizer it knows by Mistral Nemo's hash.
+    std::vector<PreTokenizer> pretokenizers() const override { return {pretokenizer(), {"tekken", pretok_tekken, true}}; }
 
     model::TokenNames token_names() const override { return {{"<|im_end|>"}, "<|im_start|>", "", "", "assistant", "system"}; }
 
