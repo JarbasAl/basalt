@@ -45,4 +45,5 @@ basalt serve --model MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --max-context 32768
 
 The server renders the pack's chat template. Turns are `]~b]` ROLE, closed by `[e~[`. Thinking is adaptive: the model
 decides. `enable_thinking: false` ends the prompt with `</mm:think>`. `reasoning_effort` writes an `<effort>` line.
-Tool calls are XML elements, each tag after `]<]minimax[>[`. The calls are not grammar-constrained.
+Tool calls are XML elements, each tag after `]<]minimax[>[`. The calls are not grammar-constrained. A `strict` tool is served the same way, and a JSON `response_format`
+with tools is not enforced.

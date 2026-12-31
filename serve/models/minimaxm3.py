@@ -150,6 +150,7 @@ class _Renderer:
 class MiniMaxM3(Dialect):
     name = "minimax-m3"
     stop_texts = (END,)
+    tool_grammar = False
     reasoning_close = THINK_END
     call_newlines = 0
     image_pad = "]<]image[>["

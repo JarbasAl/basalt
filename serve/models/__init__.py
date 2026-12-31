@@ -44,6 +44,7 @@ class Dialect:
     thinks_in_blocks = False                # its thinking is a block of its reply: the grammar is told when it is off
     closes_message_for_call = False         # a reply of messages: a forced call after an open text message first closes it
     grammar_bans_thinking = False           # thinking off: a request's grammar is told, so its think tag never opens
+    tool_grammar = True                     # the engine holds its calls to a grammar (false: the adapter has no tool form)
     minimal_effort = False                  # the template has a `minimal` level (else minimal is thinking off)
     terse_block = False                     # the template has the Qwen Sharp terse block switch (`terse`)
     none_effort = False                     # the template has a `none` level that still opens a short thinking block

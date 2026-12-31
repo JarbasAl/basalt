@@ -1,8 +1,10 @@
 """The MiniMax M3.1 dialect: thinking, XML calls with nested arguments, markers split across deltas."""
 import unittest
+from types import SimpleNamespace
 
 from serve.models import chat_protocol, dialect_for
 from serve.models.minimaxm3 import NS, MiniMaxM3
+from serve.service_load import ServiceLoad
 
 TOOLS = [{"name": "f", "parameters": {"type": "object", "properties": {
     "city": {"type": "string"}, "days": {"type": "integer"},
@@ -31,6 +33,14 @@ class MiniMaxDialectTest(unittest.TestCase):
         template = MiniMaxM3().template("{% for tool in tools %}{{ tool.function | tojson }}{% endfor %}")
         self.assertEqual('{"name": "now", "parameters": {}}',
                          template.render([], tools=[{"name": "now", "parameters": {}}]))
+
+    def test_tools_ask_for_no_grammar(self):
+        """The engine has no tool-call grammar for this model and refuses a request that asks for one."""
+        svc = SimpleNamespace(grammar_engine=True, grammar=True, dialect=MiniMaxM3())
+        tools = [{"name": "now", "parameters": {}}]
+        self.assertIsNone(ServiceLoad.grammar_for(svc, tools, None, tools, None))
+        self.assertEqual({"kind": "json_object"},
+                         ServiceLoad.grammar_for(svc, None, None, None, {"type": "json_object"}))
 
     def test_pick(self):
         self.assertEqual(chat_protocol({"tokenizer.ggml.pre": "minimax-m2"}), "minimax-m3")
