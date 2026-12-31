@@ -133,8 +133,8 @@ def merge_lines(raw: bytes) -> list[str]:
     return raw.decode("utf-8").replace("\r\n", "\n").split("\n")
 
 
-def tokenizer_of(files: dict):
-    """The tokenizer the files describe: the byte one for none."""
+def tokenizer_of(files: dict, arch: str | None = None):
+    """The tokenizer the files describe for a model of `arch`: the byte one for none."""
     if "vocab.json" not in files:
         return ByteTokenizer()
     import tokenizer as ST
@@ -145,7 +145,7 @@ def tokenizer_of(files: dict):
     merges = merge_lines(files["merges.txt"])
     types = json.loads(files["token_type.json"])
     pre = json.loads(files["tokenizer.json"].decode("utf-8")).get("pre", "qwen35") if "tokenizer.json" in files else "qwen35"
-    return ST.Tokenizer(tokens, merges, types, pre=pre)
+    return ST.Tokenizer(tokens, merges, types, pre=pre, arch=arch)
 
 
 def drop_sidecar_vision(cfg: dict) -> None:
@@ -246,9 +246,9 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
                 raise ModelError(f"{ROOT / 'tools' / 'tokenizer.py'} is missing: the Basalt tree is incomplete") from None
             raise ModelError(f"the tokenizer needs the Python package {e.name} "
                              f"(`uv sync` in {ROOT})") from None
-        tok = Lazy(lambda: tokenizer_of(files))
+        tok = Lazy(lambda: tokenizer_of(files, cfg.get("arch")))
     else:
-        tok = tokenizer_of(files)
+        tok = tokenizer_of(files, cfg.get("arch"))
     has_grammar = False
     more_samplers, gbnf_grammar = a.more_samplers == "on", a.gbnf_grammar == "on"
     if not a.mock_engine:

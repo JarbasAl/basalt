@@ -200,7 +200,7 @@ bool ExpertTier::probe_open(const Reserve& reserve, float* h_rows, uint64_t plan
     }
     // the image encoder's cuBLAS handle takes host memory when created, so it is taken before the reading
     if (s_.host.open && !s_.host.open(err)) return false;
-    host_bytes_ = s_.host.bytes ? s_.host.bytes() : 0;
+    host_bytes_ = (s_.host.bytes ? s_.host.bytes() : 0) + stage_ram();
     if (p.unified && s_.host.open && core::device_memory(-1, free_b, total_b, why)) {
         free_b = free_b > planned_vram_on_dev ? free_b - planned_vram_on_dev : 0;
         p.free_b = free_b;
@@ -223,6 +223,7 @@ bool ExpertTier::probe_open(const Reserve& reserve, float* h_rows, uint64_t plan
 bool ExpertTier::open(const Reserve& reserve, float* h_rows, core::LoadPlan& reads, std::string& err) {
     OpenProbe p;
     if (!probe_open(reserve, h_rows, /*planned_vram_on_dev=*/0, p, err)) return false;
+    reads.planned_ram_bytes += stage_ram();
 
     platform::HostMemory hm;
     uint64_t free_raw = 0, avail = 0, usable_phys = 0;   // usable_phys drops the commit bound (file cache takes no commit)

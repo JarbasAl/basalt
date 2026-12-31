@@ -360,7 +360,7 @@ core::ExpertTierSpec GlmModel::tier_spec() const {
     if (prompt_moe_usable(pack_)) {
         s.share_stride = prompt_stage_stride(pack_);
         s.share_max_tokens = prefillp::kMaxChunk;
-        s.host.bytes = [n = prompt_moe_file_bytes(pack_)] { return n; };
+        s.file_stage_places = kPromptFileBatch;
     }
     return s;
 }

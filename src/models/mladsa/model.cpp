@@ -1,4 +1,5 @@
 // src/models/mladsa/model.cpp - loads a mladsa pack onto the GPU and opens the expert tier, then makes one session.
+#include "basalt/prefill/expert_prompt.hpp"
 #include "models/mladsa/model.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name
@@ -156,6 +157,7 @@ core::ExpertTierSpec MlaDsaModel::tier_spec() const {
     s.peer_reserve_mib = req_.peer_reserve_mib;
     s.expert_cache = req_.expert_cache;
     s.resident_budget = req_.resident_budget;
+    s.file_stage_places = prefill::kPromptStageExperts;
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;
