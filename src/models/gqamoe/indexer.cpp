@@ -81,24 +81,9 @@ bool Indexer::init(GqaMoeModel& model, const Geometry& g, int64_t context, int m
         L.q_norm = (const float*) tensor("q_norm.weight", kF32, D);
         L.k_norm = (const float*) tensor("k_norm.weight", kF32, D);
         L.k_bias = (const float*) tensor("k_norm.bias", kF32, D);
-        const void* proj = tensor("proj.weight", kF32, (uint64_t) H * E);
+        L.proj = tensor("proj.weight", kF32, (uint64_t) H * E);
         if (!err.empty()) return false;
-        std::vector<float> host((size_t) H * E);
-        std::vector<uint16_t> half(host.size());
-        if (cudaMemcpy(host.data(), proj, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess) {
-            err = "gqamoe: cannot read the indexer's head weights";
-            return false;
-        }
-        for (size_t i = 0; i < host.size(); ++i) {   // BF16, ties to even
-            uint32_t b;
-            std::memcpy(&b, &host[i], 4);
-            half[i] = (uint16_t) ((b + 0x7fffu + ((b >> 16) & 1u)) >> 16);
-        }
-        if (!mem(L.ww, host.size()) || !mem(L.ring, (size_t) cells_ * 2 * D) || !mem(L.sum, (size_t) max_blocks_ * D)) return false;
-        if (cudaMemcpy(L.ww, half.data(), half.size() * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess) {
-            err = "gqamoe: cannot write the indexer's head weights";
-            return false;
-        }
+        if (!mem(L.ww, (size_t) H * E) || !mem(L.ring, (size_t) cells_ * 2 * D) || !mem(L.sum, (size_t) max_blocks_ * D)) return false;
     }
     // the products' split-K scratch, for the groups of rows a whole chunk makes
     size_t partial = 0, tickets = 0;
@@ -135,8 +120,25 @@ bool Indexer::init(GqaMoeModel& model, const Geometry& g, int64_t context, int m
     return true;
 }
 
-void Indexer::index(int layer, const float* normed, int64_t pos, int T, int q_first) {
-    const Layer& L = layers_[(size_t) layer];
+// The head weights in BF16 (ties to even). The loader fills the weights after the session is made, so the first pass does it.
+bool Indexer::round_proj(Layer& L) {
+    std::vector<float> host((size_t) g_.idx_heads * g_.n_embd);
+    std::vector<uint16_t> half(host.size());
+    if (cudaStreamSynchronize(stream_) != cudaSuccess ||
+        cudaMemcpy(host.data(), L.proj, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
+        return false;
+    for (size_t i = 0; i < host.size(); ++i) {
+        uint32_t b;
+        std::memcpy(&b, &host[i], 4);
+        half[i] = (uint16_t) ((b + 0x7fffu + ((b >> 16) & 1u)) >> 16);
+    }
+    L.ready = cudaMemcpy(L.ww, half.data(), half.size() * sizeof(uint16_t), cudaMemcpyHostToDevice) == cudaSuccess;
+    return L.ready;
+}
+
+bool Indexer::index(int layer, const float* normed, int64_t pos, int T, int q_first) {
+    Layer& L = layers_[(size_t) layer];
+    if (!L.ready && !round_proj(L)) return false;
     const int H = g_.idx_heads, D = g_.idx_dim, E = g_.n_embd, B = g_.idx_block;
     wg::pack(normed, E, E, T, act_, stream_);
     wg::Call keys = bf16_call(E);
@@ -150,12 +152,13 @@ void Indexer::index(int layer, const float* normed, int64_t pos, int T, int q_fi
     const int64_t first = pos / B, end = (pos + T) / B;
     indexer_summaries(L.ring, cells_, L.sum, first, (int) (end - first), stream_);
     q_first_ = q_first;
-    if (q_first < 0) return;
+    if (q_first < 0) return true;
     wg::Call q = bf16_call(E);
     q.n = 0;
     add(q, L.wq, H * D, iq_);
     wg::gemm(q, act_, T, ws_, stream_);
     indexer_norm(iq_, T, H, L.q_norm, nullptr, g_.rms_eps, pos, g_.full.theta, g_.idx_rope, stream_);
+    return true;
 }
 
 void Indexer::attend(int layer, const float* q, const uint16_t* k_cache, const uint16_t* v_cache, int64_t cap, int64_t pos,

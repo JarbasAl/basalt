@@ -28,7 +28,7 @@ public:
     int dense_rows(int64_t pos, int T) const;
     /// The indexer of full layer `layer` over its attention inputs normed[T][E] at positions pos ..: keys kept, blocks
     /// that fill summarised. `q_first` >= 0: also the queries of rows q_first .. T - 1, for attend().
-    void index(int layer, const float* normed, int64_t pos, int T, int q_first);
+    bool index(int layer, const float* normed, int64_t pos, int T, int q_first);
     /// The sparse attention of the rows index() took queries for, over the layer's cache: q[n][NH][hd] is their rows of
     /// the prepared queries, out likewise. `wide`: a prompt chunk's split count.
     void attend(int layer, const float* q, const uint16_t* k_cache, const uint16_t* v_cache, int64_t cap, int64_t pos, int n,
@@ -38,10 +38,13 @@ private:
     struct Layer {
         const float *q_norm = nullptr, *k_norm = nullptr, *k_bias = nullptr;
         const void *wq = nullptr, *wk = nullptr, *wz = nullptr;
-        uint16_t* ww = nullptr;     // proj, BF16
+        const void* proj = nullptr; // F32
+        uint16_t* ww = nullptr;     // proj as BF16, made at the first pass
         float* ring = nullptr;      // [cells][512]: k and z of the last rows
         uint16_t* sum = nullptr;    // [blocks][256]
+        bool ready = false;         // ww is made
     };
+    bool round_proj(Layer& L);
     Geometry g_;
     std::vector<Layer> layers_;   // by layer; empty for a sliding one
     cudaStream_t stream_ = nullptr;

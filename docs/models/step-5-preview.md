@@ -59,6 +59,8 @@ The converter keeps the file's tensors as they are and leaves out the next-n dra
   the SSD.
 - The dense layers, the caches, the indexer's block summaries and the window scratch stay on the card. A full layer's
   summaries take 64 bytes for each token of context.
+- The KV caches are FP16. The 23 full layers keep the whole context: about 69 KiB for each token, so 6.6 GiB at
+  100,000 tokens. Set `--max-context` to what the card holds.
 - A window is at most 8 tokens. A prompt is read a layer at a time over spans of up to 8,192 tokens.
 - The session keeps no checkpoints. A request that goes back further than 512 positions reads its prompt from the
   start.

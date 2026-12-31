@@ -368,7 +368,10 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
     int dense = T;
     if (indexer_ && full) {
         dense = indexer_->dense_rows(pos, T);
-        indexer_->index(layer, normed, pos, T, dense < T ? dense : -1);
+        if (!indexer_->index(layer, normed, pos, T, dense < T ? dense : -1)) {
+            err = "gqamoe: cannot make the indexer's head weights";
+            return false;
+        }
     }
     kernels::GqaWindowSeg segs[(kPromptChunk + kAttnRows - 1) / kAttnRows];
     int n = 0;
