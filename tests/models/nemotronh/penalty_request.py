@@ -14,7 +14,11 @@ import tempfile
 import threading
 from pathlib import Path
 
-import tiny_gguf
+try:
+    import tiny_gguf
+except ImportError as e:
+    print(f"skipped: {e}")
+    sys.exit(77)
 
 ROOT = Path(__file__).resolve().parents[3]
 REQUESTS = ("GEN 6 temperature=0.8 seed=1 penalty_repeat=1.1 penalty_last_n=64 1,2,3,4\n", "GEN 6 1,2,3,4\n")
