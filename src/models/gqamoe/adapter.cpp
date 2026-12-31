@@ -25,6 +25,7 @@ namespace {
 
 // Ergo's pieces: runs of tabs, which it has tokens for, and the text between them.
 void pretok_ergo(const char* text, size_t size, std::vector<size_t>& ends) {
+    ends.clear();
     for (size_t i = 1; i <= size; ++i)
         if (i == size || (text[i] == '\t') != (text[i - 1] == '\t')) ends.push_back(i);
 }
