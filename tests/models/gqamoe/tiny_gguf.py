@@ -9,7 +9,8 @@ and experts without a gate, a norm per expert and after the shared one, and a Se
 
     python3 tiny_gguf.py OUT.gguf [--experts IQ2_XXS] [--dense Q6_K] [--lib libggml-base.so] [--layers N] ...
 
-`--lib` (llama.cpp's ggml) quantizes; without it only F32, F16 and BF16 are written (and the converter test's random blocks).
+`--lib` (llama.cpp's ggml) quantizes; without it only F32, F16, BF16 and Q8_0 are written (and the converter test's random
+blocks).
 """
 from __future__ import annotations
 
@@ -55,6 +56,14 @@ class Ggml:
         return out.tobytes()
 
 
+def q8_0(arr: np.ndarray) -> bytes:
+    """Q8_0 without llama.cpp's ggml: blocks of 32 int8 values after their f16 scale."""
+    v = np.asarray(arr, dtype=np.float32).reshape(-1, 32)
+    d = (np.abs(v).max(axis=1) / 127.0).astype(np.float16)
+    q = np.rint(v / np.where(d == 0, 1, d.astype(np.float32))[:, None]).clip(-127, 127).astype(np.int8)
+    return np.rec.fromarrays([d, q], dtype=[("d", "<f2"), ("q", "i1", 32)]).tobytes()
+
+
 def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(arch="step35", layers="FSSSFS", dense_layers=2, dense_last=0, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
@@ -85,6 +94,8 @@ def write(path, o, quantize=None) -> dict:
             data = arr.astype(np.float16).tobytes()
         elif type_name == "BF16":
             data = ((arr.view(np.uint32) + 0x7FFF + ((arr.view(np.uint32) >> 16) & 1)) >> 16).astype(np.uint16).tobytes()
+        elif type_name == "Q8_0" and quantize is None:
+            data = q8_0(arr)
         else:
             data = quantize(arr, type_name)
         stored[name] = data
