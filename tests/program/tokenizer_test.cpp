@@ -25,6 +25,7 @@ using PreTok = void (*)(const char*, size_t, std::vector<size_t>&);
 constexpr PreTok kJoyai = basalt::program::tokenizer::pretok_joyai;
 constexpr PreTok kQwen35 = basalt::program::tokenizer::pretok_qwen35;
 constexpr PreTok kGlm4 = basalt::program::tokenizer::pretok_glm4;
+constexpr PreTok kBailing = basalt::program::tokenizer::pretok_bailing;
 }  // namespace
 
 namespace {
@@ -587,6 +588,7 @@ int parity(const std::string& dir, const std::string& golden) {
                        : cfg.find("\"pre\": \"hy_v4\"") != std::string::npos      ? kJoyai
                        : cfg.find("\"pre\": \"glm4\"") != std::string::npos       ? kGlm4
                        : cfg.find("\"pre\": \"glm5\"") != std::string::npos       ? kGlm4
+                       : cfg.find("\"pre\": \"bailingmoe2\"") != std::string::npos ? kBailing
                        : kQwen35;
     if (pre == nullptr) {
         std::fprintf(stderr, "the pre-tokenizer of this pack belongs to a model this build left out\n");

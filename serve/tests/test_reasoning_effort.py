@@ -23,6 +23,7 @@ from serve.models.hy4flash import Hy4Flash
 from serve.models.gqamoe import GqaMoe
 from serve.models.inkling2 import Inkling2
 from serve.models.museglimmer import MuseGlimmer
+from serve.models.ling import Ling
 from serve.models.minimaxm3 import MiniMaxM3
 from serve.models.mladsa import MlaDsa
 from serve.models.nemotronh import NemotronH
@@ -152,7 +153,8 @@ def dialect_services(effort=None):
         ("mladsa", MlaDsa(), fixture("xing41_chat_template.jinja")),
         ("gqamoe", GqaMoe(), fixture("gqamoe_chat_template.jinja")),
         ("ergo", Ergo(), fixture("ergo_chat_template.jinja")),
-        ("minimaxm3", MiniMaxM3(), fixture("minimaxm3_chat_template.jinja")))]
+        ("minimaxm3", MiniMaxM3(), fixture("minimaxm3_chat_template.jinja")),
+        ("ling", Ling(), fixture("ling33_chat_template.jinja")))]
 
 
 def concrete_dialects():
