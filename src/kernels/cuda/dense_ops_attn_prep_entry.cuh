@@ -26,6 +26,7 @@ namespace {
 // ext_factor; cos and sin times mscale.
 RopeSpec rope_tables(const RopeSpec& rope) {
     RopeSpec r = rope;
+    if (rope.inv_freq_given) return r;
     const RopeScaling& sc = rope.scaling;
     if (sc.type == RopeScalingType::None) {
         for (int i = 0; i < rope.rot / 2; ++i) r.inv_freq[i] = (float) std::pow((double) rope.theta, -2.0 * (double) i / (double) rope.rot);

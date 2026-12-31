@@ -52,7 +52,8 @@ JOYAI_PATTERNS = [
     r"[!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~][A-Za-z]+|[^\r\n\p{L}\p{P}\p{S}]?[\p{L}\p{M}]+"
     r"| ?[\p{P}\p{S}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
 ]
-# `hy_v4` (Hy4-flash) is the same three regexes (LLAMA_VOCAB_PRE_TYPE_HY_V4 shares the JOYAI_LLM case).
+# `deepseek-v3` (Step 3.7 Flash) and `hy_v4` (Hy4-flash) are the same three regexes (their llama.cpp pre types share the
+# JOYAI_LLM case).
 # `ernie55` (ERNIE-5.5-Flash, tokenizer.json / src/models/ernie55/tokenizer/pretok_ernie55.cpp): right-aligned
 # 3-digit runs, CJK/kana runs, then ERNIE 5.5's word/punctuation/whitespace regex.
 ERNIE55_PATTERNS = [
@@ -121,8 +122,12 @@ IGNORE_MERGES = {"inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tek
 # SentencePiece-style BPE (its normalizer turns a space into U+2581, with byte fallback), as the engine's tokenizer runs it
 # for these models: a span between special tokens is one piece; a piece starts from its characters, each a one-character
 # entry or else its bytes' fallback tokens (<0xNN>, GGUF type 6), U+2581 read as a space; then the merges by rank
-SENTENCEPIECE = {"gemma4"}
+SENTENCEPIECE = {"gemma4", "ergo"}
 PRE_PATTERNS["gemma4"] = [r"(?s).+"]
+# Ergo's vocabulary has no token for a tab, only its byte fallback, and tokens for runs of tabs: a run of tabs is a
+# piece of its own, taken whole where it is an entry (IGNORE_MERGES)
+PRE_PATTERNS["ergo"] = [r"\t+|[^\t]+"]
+IGNORE_MERGES.add("ergo")
 # llama.cpp's LLAMA_VOCAB_PRE_TYPE_FLINT: digits, CJK runs, then o200k's words with punctuation and spaces
 PRE_PATTERNS["flint"] = [
     r"\p{N}{1,3}",
@@ -134,6 +139,28 @@ PRE_PATTERNS["flint"] = [
 PRE_SOURCES["flint"] = "FLINT"
 TYPE_BYTE = 6
 QWEN_PRES = {"qwen2", "qwen35", "qwen4"}   # the names that take QWEN35_PATTERN
+
+
+def spm_metadata(md: dict) -> dict:
+    """A llama.cpp SentencePiece tokenizer (model `llama`: scores, no merges) as `from_metadata` reads one.
+
+    U+2581 becomes a space, every ordinary token is spelled in the byte alphabet, and every split of a token into two
+    tokens is a merge, the tokens with the higher score first: llama.cpp merges the pair whose join scores highest."""
+    tokens = list(md["tokenizer.ggml.tokens"])
+    types = list(md["tokenizer.ggml.token_type"])
+    spelled = [t if ty in (3, 4, TYPE_BYTE) else
+               "".join(BYTE_TO_UNICODE[b] for b in t.replace("\u2581", " ").encode("utf-8"))
+               for t, ty in zip(tokens, types)]
+    ordinary = {t for t, ty in zip(spelled, types) if ty == 1}
+    scores = md["tokenizer.ggml.scores"]
+    merges = []
+    for i in sorted(range(len(tokens)), key=lambda i: -scores[i]):
+        if types[i] != 1:
+            continue
+        t = spelled[i]
+        merges += ["%s %s" % (t[:k], t[k:]) for k in range(1, len(t)) if t[:k] in ordinary and t[k:] in ordinary]
+    return {**md, "tokenizer.ggml.model": "gpt2", "tokenizer.ggml.pre": "ergo", "tokenizer.ggml.tokens": spelled,
+            "tokenizer.ggml.merges": merges}
 
 
 def _one_character(spelled: str) -> bool:
@@ -212,6 +239,8 @@ class Tokenizer:
     @classmethod
     def from_metadata(cls, md: dict) -> "Tokenizer":
         """From GGUF tokenizer metadata (`tokenizer.ggml.*`), as a GGUF file or a converter carries it."""
+        if md.get("general.architecture") == "ergo" and md.get("tokenizer.ggml.model") == "llama":
+            md = spm_metadata(md)
         need = ["tokenizer.ggml.tokens", "tokenizer.ggml.merges"]
         missing = [k for k in need if k not in md]
         if missing:
@@ -317,15 +346,15 @@ class Tokenizer:
             if got is not None:
                 out.extend(got)
                 continue
-            if self.sentencepiece:
+            mapped = "".join(BYTE_TO_UNICODE[b] for b in piece.encode("utf-8"))
+            whole = self.ids.get(mapped) if self.ignore_merges else None
+            if whole is not None and mapped not in self.special_tokens:
+                got = [whole]
+            elif self.sentencepiece:
                 got = [self.ids[t] for t in self._bpe(self._spm_symbols(piece))]
             else:
-                mapped = "".join(BYTE_TO_UNICODE[b] for b in piece.encode("utf-8"))
                 got = []
-                whole = self.ids.get(mapped) if self.ignore_merges else None
-                if whole is not None and mapped not in self.special_tokens:
-                    got.append(whole)
-                for tok in self._bpe(mapped) if not got else ():
+                for tok in self._bpe(mapped):
                     i = self.ids.get(tok)
                     if i is None:
                         raise KeyError("BPE produced a token outside the vocabulary: %r" % tok)
@@ -450,7 +479,7 @@ def extract_metadata(md: dict, out_dir) -> dict:
     if tk.pre in PRE_PATTERNS:
         cfg["pre_patterns"] = PRE_PATTERNS[tk.pre]
         if tk.pre in SENTENCEPIECE:
-            cfg["pre_pattern_source"] = "the checkpoint's tokenizer.json: SentencePiece-style BPE, a span between special tokens one piece"
+            cfg["pre_pattern_source"] = "SentencePiece-style BPE, a span between special tokens one piece"
         elif tk.pre in PRE_SOURCES:
             cfg["pre_pattern_source"] = "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_%s), applied in order" % PRE_SOURCES[tk.pre]
         else:

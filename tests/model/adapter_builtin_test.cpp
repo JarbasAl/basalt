@@ -100,6 +100,15 @@ int main(int argc, char** argv) {
 #else
     expect("gemma4", false);
 #endif
+#ifdef BASALT_MODEL_GQAMOE
+    expect("gqamoe", true);
+    // and under the architecture a pack keeps from the GGUF it was converted from
+    check(model::find_adapter("step35") != nullptr, "gqamoe also answers to step35");
+    check(model::find_adapter("ergo") != nullptr, "gqamoe also answers to ergo");
+    built += 2;
+#else
+    expect("gqamoe", false);
+#endif
 #ifdef BASALT_MODEL_NEMOTRONH
     expect("nemotronh", true);
     // and under the architectures a pack keeps from the GGUF it was converted from (the MoE and the dense spelling)
@@ -140,6 +149,17 @@ int main(int argc, char** argv) {
     expect("flint", false);
 #endif
     check(model::adapter_names().size() == built, "registering twice keeps one adapter per name");
+    // a tokenizer hands every split the same vector: a split starts it over
+    for (const auto& name : model::adapter_names())
+        for (const auto& pre : model::find_adapter(name)->pretokenizers()) {
+            if (!pre.split) continue;
+            const std::string text = "a\t\tb c";
+            std::vector<size_t> first;
+            pre.split(text.data(), text.size(), first);
+            std::vector<size_t> again = first;
+            pre.split(text.data(), text.size(), again);
+            check(again == first, (std::string(pre.name) + ": a second split starts its ends over").c_str());
+        }
     if (const model::ModelAdapter* hy4 = model::find_adapter("hy4flash")) {
         check(hy4->shipped_profiles("hy4flash-42x512") == std::vector<std::string>{"hy4flash-42x512.prof"},
               "hy4flash 42 x 512 ships its routing order");

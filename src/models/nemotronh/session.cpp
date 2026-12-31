@@ -186,7 +186,17 @@ bool NemotronSession::open_prompt_path(std::string& err) {
     namespace mmq = prefill::mmq;
     const Geometry& g = g_;
     const Pack& p = model_.pack();
-    if (!prompt_moe_usable(p)) {
+    prefill::ExpertPromptSpec spec;
+    spec.area = "nemotronh";
+    spec.n_expert = g.n_expert;
+    spec.n_used = g.n_used;
+    spec.width = g.expert_io();
+    spec.n_ff = g.n_ff_exp;
+    for (size_t l = 0; l < p.experts.size(); ++l) {
+        const ExpertLayer& e = p.experts[l];
+        spec.layers.push_back({e.gu_type, e.d_type, e.blob_bytes, e.blob_bytes ? model_.expert_layout((int) l) : kernels::NativeExpertLayout{}});
+    }
+    if (!prefill::expert_prompt_usable(spec)) {
         err = "the build or the experts' formats have no MMQ product";
         return false;
     }
@@ -243,7 +253,7 @@ bool NemotronSession::open_prompt_path(std::string& err) {
     ws_ = std::make_unique<Scratch>();
     if (!alloc_scratch(*ws_, kPromptChunk, err)) return false;
     mmq_ = std::make_unique<mmq::Context>();
-    pmoe_ = std::make_unique<PromptMoe>(model_, stream_);
+    pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
     if (!ck(cudaMalloc(&wxq_, mmq::q8_bytes(kPromptChunk, max_input(g))), "the prompt chunk's activations", err) ||
         !ck(cudaMalloc(reinterpret_cast<void**>(&wbounds_), 2 * sizeof(int32_t)), "the prompt chunk's bounds", err) ||
         !ck(cudaMalloc(reinterpret_cast<void**>(&wids_), (kPromptChunk + 512) * sizeof(int32_t)), "the prompt chunk's rows", err) ||
@@ -723,7 +733,7 @@ bool NemotronSession::span_moe(int layer, float* X, int T, std::string& err) {
     if (!ck(cudaMemcpyAsync(h_wids_, sids_, (size_t) T * K * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_), "expert ids", err) ||
         !ck(cudaStreamSynchronize(stream_), "expert ids", err))
         return false;
-    if (!pmoe_->routed(layer, T, slat_, h_wids_, sw_, sesum_, err)) return false;
+    if (!pmoe_->routed(*model_.tier(), layer, T, slat_, h_wids_, sw_, sesum_, err)) return false;
     for (int off = 0; off < T; off += kPromptChunk) {
         const int n = std::min(kPromptChunk, T - off);
         float* x = X + (size_t) off * E;

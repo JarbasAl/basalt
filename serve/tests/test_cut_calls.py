@@ -5,12 +5,14 @@ import json
 import unittest
 
 from serve.models.deepseek41 import CALLS_END, CALLS_START, INVOKE_END, INVOKE_START, PARAM_END, PARAM_START, DeepSeek41
+from serve.models.ergo import Ergo
 from serve.models.ernie55 import Ernie55
 from serve.models.flint import Flint
 from serve.models.gemma4 import Gemma4
 from serve.models.glm5next import Glm5Next
 from serve.models.hy4flash import OFFICIAL_SUFFIX, Hy4Flash, Tags
 from serve.models.inkling2 import END, HEADER, TOOL_JSON, Inkling2
+from serve.models.gqamoe import GqaMoe
 from serve.models.mistral5 import Mistral5
 from serve.models.museglimmer import MuseGlimmer
 from serve.models.nemotronh import NemotronH
@@ -53,6 +55,8 @@ def whole_calls():
         (Mistral5(), "[TOOL_CALLS]write[ARGS]" + json.dumps(ARGS)),
         (Qwen(), qwen),
         (NemotronH(), qwen),
+        (GqaMoe(), qwen),
+        (Ergo(), "<ctrl3>" + json.dumps({"name": "write", "arguments": ARGS}) + "<ctrl4>"),
         (Qwen4(), qwen),
     ):
         for tag in dialect.marked_controls:         # the control tokens its parser reads by id
