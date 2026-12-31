@@ -173,6 +173,17 @@ int main() {
     }
     if (!have) { std::printf("SKIP: no sm_120 device\n"); return 77; }
 
+    // llama.cpp's tail is the (pos + 1) % kpool newest cells: none at the token that completes its pool, which then
+    // attends its own pool only if the indexer picks it.
+    for (int64_t pos = 0; pos < 12; ++pos)
+        for (int slot = 0; slot < 3; ++slot) {
+            const int32_t want = slot < (pos + 1) % 4 ? (int32_t) (pos - slot) : -7;
+            if (basalt::models::glm5next::dsa_tail_cell(pos, slot, 4, -7) != want) {
+                std::printf("FAIL tail of position %lld, slot %d\n", (long long) pos, slot);
+                ++g_failures;
+            }
+        }
+
     Lcg rng;
     run_case("k4-tail", 3, 40, 4, 12, true, rng);
     run_case("k4-notail", 2, 40, 4, 16, false, rng);

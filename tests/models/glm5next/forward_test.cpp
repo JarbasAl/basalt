@@ -55,15 +55,20 @@ bool file_exists(const std::string& p) {
     return false;
 }
 
-/// The runnable fixture: geometry-true F32 weights, so a forward pass can multiply them.
-std::string fixture() {
-    if (const char* e = std::getenv("GLM5NEXT_TINY_PACK"); e && *e && file_exists(e)) return e;
+/// A tiny pack made by the converter with `flags`, or nothing without python.
+std::string make_pack(const std::string& out, const std::string& flags) {
 #ifdef GLM_SRC_DIR
-    const std::string out = "/tmp/glm5next_runnable.basalt";
-    const std::string cmd = "python3 '" GLM_SRC_DIR "/tools/convert/glm5next_tiny_pack.py' '" + out + "' >/dev/null 2>&1";
+    const std::string cmd = "python3 '" GLM_SRC_DIR "/tools/convert/glm5next_tiny_pack.py' " + flags + " '" + out +
+                            "' >/dev/null 2>&1";
     if (std::system(cmd.c_str()) == 0 && file_exists(out)) return out;
 #endif
     return "";
+}
+
+/// The runnable fixture: geometry-true F32 weights, so a forward pass can multiply them.
+std::string fixture() {
+    if (const char* e = std::getenv("GLM5NEXT_TINY_PACK"); e && *e && file_exists(e)) return e;
+    return make_pack("/tmp/glm5next_runnable.basalt", "");
 }
 
 bool have_sm120() {
@@ -239,6 +244,30 @@ int main() {
             check(std::memcmp(first.data(), again.data(), first.size() * sizeof(float)) == 0,
                   "a fresh session gives the same logits for the same window");
             check(next2 == argmax(again), "the fresh session's greedy pick is the logits' argmax");
+        }
+    }
+
+    // --- a dense block's SwiGLU clamp is swiglu_clamp_shexp (llama.cpp's build_ffn): its swiglu_clamp_exp changes nothing
+    if (const std::string low = make_pack("/tmp/glm5next_dense_clamp.basalt", "--dense-clamp-exp 0.001"); !low.empty()) {
+        basalt::models::glm5next::GlmModel m;
+        basalt::core::LoadPlan plan;
+        std::vector<std::unique_ptr<basalt::model::ModelSession>> ss;
+        basalt::model::LoadRequest rq;
+        rq.paths = {low};
+        std::string e;
+        const bool good = m.plan(rq, plan, ss).ok() && basalt::core::Loader{}.run(plan, e) && m.attach(rq, ss).ok() &&
+                          !ss.empty();
+        check(good, "the pack with a low dense clamp_exp opens");
+        if (good) {
+            std::vector<float> row(vocab, 0.f);
+            basalt::model::DecodeRequest dr;
+            dr.tokens = one.data();
+            dr.n_tokens = 1;
+            dr.pos = 0;
+            dr.logits = row.data();
+            check(ss[0]->decode_window(dr).ok(), "it runs");
+            check(std::memcmp(again.data(), row.data(), row.size() * sizeof(float)) == 0,
+                  "the dense block ignores swiglu_clamp_exp");
         }
     }
 

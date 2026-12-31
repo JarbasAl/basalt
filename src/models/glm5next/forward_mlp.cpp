@@ -67,8 +67,9 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
         if (q8 && !quantize_act(normed, T, E, err)) return false;
         if (!proj(model_.tensor(layer, "ffn_gate.weight"), normed, s->g_d, T, geo_.n_ff, E, err, q8)) return false;
         if (!proj(model_.tensor(layer, "ffn_up.weight"), normed, s->u_d, T, geo_.n_ff, E, err, q8)) return false;
-        if (clamp_exp > 0.f)
-            kernels::swiglu_clamped(s->g_d, s->u_d, clamp_exp, s->h_d, T, geo_.n_ff, geo_.n_ff, session_.stream());
+        // A dense block is not a routed expert: its clamp is swiglu_clamp_shexp, as for the shared one.
+        if (clamp_shexp > 0.f)
+            kernels::swiglu_clamped(s->g_d, s->u_d, clamp_shexp, s->h_d, T, geo_.n_ff, geo_.n_ff, session_.stream());
         else
             kernels::swiglu_scaled(s->g_d, s->u_d, nullptr, nullptr, s->h_d, T, geo_.n_ff, geo_.n_ff, session_.stream());
         return proj(model_.tensor(layer, "ffn_down.weight"), s->h_d, s->ffn_out, T, E, geo_.n_ff, err);
