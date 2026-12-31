@@ -59,10 +59,20 @@ def main(argv):
             raise SystemExit("--embed-type takes F32 or Q8_0")
         del args[i:i + 2]
     gguf_args = {}
-    if "--dense-clamp-exp" in args:   # the dense lead layer's swiglu_clamp_exp, which nothing should read
-        i = args.index("--dense-clamp-exp")
-        gguf_args["dense_clamp_exp"] = float(args[i + 1])
-        del args[i:i + 2]
+    # dense-clamp-exp: the dense lead layer's swiglu_clamp_exp, which nothing should read while shexp is stated
+    for flag, kind in (("--dense-clamp-exp", float), ("--clamp-exp", float), ("--clamp-shexp", float),
+                       ("--kpool", int), ("--top-k", int),
+                       ("--n-ff-shexp", int)):
+        if flag in args:
+            i = args.index(flag)
+            gguf_args[flag[2:].replace("-", "_")] = kind(args[i + 1])
+            del args[i:i + 2]
+    if "--q8-experts" in args:
+        gguf_args["q8_experts"] = True
+        args.remove("--q8-experts")
+    if "--no-clamp-shexp" in args:
+        gguf_args["clamp_shexp"] = None
+        args.remove("--no-clamp-shexp")
     rest = [a for a in args if not a.startswith("--")]
     out = build(rest[0] if rest else "/tmp/glm5next_tiny.basalt", quant_dense, embed_type, **gguf_args)
     m = ModelFile(str(out))

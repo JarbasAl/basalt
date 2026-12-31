@@ -114,10 +114,12 @@ P = "glm5-next."
 
 class Glm5NextTest(unittest.TestCase):
     def gguf(self, path, kinds=KINDS, kinds_meta=None, nextn=1, drop=(), runnable=False, quant_dense=False,
-             embed_type="F32", dense_clamp_exp=CLAMP_EXP):
+             embed_type="F32", dense_clamp_exp=CLAMP_EXP, clamp_exp=CLAMP_EXP, clamp_shexp=CLAMP_SHEXP,
+             kpool=KPOOL, top_k=2, n_ff_shexp=N_FF_SHEXP, q8_experts=False):
         rng = np.random.default_rng(3)
         g = GGUFWriter()
         self.raw = {}
+        self.kpool, self.n_ff_shexp, self.q8_experts = kpool, n_ff_shexp, q8_experts
 
         def raw(name, shape, ty):
             vals, bpb = BLOCK[ty]
@@ -153,8 +155,8 @@ class Glm5NextTest(unittest.TestCase):
         g.add(P + "attention.kv_lora_rank", KV_LORA, "u32")
         g.add(P + "attention.indexer.head_count", IDX_HEAD, "u32")
         g.add(P + "attention.indexer.key_length", IDX_DIM, "u32")
-        g.add(P + "attention.indexer.top_k", 2, "u32")
-        g.add(P + "attention.indexer.kpool", KPOOL, "u32")
+        g.add(P + "attention.indexer.top_k", top_k, "u32")
+        g.add(P + "attention.indexer.kpool", kpool, "u32")
         g.add(P + "attention.layer_norm_rms_epsilon", 1e-5, "f32")
         g.add(P + "attention.layer_norm_epsilon", LN_EPS, "f32")
         g.add(P + "kda.head_dim", HD, "u32")
@@ -164,9 +166,10 @@ class Glm5NextTest(unittest.TestCase):
         g.add(P + "expert_used_count", 2, "u32")
         g.add(P + "expert_shared_count", N_SHARED, "u32")
         g.add(P + "expert_feed_forward_length", N_FF_EXP, "u32")
-        g.add(P + "expert_shared_feed_forward_length", N_FF_SHEXP, "u32")
-        g.add(P + "swiglu_clamp_exp", [dense_clamp_exp] * DENSE_LAYERS + [CLAMP_EXP] * (len(kinds) - DENSE_LAYERS))
-        g.add(P + "swiglu_clamp_shexp", [CLAMP_SHEXP] * len(kinds))
+        g.add(P + "expert_shared_feed_forward_length", n_ff_shexp, "u32")
+        g.add(P + "swiglu_clamp_exp", [dense_clamp_exp] * DENSE_LAYERS + [clamp_exp] * (len(kinds) - DENSE_LAYERS))
+        if clamp_shexp is not None:
+            g.add(P + "swiglu_clamp_shexp", [clamp_shexp] * len(kinds))
         g.add(P + "expert_gating_func", 2, "u32")
         g.add(P + "expert_weights_scale", 2.5, "f32")
         g.add(P + "expert_weights_norm", True)
@@ -295,8 +298,14 @@ class Glm5NextTest(unittest.TestCase):
             lands the dequantized blob at 1/sqrt(fan-in), the convention f32() uses: without it a repaired block
             dequantizes to an RMS of tens and every block's expert FFN sums them into a runaway residual."""
             scale = 1.0 / (IQ_DEQ_RMS[ty] * math.sqrt(shape[0])) if ty in IQ_DEQ_RMS else 1.0
-            data, _ref = iq_fixture.blocks(ty, int(np.prod(shape[1:])), shape[0], next(iq_seed), scale)
-            self.iq[name] = data.tobytes()
+            seed = next(iq_seed)
+            if self.q8_experts:
+                vals = np.random.default_rng(seed).standard_normal([shape[0], int(np.prod(shape[1:]))])
+                # quiet: the activations either engine quantizes to multiply a Q8_0 expert stay below what a comparison sees
+                ty, self.iq[name] = "Q8_0", q8_0_blocks(vals * 0.01 / math.sqrt(shape[0]))
+            else:
+                data, _ref = iq_fixture.blocks(ty, int(np.prod(shape[1:])), shape[0], seed, scale)
+                self.iq[name] = data.tobytes()
             g.add_raw(name, list(shape), ty, self.iq[name])
 
         # A lookup reads a single column. Its scale should not depend on the vocabulary size.
@@ -341,7 +350,7 @@ class Glm5NextTest(unittest.TestCase):
                 f32(b + "indexer.k_norm.weight", [IDX_DIM])
                 f32(b + "indexer.k_norm.bias", [IDX_DIM])
                 f32(b + "indexer_compressor_gate.weight", [E, IDX_DIM])
-                f32(b + "indexer_compressor_ape.weight", [IDX_DIM, KPOOL])
+                f32(b + "indexer_compressor_ape.weight", [IDX_DIM, self.kpool])
 
             if l != MTP:                                         # the mHC streams, on every model layer
                 for p in ("attn", "ffn"):
@@ -359,7 +368,7 @@ class Glm5NextTest(unittest.TestCase):
                 for role, ty in (("gate", IQ_GU), ("up", IQ_GU), ("down", IQ_DOWN)):
                     shape = [N_FF_EXP, E, N_EXPERT] if role == "down" else [E, N_FF_EXP, N_EXPERT]
                     iq(b + f"ffn_{role}_exps.weight", shape, ty)
-                sh = N_FF_SHEXP * N_SHARED
+                sh = self.n_ff_shexp * N_SHARED
                 f32(b + "ffn_gate_shexp.weight", [E, sh])
                 f32(b + "ffn_up_shexp.weight", [E, sh])
                 f32(b + "ffn_down_shexp.weight", [sh, E])
