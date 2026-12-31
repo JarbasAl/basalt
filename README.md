@@ -27,16 +27,22 @@ and follows the original's `main`. The original project does not support this fo
 
 | Change | What it does | Origin |
 |---|---|---|
-| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs on several cards, or on one card with 2-bit or 3-bit experts from a GGUF | blublub, operantboog and Aurélien Amsellem ([#4503](https://github.com/jesdga95/basalt/pull/4503)); one-card support by this fork |
-| [Flint 1.1](docs/models/flint.md) | Runs the model from an NVFP4 GGUF, with experts on the card or in RAM | this fork |
+| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/my-basalt/pull/2)) |
+| [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
 | [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
-| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads on prompts of more than about 2,000 tokens | this fork ([#5](https://github.com/TigreGotico/my-basalt/pull/5)) |
+| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one | this fork ([#5](https://github.com/TigreGotico/my-basalt/pull/5)) |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
 
-The releases and the commands below that name `jesdga95/basalt` give the original, without these changes. For this fork,
-[build from source](#build-from-source) from `https://github.com/TigreGotico/my-basalt`, branch `dev`.
+The releases, the installation guide and the `git clone` commands that name `jesdga95/basalt` give the original, without these
+changes. To build this fork from source:
+
+```sh
+git clone -b dev https://github.com/TigreGotico/my-basalt
+cd my-basalt
+cmake --workflow --preset release
+```
 
 ## Requirements
 
