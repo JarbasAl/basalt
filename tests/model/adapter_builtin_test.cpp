@@ -110,6 +110,15 @@ int main(int argc, char** argv) {
 #else
     expect("gqamoe", false);
 #endif
+#ifdef BASALT_MODEL_MLADSA
+    expect("mladsa", true);
+    // and under the architectures a pack keeps from the GGUF it was converted from
+    check(model::find_adapter("deepseek32") != nullptr, "mladsa also answers to deepseek32");
+    check(model::find_adapter("glm-loop") != nullptr, "mladsa also answers to glm-loop");
+    built += 2;
+#else
+    expect("mladsa", false);
+#endif
 #ifdef BASALT_MODEL_NEMOTRONH
     expect("nemotronh", true);
     // and under the architectures a pack keeps from the GGUF it was converted from (the MoE and the dense spelling)
