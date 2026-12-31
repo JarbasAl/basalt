@@ -76,7 +76,7 @@ inline constexpr VramReserveDefault kGqamoeReserve = {
 /// gqamoe's Amazon Ergo (Geometry.ergo): its dense weights leave a 32 GB card too little for the reserve above.
 inline constexpr VramReserveDefault kGqamoeErgoReserve = {
     "gqamoe-ergo", 1024, 1024,
-    "the same as gqamoe's: at the real model's size a first request took nothing past what was in use once the arena opened",
+    "what gqamoe's covers; at the real model's size the card kept more than this free through load and requests",
     "1 GiB on Amazon Ergo"};
 
 inline constexpr VramReserveDefault kDeepseek41Reserve = {
