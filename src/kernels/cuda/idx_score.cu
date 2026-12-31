@@ -1,16 +1,16 @@
-// src/models/glm5next/kernels/idx_score.cu - see idx_score.hpp: the DSA indexer's pool scores.
+// src/kernels/cuda/idx_score.cu - see basalt/kernels/indexer.hpp: the DSA indexer's pool scores.
 //
 // One block per token-tile; the token's iq and w go to shared memory once. One warp per pool loads the pooled key
 // coalesced across the 32 lanes (one float4 per lane at head_dim == 128, held in registers across all heads) and
-// warp-reduces each head's dot before the relu-weighted sum over heads. fp32 pooled keys, no rotary (the architecture
-// is nope), and no candidate levels - every visible pool is scored.
-#include "models/glm5next/kernels/idx_score.hpp"
+// warp-reduces each head's dot before the relu-weighted sum over heads. fp32 pooled keys, no
+// rotary, and no candidate levels - every visible pool is scored.
+#include "basalt/kernels/indexer.hpp"
 
 #include "basalt/kernels/mqa_chunk.cuh"
 
 #include <cuda_runtime.h>
 
-namespace basalt::models::glm5next {
+namespace basalt::kernels {
 namespace {
 
 constexpr int kWarps = 4;
@@ -110,4 +110,4 @@ void idx_score(const float* iq, const float* w, const float* pooled, const int32
                                                        w_scale);
 }
 
-}  // namespace basalt::models::glm5next
+}  // namespace basalt::kernels

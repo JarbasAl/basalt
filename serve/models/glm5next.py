@@ -34,13 +34,16 @@ RESPONSE, RESPONSE_END = "<tool_response>", "</tool_response>"
 HOLD = (CALL, CALL_END, KEY, KEY_END, VALUE, VALUE_END, THINK, THINK_END, "<|endoftext|>", "<|user|>",
         "<|observation|>")
 _CALL_END_HOLD = (CALL_END,)
-_VALUE_HOLD = (VALUE_END,)
 _JSON_ENCODE = json.JSONEncoder(ensure_ascii=False).encode
 
 
 class GlmParser:
     """Incremental parser of the model's text. `state` is "reasoning", "content" or "call"; text is held back while
-    it may still be the start of a marker, so a tag split across deltas is never read as the answer."""
+    it may still be the start of a marker, so a tag split across deltas is never read as the answer. The class
+    attributes are the markers around a parameter's name and value, which a dialect of the same form respells."""
+
+    KEY, KEY_END, VALUE, VALUE_END = KEY, KEY_END, VALUE, VALUE_END
+    HOLD = HOLD
 
     def __init__(self, thinking: bool = True, tools: list[dict] | None = None, stream_tools: bool = True):
         self.state = "reasoning" if thinking else "content"
@@ -74,7 +77,7 @@ class GlmParser:
 
     def set_forced_opening(self, opening: str) -> None:
         # The forced prefix may already include the first key opener.
-        self.forced_name = opening.removeprefix(CALL).removesuffix(KEY)
+        self.forced_name = opening.removeprefix(CALL).removesuffix(self.KEY)
 
     def _allowed(self) -> bool:
         return self.call is not None and (not self.forced_name or self.call.name == self.forced_name)
@@ -131,7 +134,7 @@ class GlmParser:
             self.buf = self.buf[len(THINK_END):]
             self.state = "content"
             return True
-        keep = frontend.hold_back(self.buf, HOLD)
+        keep = frontend.hold_back(self.buf, self.HOLD)
         self._emit(out, len(self.buf) - keep)
         return False
 
@@ -170,7 +173,7 @@ class GlmParser:
             out.append(Event("content", head))
             self.buf, self.state, self.calls_seen = buf[call + len(CALL):], "call", True
             return True
-        keep = frontend.hold_back(buf, HOLD)
+        keep = frontend.hold_back(buf, self.HOLD)
         # a run of newlines at the end may be the one the format puts ahead of a call: it waits for what follows
         self._emit(out, len(buf[:len(buf) - keep].rstrip("\n")))
         return False
@@ -187,9 +190,9 @@ class GlmParser:
                     self._raw_parts.append(buf)
                     self.buf = ""
                 return False
-            end = buf.find(VALUE_END)
+            end = buf.find(self.VALUE_END)
             if end < 0:
-                keep = frontend.hold_back(buf, _VALUE_HOLD)
+                keep = frontend.hold_back(buf, (self.VALUE_END,))
                 cut = len(buf) - keep
                 if cut:
                     self._raw_parts.append(buf[:cut])
@@ -197,10 +200,10 @@ class GlmParser:
                 return False
             if end:
                 self._raw_parts.append(buf[:end])
-            self.buf = buf[end + len(VALUE_END):]
+            self.buf = buf[end + len(self.VALUE_END):]
             self._commit(out)
             return True
-        key_at, call_end_at = buf.find(KEY), buf.find(CALL_END)
+        key_at, call_end_at = buf.find(self.KEY), buf.find(CALL_END)
         if call_end_at < 0 and key_at >= 0 and key_at >= len(buf) - frontend.hold_back(buf, _CALL_END_HOLD):
             return False                        # the tail may still grow into this call's end: not decided yet
         if self.call is None:                       # the function name, up to the first parameter or the end
@@ -225,16 +228,16 @@ class GlmParser:
             return True
         if key_at < 0:
             return False                            # nothing of the next parameter has arrived to choose from
-        end = buf.find(KEY_END, key_at + len(KEY))
+        end = buf.find(self.KEY_END, key_at + len(self.KEY))
         if end < 0:
             return False
-        name = buf[key_at + len(KEY):end].strip()
-        at = buf.find(VALUE, end)                   # from the name's end marker, so a split marker is not passed by
+        name = buf[key_at + len(self.KEY):end].strip()
+        at = buf.find(self.VALUE, end)                   # from the name's end marker, so a split marker is not passed by
         if at < 0:
             return False                            # the value has not opened yet: the name stays unread as well
         self.key = name
         self.schema = (self.props.get(self.call.name) or {}).get(self.key)
-        self.buf = buf[at + len(VALUE):]            # the value, from here to its own end marker
+        self.buf = buf[at + len(self.VALUE):]            # the value, from here to its own end marker
         return True
 
     # ------------------------------------------------------------------ interface
@@ -291,6 +294,7 @@ class _Renderer:
 
 class Glm5Next(Dialect):
     name = "glm5next"
+    parser_class = GlmParser
     # generation_config.json's eos_token_id [154820, 154827, 154829] in this vocabulary: the end of a reply, and the
     # two role tokens that open the next turn when the model stops speaking
     stop_texts = ("<|endoftext|>", "<|user|>", "<|observation|>")
@@ -326,7 +330,7 @@ class Glm5Next(Dialect):
         return _Renderer(source)
 
     def parser(self, thinking, tools, stream_tools=True):
-        return GlmParser(thinking=thinking, tools=tools, stream_tools=stream_tools)
+        return self.parser_class(thinking=thinking, tools=tools, stream_tools=stream_tools)
 
     def literal_tags(self, controls):
         return frontend.literal_tags(controls)
@@ -345,4 +349,4 @@ class Glm5Next(Dialect):
         params = tool.get("parameters")
         required = params.get("required") if isinstance(params, dict) else None
         needs_key = isinstance(required, list) and any(isinstance(k, str) and k for k in required)
-        return self.forced_opening(name) + (KEY if needs_key else "")
+        return self.forced_opening(name) + (self.parser_class.KEY if needs_key else "")

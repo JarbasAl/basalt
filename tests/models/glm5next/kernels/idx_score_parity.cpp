@@ -4,7 +4,7 @@
 // tolerance on the score rather than bit-exactness: what is checked is the arithmetic, the visibility rule
 // (p < (pos+1)/pool, -INFINITY beyond it) and that a token's scores do not depend on its window. Model geometry
 // 32 heads x 128, pool 4; 5 heads x 64 pool 3 as an asymmetric canary.
-#include "models/glm5next/kernels/idx_score.hpp"
+#include "basalt/kernels/indexer.hpp"
 
 #include <cuda_runtime.h>
 
@@ -89,7 +89,7 @@ int main() {
         cudaMemcpy(d_pooled, pooled.data(), pooled.size() * 4, cudaMemcpyHostToDevice);
         cudaMemcpy(d_pos, pos, sizeof(int32_t) * n_tokens, cudaMemcpyHostToDevice);
 
-        basalt::models::glm5next::idx_score(d_iq, d_w, d_pooled, d_pos, d_scores, n_tokens, n_pool, g.n_head,
+        basalt::kernels::idx_score(d_iq, d_w, d_pooled, d_pos, d_scores, n_tokens, n_pool, g.n_head,
                                             g.head_dim, g.pool, w_scale, 0);
         check(cudaGetLastError() == cudaSuccess, "idx_score launches");
         check(cudaDeviceSynchronize() == cudaSuccess, "idx_score runs");
@@ -142,7 +142,7 @@ int main() {
         std::vector<float> one(n_pool);
         float alone = 0.0f;
         for (int t = 0; t < n_tokens; ++t) {
-            basalt::models::glm5next::idx_score(d_iq + (size_t) t * g.n_head * g.head_dim,
+            basalt::kernels::idx_score(d_iq + (size_t) t * g.n_head * g.head_dim,
                                                 d_w + (size_t) t * g.n_head, d_pooled, d_pos + t, d_one, 1, n_pool,
                                                 g.n_head, g.head_dim, g.pool, w_scale, 0);
             if (cudaGetLastError() != cudaSuccess || cudaDeviceSynchronize() != cudaSuccess) {

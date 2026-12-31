@@ -1,0 +1,88 @@
+# Xing4.1 Flash
+
+The `mladsa` adapter runs models of the DeepSeek V3.2 form (GGUF architecture `deepseek32`). Xing4.1 Flash is one of
+them: 45 layers, 128 heads of MLA attention, a lightning indexer that selects 2,048 cells, 3 dense layers, and 256
+sigmoid-routed experts with 8 in use and one shared expert.
+
+## Pack
+
+Make a pack from a GGUF:
+
+```sh
+python3 tools/convert/convert.py --gguf Xing4.1-Flash-00001-of-00004.gguf --out Xing4.1-Flash.basalt
+```
+
+The converter keeps the type of each tensor. It leaves out the MTP layer.
+
+| Part | Types that the engine reads |
+| --- | --- |
+| Experts | the grouped kernel types, for example IQ2_XXS, IQ2_XS, IQ3_XXS, Q4_K, Q8_0 |
+| Other matrices | F32, BF16 and the packed types of the decode product, for example Q8_0 |
+| Per-head matrices (`attn_k_b`, `attn_v_b`) | F32, BF16, Q8_0 |
+| Norms, router | F32 |
+
+A 2-bit GGUF made with IQ2_XS experts has Q8_0 for all the other matrices (`token_embd`, `output`, the per-head
+matrices and the indexer included) and F32 for the vectors and the router's gate.
+
+## Run
+
+Save this as `basalt_config.json` in the Basalt folder:
+
+```json
+{
+  "version": 2,
+  "models": [{ "model": "Xing4.1-Flash.basalt", "alias": "xing", "gpu": 0, "max-context": 32768 }],
+  "server": { "port": 8080 }
+}
+```
+
+```sh
+bin/basalt serve --config basalt_config.json
+```
+
+The card holds the dense tensors and as many experts as fit. The CPU computes the other experts from RAM.
+The CPU rounds an expert's input differently from the card. Thus a run with experts in RAM can pick another token
+where two tokens are close, and it can differ from the run before.
+
+A prompt of 64 tokens or more goes through the prompt path: spans of up to 4,096 tokens, one layer at a time, in
+chunks of 256. The card computes all routed experts of a span, also the experts that are in RAM. The prompt path
+needs the MMQ products for every matrix that is not F32 or BF16. If one is missing, the server says so and reads
+prompts in windows of 8 tokens.
+
+The caches of the full context are allocated at start: 52 KiB per token for Xing4.1 Flash. The default context is
+32,768 tokens.
+
+## Limits
+
+- One card and one conversation.
+- No drafter and no checkpoints.
+- No repetition penalties.
+- Layer 0 must have an indexer. A layer without one uses the selection of the last layer that has one.
+
+## Parity
+
+`tools/convert/mladsa_tiny_gguf.py` makes a small random model with all the features of the architecture: 6 layers,
+width 512, 32 experts, an indexer that selects 12 cells. The engine was compared with llama.cpp (CPU, fp32 caches) on
+that file and 100 random tokens.
+
+| Compared | Result |
+| --- | --- |
+| Outputs of the two dense layers, relative difference | 2e-5 (layer 0), 1e-4 (layer 1) |
+| Cells the indexer selects, layers 0 and 1 | the same for all 99 tokens |
+| Q8_0 expert layers against exact arithmetic from the same input | engine and llama.cpp 9e-3 to 1e-2; the same experts |
+| Final log-probabilities, Q8_0 experts, mean difference of the top 8 | 0.05 |
+| The same with Q4_K, IQ2_XXS, IQ2_XS, IQ3_XXS experts | 0.09 to 0.11 |
+| Control: a pack with the router's bias set to zero | 0.59 |
+
+The final difference comes from the two programs' activation rounding in the quantized experts.
+
+The prompt path was compared with the windows of 8 tokens on the same kind of file. The experts round their input
+differently in the two paths, and both are about 1e-2 from exact arithmetic. With F32 matrices and expert outputs
+set to zero, the two paths give the same log-probabilities.
+
+The table above has F32 matrices. A 2-bit file has Q8_0 matrices, and each product then rounds its input. On such a
+file the output of the first attention layer is 1.1e-2 from the F32 one, in both paths. The difference grows with
+the layers in the random model: the final log-probabilities of the engine and of llama.cpp are each 0.41 from
+llama.cpp's on F32 weights (mean of the top 8). No real weights were run.
+
+The `mladsa_parity` test compares each kernel with a double-precision CPU reference.

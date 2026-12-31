@@ -1,19 +1,16 @@
-// src/models/glm5next/kernels/idx_select.cu - see idx_select.hpp: top-K pool selection.
+// src/kernels/cuda/idx_select.cu - see basalt/kernels/indexer.hpp: top-K pool selection.
 //
 // One block per token. It finds the K-th highest finite score with a four-pass 8-bit radix select over the order-key
 // of each score (histogram the high byte, walk from the top to the bin that holds the K-th, refine), collects every id
 // whose key is strictly above that threshold, then the lowest-index ids whose key equals it, until K are held. The ids
-// are then bitonic-sorted ascending. This is the same algorithm the DSA top-k uses elsewhere in the tree; it is written
-// here self-contained (this model does not link another model's kernels) and the parity oracle checks only the output
-// contract - the set of K highest scores, ties to the lower index, ids ascending, -1 padded - which is independent of
-// how the block got there.
-#include "models/glm5next/kernels/idx_select.hpp"
+// are then bitonic-sorted ascending.
+#include "basalt/kernels/indexer.hpp"
 
 #include <cuda_runtime.h>
 
 #include <cstdint>
 
-namespace basalt::models::glm5next {
+namespace basalt::kernels {
 namespace {
 
 constexpr int kThreads = 256;
@@ -165,4 +162,4 @@ void idx_select(const float* scores, int32_t* ids, int32_t* out_n, int n_tokens,
     idx_select_kernel<<<n_tokens, kThreads, 0, stream>>>(scores, n_pool, K, ids, out_n);
 }
 
-}  // namespace basalt::models::glm5next
+}  // namespace basalt::kernels
