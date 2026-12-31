@@ -58,6 +58,7 @@ AREAS = (
     "glm5next",
     "inkling2",
     "qwen35",
+    "flint",
     "multi-gpu",
     "serve",
     "kv-cache",
