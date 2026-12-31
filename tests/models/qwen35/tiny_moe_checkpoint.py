@@ -1,8 +1,11 @@
 """A tiny synthetic qwen35moe BF16 / FP8 checkpoint for qwen35_logits: three gated delta-net layers and one attention layer
-of 2048 values, 32 routed experts of 512 (8 used) per layer and in the drafter's layer, random weights.
+of 2048 values, 32 routed experts of 512 (8 used) per layer and in the drafter's layer, random weights. `--wide` takes
+Ornith 122B's layer sizes: 3072 values, experts of 1024, 64 value heads, 32 attention heads.
 
-    python3 tests/models/qwen35/tiny_moe_checkpoint.py OUT_DIR
+    python3 tests/models/qwen35/tiny_moe_checkpoint.py OUT_DIR [--wide] [--experts N] [--layers gdn,attn,...] [--no-mtp]
+        [--context N]
     python3 tools/convert/convert.py --checkpoint OUT_DIR --out tiny.basalt"""
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -11,18 +14,21 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "convert"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+import checkpoint_qwen35moe  # noqa: E402
 import test_checkpoint_qwen35 as T  # noqa: E402
 from test_checkpoint import write_safetensors  # noqa: E402
 
-H, FF, E, USED, VOCAB = 2048, 512, 32, 8, 256
-NHEAD, NKV, HD = 8, 2, 256
-KINDS = ["linear_attention"] * 3 + ["full_attention"]
-VALUE = 32 * 128                 # GDN value channels
-QKV = 2 * 16 * 128 + VALUE
+USED, VOCAB, NKV, HD = 8, 256, 2, 256
+KIND = {"gdn": "linear_attention", "attn": "full_attention"}
 
 
 class Moe(T.Fixture):
-    def __init__(self, d: Path):
+    def __init__(self, d: Path, wide: bool, experts: int, kinds: list, mtp: bool, context: int):
+        H, FF, NHEAD, VHEADS = (3072, 1024, 32, 64) if wide else (2048, 512, 8, 32)
+        E = experts
+        VALUE = VHEADS * 128             # GDN value channels
+        QKV = 2 * 16 * 128 + VALUE
+        self.h, self.ff, self.e = H, FF, E
         self.ct = False
         self.rng = np.random.default_rng(11)
         self.v, self.fp8, self.fp4, self.tens = {}, {}, {}, {}
@@ -30,7 +36,7 @@ class Moe(T.Fixture):
         self.small(P + "embed_tokens.weight", (VOCAB, H), 1.0)
         self.small(P + "norm.weight", (H,), 0.1)
         self.head(VOCAB, H)
-        for l, kind in enumerate(KINDS):
+        for l, kind in enumerate(kinds):
             L = P + f"layers.{l}."
             self.small(L + "input_layernorm.weight", (H,), 0.1)
             self.small(L + "post_attention_layernorm.weight", (H,), 0.1)
@@ -40,9 +46,9 @@ class Moe(T.Fixture):
                 self.f8(a + "in_proj_z.weight", (VALUE, H))
                 self.f8(a + "out_proj.weight", (H, VALUE))
                 for n in ("in_proj_a", "in_proj_b"):
-                    self.small(a + f"{n}.weight", (32, H), 0.02)
-                self.small(a + "A_log", (32,), 0.5)
-                self.small(a + "dt_bias", (32,), 0.5)
+                    self.small(a + f"{n}.weight", (VHEADS, H), 0.02)
+                self.small(a + "A_log", (VHEADS,), 0.5)
+                self.small(a + "dt_bias", (VHEADS,), 0.5)
                 self.small(a + "conv1d.weight", (QKV, 1, 4), 0.3)
                 self.small(a + "norm.weight", (128,), 0.1)
             else:
@@ -54,23 +60,25 @@ class Moe(T.Fixture):
                 self.small(a + "q_norm.weight", (HD,), 0.1)
                 self.small(a + "k_norm.weight", (HD,), 0.1)
             self.moe(L + "mlp.")
-        M = "mtp.layers.0."
-        self.small("mtp.fc.weight", (H, 2 * H), 0.02)
-        for n in ("norm", "pre_fc_norm_embedding", "pre_fc_norm_hidden"):
-            self.small(f"mtp.{n}.weight", (H,), 0.1)
-        self.small(M + "input_layernorm.weight", (H,), 0.1)
-        self.small(M + "post_attention_layernorm.weight", (H,), 0.1)
-        for n, shape in (("q_proj", (2 * NHEAD * HD, H)), ("k_proj", (NKV * HD, H)), ("v_proj", (NKV * HD, H)),
-                         ("o_proj", (H, NHEAD * HD))):
-            self.small(M + f"self_attn.{n}.weight", shape, 0.02)
-        self.small(M + "self_attn.q_norm.weight", (HD,), 0.1)
-        self.small(M + "self_attn.k_norm.weight", (HD,), 0.1)
-        self.moe(M + "mlp.")
+        if mtp:
+            M = "mtp.layers.0."
+            self.small("mtp.fc.weight", (H, 2 * H), 0.02)
+            for n in ("norm", "pre_fc_norm_embedding", "pre_fc_norm_hidden"):
+                self.small(f"mtp.{n}.weight", (H,), 0.1)
+            self.small(M + "input_layernorm.weight", (H,), 0.1)
+            self.small(M + "post_attention_layernorm.weight", (H,), 0.1)
+            for n, shape in (("q_proj", (2 * NHEAD * HD, H)), ("k_proj", (NKV * HD, H)), ("v_proj", (NKV * HD, H)),
+                             ("o_proj", (H, NHEAD * HD))):
+                self.small(M + f"self_attn.{n}.weight", shape, 0.02)
+            self.small(M + "self_attn.q_norm.weight", (HD,), 0.1)
+            self.small(M + "self_attn.k_norm.weight", (HD,), 0.1)
+            self.moe(M + "mlp.")
         self.vision()
         write_safetensors(d / "model-00001-of-00001.safetensors", self.tens)
-        text = dict(T.TEXT_CONFIG, model_type="qwen3_5_moe_text", num_hidden_layers=len(KINDS), layer_types=KINDS,
+        text = dict(T.TEXT_CONFIG, model_type="qwen3_5_moe_text", num_hidden_layers=len(kinds), layer_types=kinds,
                     hidden_size=H, intermediate_size=FF, num_attention_heads=NHEAD, num_key_value_heads=NKV, head_dim=HD,
-                    vocab_size=VOCAB, full_attention_interval=4, linear_num_value_heads=32, num_experts=E,
+                    vocab_size=VOCAB, full_attention_interval=4, linear_num_value_heads=VHEADS, num_experts=E,
+                    max_position_embeddings=context, mtp_num_hidden_layers=int(mtp),
                     num_experts_per_tok=USED, moe_intermediate_size=FF, shared_expert_intermediate_size=FF)
         (d / "config.json").write_text(json.dumps({"model_type": "qwen3_5_moe", "image_token_id": 14, "video_token_id": 13, "vision_start_token_id": 15,
                                                    "vision_config": dict(T.VISION_CONFIG, out_hidden_size=H),
@@ -99,7 +107,7 @@ class Moe(T.Fixture):
             for n in ("norm1", "norm2"):
                 self.bf(B + n + ".weight", (VH,))
                 self.bf(B + n + ".bias", (VH,))
-        for n, shape in (("merger.linear_fc1", (4 * VH, 4 * VH)), ("merger.linear_fc2", (H, 4 * VH))):
+        for n, shape in (("merger.linear_fc1", (4 * VH, 4 * VH)), ("merger.linear_fc2", (self.h, 4 * VH))):
             self.bf(V + n + ".weight", shape)
             self.bf(V + n + ".bias", shape[:1])
         self.bf(V + "merger.norm.weight", (VH,))
@@ -114,6 +122,7 @@ class Moe(T.Fixture):
         self.tens[name] = ("BF16", shape, u.astype("<u2").tobytes())
 
     def moe(self, p):
+        H, FF, E = self.h, self.ff, self.e
         self.small(p + "gate.weight", (E, H), 0.02)
         self.small(p + "shared_expert_gate.weight", (1, H), 0.02)
         self.small(p + "shared_expert.gate_proj.weight", (FF, H), 0.02)
@@ -124,6 +133,13 @@ class Moe(T.Fixture):
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1])
-    out.mkdir(parents=True, exist_ok=True)
-    Moe(out)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--wide", action="store_true")
+    ap.add_argument("--experts", type=int, default=32)
+    ap.add_argument("--layers", default="gdn,gdn,gdn,attn")
+    ap.add_argument("--no-mtp", action="store_true")
+    ap.add_argument("--context", type=int, default=4096)
+    a = ap.parse_args()
+    a.out.mkdir(parents=True, exist_ok=True)
+    Moe(a.out, a.wide, a.experts, [KIND[k] for k in a.layers.split(",")], not a.no_mtp, a.context)
