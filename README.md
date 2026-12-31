@@ -172,6 +172,7 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [Muse Glimmer 1.5](docs/models/museglimmer.md) | 1M | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) ([STQ](docs/models/museglimmer.md#stq-packs)) | [precision](docs/precision/museglimmer.md) |
 | [Flint 1.1](docs/models/flint.md) | 262K | none | no | [convert from the release's GGUF](docs/models/flint.md#pack) | none |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | 262K | none | no | [convert from a GGUF](docs/models/step-3-7-flash.md#pack) | none |
+| [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/minimax-m3-1-flash.md#pack) | none |
 | [Nemotron 3](docs/models/nemotron-3.md) | 262K | MTP, off by default | no | [convert from NVIDIA's checkpoint](docs/models/nemotron-3.md#pack) | [precision](docs/precision/nemotron-3.md) |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
 

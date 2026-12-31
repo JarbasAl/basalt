@@ -46,3 +46,7 @@ attention layers and latent relu^2 experts in the expert tier, on one card and o
 Step 3.7 Flash (`gqamoe`) is full and sliding-window grouped-query attention layers with gated experts in the expert
 tier, on one card and one slot, with no published pack and no speed or quality measurement; see its
 [guide](step-3-7-flash.md).
+
+MiniMax M3.1 Flash (`gqamoe`) is grouped-query attention with block sparse selection in every layer and gated experts
+in the expert tier, on one card and one slot, with no published pack and no speed or quality measurement; see its
+[guide](minimax-m3-1-flash.md).

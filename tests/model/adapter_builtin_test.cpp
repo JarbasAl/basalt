@@ -100,7 +100,8 @@ int main(int argc, char** argv) {
     expect("gqamoe", true);
     // and under the architecture a pack keeps from the GGUF it was converted from
     check(model::find_adapter("step35") != nullptr, "gqamoe also answers to step35");
-    built += 1;
+    check(model::find_adapter("minimax-m3") != nullptr, "gqamoe also answers to minimax-m3");
+    built += 2;
 #else
     expect("gqamoe", false);
 #endif

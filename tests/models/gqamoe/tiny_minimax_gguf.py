@@ -4,7 +4,8 @@ shared expert and SwiGLU-OAI MLPs.
 
     python3 tiny_minimax_gguf.py OUT.gguf [--experts IQ3_XXS,IQ2_XS] [--experts-down IQ3_XXS] [--lib libggml-base.so] ...
 
-`--experts` and `--experts-down` take one type, or a comma list cycled over the MoE layers. `--lib` (llama.cpp's ggml)
+`--experts` and `--experts-down` take one type, or a comma list cycled over the MoE layers. The real file's odd types:
+`--down-types` cycles over the dense layers' `ffn_down`, `--last-type` is the last layer's attention and shared expert. `--lib` (llama.cpp's ggml)
 quantizes; without it only F32, F16 and BF16 are written (and the converter test's random blocks).
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(layers=4, dense_layers=1, n_embd=512, heads=8, kv_heads=2, ff=768, experts_n=8,
                            experts_used=4, ff_expert=256, shared_count=1, experts="Q8_0", experts_down="",
                            dense="F32", context=4096, seed=7, block=32, top_k=4, local=1, rope=10000000.0, rot=64,
-                           bias=0.2, gate=1.0, drop=())
+                           bias=0.2, gate=1.0, down_types="", last_type="", drop=())
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -87,7 +88,8 @@ def write(path, o, quantize=None) -> dict:
 
     tokens = [T.BYTE_TO_UNICODE[b] for b in range(256)] + SPECIAL + ["ab"]
     tokens += [f"<t{i}>" for i in range(T.N_VOCAB - len(tokens))]
-    types = [3 if t in SPECIAL else 1 for t in tokens]
+    # the real file's control tokens (3), and the markers it keeps as user-defined text (4)
+    types = [3 if t in SPECIAL[:3] else 4 if t in SPECIAL else 1 for t in tokens]
     a, b = T.BYTE_TO_UNICODE[ord("a")], T.BYTE_TO_UNICODE[ord("b")]
     g.add("tokenizer.ggml.model", "gpt2")
     g.add("tokenizer.ggml.pre", "minimax-m2")
@@ -106,13 +108,14 @@ def write(path, o, quantize=None) -> dict:
     ups, downs = o.experts.split(","), (o.experts_down or o.experts).split(",")
     for l in range(o.layers):
         p = f"blk.{l}."
+        odd = o.last_type if l == o.layers - 1 and o.last_type else dense
         norm(p + "attn_norm.weight", n)
-        matrix(p + "attn_q.weight", o.heads * hd, n, dense)
-        matrix(p + "attn_k.weight", o.kv_heads * hd, n, dense)
-        matrix(p + "attn_v.weight", o.kv_heads * hd, n, dense)
+        matrix(p + "attn_q.weight", o.heads * hd, n, odd)
+        matrix(p + "attn_k.weight", o.kv_heads * hd, n, odd)
+        matrix(p + "attn_v.weight", o.kv_heads * hd, n, odd)
         norm(p + "attn_q_norm.weight", hd)
         norm(p + "attn_k_norm.weight", hd)
-        matrix(p + "attn_output.weight", n, o.heads * hd, dense)
+        matrix(p + "attn_output.weight", n, o.heads * hd, odd)
         matrix(p + "indexer.q_proj.weight", o.kv_heads * hd, n, "F32")
         matrix(p + "indexer.k_proj.weight", hd, n, "F32")
         norm(p + "indexer.q_norm.weight", hd)
@@ -121,7 +124,8 @@ def write(path, o, quantize=None) -> dict:
         if l < o.dense_layers:
             matrix(p + "ffn_gate.weight", o.ff, n, dense)
             matrix(p + "ffn_up.weight", o.ff, n, dense)
-            matrix(p + "ffn_down.weight", n, o.ff, dense)
+            downs_dense = (o.down_types or dense).split(",")
+            matrix(p + "ffn_down.weight", n, o.ff, downs_dense[l % len(downs_dense)])
             continue
         i = l - o.dense_layers
         up_type, down_type = ups[i % len(ups)], downs[i % len(downs)]
@@ -132,9 +136,9 @@ def write(path, o, quantize=None) -> dict:
         put(p + "ffn_up_exps.weight", rand((e, o.ff_expert, n), 1.0 / np.sqrt(n)), up_type)
         put(p + "ffn_down_exps.weight", rand((e, n, o.ff_expert), 1.0 / np.sqrt(o.ff_expert)), down_type)
         shared = o.ff_expert * o.shared_count
-        matrix(p + "ffn_gate_shexp.weight", shared, n, dense)
-        matrix(p + "ffn_up_shexp.weight", shared, n, dense)
-        matrix(p + "ffn_down_shexp.weight", n, shared, dense)
+        matrix(p + "ffn_gate_shexp.weight", shared, n, odd)
+        matrix(p + "ffn_up_shexp.weight", shared, n, odd)
+        matrix(p + "ffn_down_shexp.weight", n, shared, odd)
     g.write(path)
     return stored
 
