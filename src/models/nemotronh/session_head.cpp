@@ -96,6 +96,12 @@ void NemotronSession::keep_hidden(const float* X, int T0, int T, int64_t pos) {
                                g.rms_eps, stream_);
 }
 
+void NemotronSession::mtp_clear_to(int64_t cell) {
+    if (cell <= mtp_next_) return;
+    const size_t width = (size_t) g_.n_head_kv * g_.head_dim, at = ((size_t) mtp_attn_ * context_ + (size_t) mtp_next_) * width;
+    for (uint16_t* kv : {kv_k_, kv_v_}) cudaMemsetAsync(kv + at, 0, (size_t) (cell - mtp_next_) * width * sizeof(uint16_t), stream_);
+}
+
 bool NemotronSession::mtp_rows(const float* hid, const int32_t* next, int Tm, int64_t cell0, bool logits, std::string& err) {
     const Geometry& g = g_;
     const int E = g.n_embd, L0 = g.n_layers, L1 = g.n_layers + 1;
@@ -104,6 +110,7 @@ bool NemotronSession::mtp_rows(const float* hid, const int32_t* next, int Tm, in
                     *sh = need(L1, "nextn.shared_head_norm.weight", err), *head = need(-1, "output.weight", err);
     if (!err.empty()) return false;
     Scratch* s = cur_;
+    mtp_clear_to(cell0);
     // eh_proj over [enorm(embedding of the next token) | hnorm(the hidden state)]
     if (!embed(next, Tm, mx_, err)) return false;
     kernels::rms_norm_rows(mx_, (const float*) en->ptr, me_, Tm, E, g.rms_eps, stream_);
