@@ -77,6 +77,11 @@ uint64_t prompt_moe_fixed_bytes(const Pack& p) {
     return (uint64_t) kPromptStages * (stage + 256 + (kPromptStageExperts + 1) * 4 + 256 + ptrs);
 }
 
+// A place takes a blob at the file offset's own misalignment, so that its whole pages land without a second copy.
+static size_t file_place(const Pack& p) { return (prompt_stage_stride(p) / 4096 + 2) * 4096; }
+
+uint64_t prompt_moe_file_bytes(const Pack& p) { return prompt_moe_usable(p) ? 2ull * kPromptFileBatch * file_place(p) : 0; }
+
 PromptMoe::~PromptMoe() {
     close_ring();
     if (copy_) cudaStreamSynchronize(copy_);
@@ -678,14 +683,19 @@ bool PromptMoe::copy_from_file(int il, const std::vector<std::pair<int, uint8_t*
     const Pack& p = m_.pack();
     const ExpertLayer& el = p.experts[(size_t) il];
     if (!reads_) {
-        // a place takes a blob at the file offset's own misalignment, so that its whole pages land without a second copy
-        file_place_ = (stride_ / kPage + 2) * kPage;
+        file_place_ = file_place(p);
         auto reads = std::make_unique<core::FileReads>();
         if (!reads->open(m_.path(), m_.read_fd(), err)) return false;
         if (cudaHostAlloc((void**) &file_pin_, 2 * kPromptFileBatch * file_place_, cudaHostAllocDefault) != cudaSuccess ||
             cudaEventCreateWithFlags(&file_sent_[0], cudaEventDisableTiming) != cudaSuccess ||
             cudaEventCreateWithFlags(&file_sent_[1], cudaEventDisableTiming) != cudaSuccess) {
             cudaGetLastError();
+            if (file_pin_) cudaFreeHost(file_pin_);   // the next call allocates again
+            file_pin_ = nullptr;
+            for (cudaEvent_t& e : file_sent_) {
+                if (e) cudaEventDestroy(e);
+                e = nullptr;
+            }
             err = "glm5next prompt: cannot allocate the file experts' staging";
             return false;
         }

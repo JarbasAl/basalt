@@ -44,6 +44,8 @@ bool prompt_moe_usable(const Pack& p);
 
 /// The device bytes the path keeps for the whole session (its staging), which the pass's footprint counts.
 uint64_t prompt_moe_fixed_bytes(const Pack& p);
+/// The page-locked staging the ring takes for the experts only the file holds; the tier is sized beside it.
+uint64_t prompt_moe_file_bytes(const Pack& p);
 
 class PromptMoe final {
 public:
