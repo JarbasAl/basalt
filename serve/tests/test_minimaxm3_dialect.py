@@ -26,6 +26,12 @@ def joined(events, kind):
 
 
 class MiniMaxDialectTest(unittest.TestCase):
+    def test_template_reads_tools_wrapped(self):
+        """The model's template writes each tool from `tool.function`."""
+        template = MiniMaxM3().template("{% for tool in tools %}{{ tool.function | tojson }}{% endfor %}")
+        self.assertEqual('{"name": "now", "parameters": {}}',
+                         template.render([], tools=[{"name": "now", "parameters": {}}]))
+
     def test_pick(self):
         self.assertEqual(chat_protocol({"tokenizer.ggml.pre": "minimax-m2"}), "minimax-m3")
         self.assertIsInstance(dialect_for("gqamoe", protocol="minimax-m3"), MiniMaxM3)

@@ -141,6 +141,8 @@ class _Renderer:
 
     def render(self, messages, tools=None, add_generation_prompt=True, **kwargs):
         off = kwargs.pop("enable_thinking", None) is False
+        if tools:
+            tools = [{"type": "function", "function": t} for t in tools]
         text = self.inner.render(messages, tools=tools, add_generation_prompt=add_generation_prompt, **kwargs)
         return text + THINK_END if off and add_generation_prompt else text
 
