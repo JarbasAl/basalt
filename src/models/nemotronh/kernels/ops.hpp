@@ -63,6 +63,10 @@ struct RowPtrs {
     const float* p[kMaxSumRows];
 };
 
+/// Loads weighted_sum_block's module. Call it on an idle device: a module loads at the first launch of its kernels, and a
+/// launch that loads one while the stream waits for the host never returns.
+void load_weighted_sum_block();
+
 /// out[t][i] = sum over k < K of w[t * K + k] * p[t * K + k][i], K ascending.
 void weighted_sum_block(const RowPtrs& rows, const float* w, int n_tokens, int K, int n, float* out, cudaStream_t stream);
 

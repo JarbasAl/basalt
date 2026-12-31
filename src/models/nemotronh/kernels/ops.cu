@@ -6,6 +6,8 @@
 // the 128 values (four per lane), and the warps' partial sums are merged at the end.
 #include "models/nemotronh/kernels/ops.hpp"
 
+#include "basalt/kernels/cuda_launch.hpp"
+
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -280,6 +282,8 @@ void relu2(float* x, int64_t n, cudaStream_t stream) {
     if (n <= 0) return;
     k_relu2<<<(unsigned) ((n + 255) / 256), 256, 0, stream>>>(x, n);
 }
+
+void load_weighted_sum_block() { kernels::cuda_launch::load_module<k_weighted_sum_block>(); }
 
 void weighted_sum_block(const RowPtrs& rows, const float* w, int n_tokens, int K, int n, float* out, cudaStream_t stream) {
     k_weighted_sum_block<<<dim3((unsigned) ((n + 255) / 256), (unsigned) n_tokens), 256, 0, stream>>>(rows, w, K, n, out);

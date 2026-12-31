@@ -133,6 +133,7 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
         h_mlogits_.resize((size_t) n_vocab_);
     }
     std::memset(h_join_, 0, 64);
+    load_weighted_sum_block();   // moe() queues it behind the join word
     std::string why;
     if (!open_prompt_path(why)) {
         basalt::log::warn("basalt nemotronh session", "prompt path off (%s): prompts are read %d tokens a window", why.c_str(), kMaxWindow);
@@ -570,7 +571,7 @@ bool NemotronSession::moe(int layer, const float* normed, float* out, int T, std
             kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
         }
         weighted_sum_block(rp, s->rweights + (size_t) t0 * K, nt, K, W, s->esum + (size_t) t0 * W, stream_);
-        if (cpu && !reading && T <= kBlockTokens) {
+        if (cpu && !reading && T <= kBlockTokens && layer < g_.n_layers && (ran_sizes_ >> T & 1) != 0) {
             // the host goes on queueing the layers that follow, all behind the word; the CPU's share ends before the next
             // wait on the host (finish_pending)
             pend_->on = true;
@@ -805,9 +806,10 @@ bool NemotronSession::layers(int T, int64_t pos, int logit_rows, std::string& er
     const float* last = s->x + (size_t) (T - rows) * E;
     kernels::rms_norm_rows(last, (const float*) on->ptr, s->normed, rows, E, g.rms_eps, stream_);
     wide_ = false;   // the head reads a window's rows at most
-    const bool head_ok = proj(head, s->normed, rows_, rows, g.n_vocab, E, err);
+    // the head's kernel depends on the row count and may not be loaded: nothing may hold the stream while it is launched
     finish_pending();
-    if (!head_ok) return false;
+    if (!proj(head, s->normed, rows_, rows, g.n_vocab, E, err)) return false;
+    ran_sizes_ |= 1u << T;
     logit_rows_ = rows;
     ran_ = true;
     return ck(cudaGetLastError(), "the forward pass", err);
