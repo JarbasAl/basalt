@@ -64,7 +64,7 @@ def bf16(a, env) -> int:
             cmd = [a.logits, str(pack), str(ids), str(Path(d, "out.f32")), "whole", "--context", "8192"]
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=a.seconds)
-                at_load = r.returncode != 0 and "start: " in r.stderr and "attn_gate.weight is BF16 with 4 rows" in r.stderr
+                at_load = r.returncode != 0 and "start: " in r.stderr and "blk.0.attn_gate.weight is BF16 with 6 rows" in r.stderr
                 ok = at_load if refused else r.returncode == 0
                 result = "ok" if ok else f"FAIL (exit {r.returncode}): {r.stderr[-400:]}"
             except subprocess.TimeoutExpired:
