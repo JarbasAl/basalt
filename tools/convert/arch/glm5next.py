@@ -1,4 +1,8 @@
-"""GLM-5.3-Flash (GGUF architecture `glm5-next`), built from Unsloth's GGUFs.
+"""GLM-5.3-Flash (GGUF architecture `glm5-next`), built from Unsloth's GGUFs, and Ling 3.3 Flash (`bailingmoe3`), which
+is laid out the same way and runs on the same engine model.
+
+Ling has no next-n block and no hyper-connections, its KDA gates are full-rank (`ssm_f_a`, `ssm_g_a` alone), its MLA
+layers carry the output gate `attn_gate`, and its router picks inside expert groups.
 
 Every tensor keeps the GGUF's type: the float tensors in `dense`, the quantized non-expert tensors in `gguf`, the routed
 experts of the sparse layers in `experts` for the layers that have them (the first `leading_dense_block_count` layers are
@@ -40,7 +44,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
 
-P = "glm5-next."
 # GGUF keys not copied to meta.geometry: none, the whole prefixed block is the model's geometry
 NOT_GEOMETRY = frozenset()
 
@@ -63,14 +66,17 @@ SHEXP_TENSORS = ("ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp
 
 class Glm5Next(Arch):
     name = "glm5next"
+    P = "glm5-next."          # the GGUF keys' prefix
+    kda_tensors, dsa_tensors, hc_tensors = KDA_TENSORS, DSA_TENSORS, HC_TENSORS
+    base_name = "GLM-5.3-Flash"
     side_sections = False     # no hc8, no --mtp-source: the drafter is the GGUF's last block
     mmproj_only = True        # `--mmproj` adds llama.cpp's glm5v projector GGUF (the side file of the release) as vision/mmproj
     projector_type = "glm5v"
     sampling_kv = {}          # the GGUF carries general.sampling.temp and general.sampling.top_p
 
     def mtp_layers(self, kv):
-        n = int(kv[P + "block_count"])
-        k = int(kv.get(P + "nextn_predict_layers", 0))
+        n = int(kv[self.P + "block_count"])
+        k = int(kv.get(self.P + "nextn_predict_layers", 0))
         return list(range(n - k, n)) if k else []
 
     def license(self, kv):
@@ -81,7 +87,7 @@ class Glm5Next(Arch):
 
     def default_name(self, first_gguf, kv, sections_from=False):
         stem = gguf_stem(first_gguf)
-        base = "GLM-5.3-Flash"
+        base = self.base_name
         tail = stem[len(base):].strip("-_ ") if stem.startswith(base) else ""
         return f"{base} {tail}" if tail else base
 
@@ -89,36 +95,45 @@ class Glm5Next(Arch):
         """The invariants the GGUF's own metadata can prove; the tensors each layer kind needs are checked in `meta_extra`,
         the first hook that sees them, so a source of the wrong shape is refused rather than converted into a bad pack."""
         from model_sections import ConvertError
-        n = int(kv[P + "block_count"])
-        kinds = kv.get(P + "attention.head_count_kv")
+        n = int(kv[self.P + "block_count"])
+        kinds = kv.get(self.P + "attention.head_count_kv")
         if not isinstance(kinds, list) or len(kinds) != n:
             raise ConvertError(f"attention.head_count_kv lists {len(kinds) if kinds else 0} layers, the model has {n}")
         if any(int(x) not in (0, 1) for x in kinds):
             raise ConvertError(f"attention.head_count_kv holds {sorted({int(x) for x in kinds})}; a layer is "
                                f"linear-attention (0) or sparse MLA (1)")
-        dense = int(kv.get(P + "leading_dense_block_count", 0))
+        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
         if not 0 <= dense < n:
             raise ConvertError(f"leading_dense_block_count is {dense} of {n} layers")
+        self.check_drafter(kv)
+        if int(kv.get(self.P + "kda.head_dim", 0)) == 0 or int(kv.get(self.P + "ssm.conv_kernel", 0)) == 0:
+            raise ConvertError("the GGUF lacks kda.head_dim or ssm.conv_kernel")
+        if int(kv[self.P + "expert_used_count"]) > int(kv[self.P + "expert_count"]):
+            raise ConvertError(f"the router keeps {kv[self.P + 'expert_used_count']} of {kv[self.P + 'expert_count']} experts")
+        if int(kv.get(self.P + "attention.indexer.kpool", 0)) == 0:
+            raise ConvertError("the GGUF lacks attention.indexer.kpool (the indexer's key pooling)")
+        self.check_residual(kv)
+
+    def check_drafter(self, kv):
+        from model_sections import ConvertError
+        n = int(kv[self.P + "block_count"])
         mtp = self.mtp_layers(kv)
         if not mtp:
             raise ConvertError("the GGUF has no next-n block (the drafter)")
         if len(mtp) != 1 or mtp[0] != n - 1:
             raise ConvertError(f"the drafter is block(s) {mtp}; expected the last block, {n - 1}")
-        if int(kv.get(P + "kda.head_dim", 0)) == 0 or int(kv.get(P + "ssm.conv_kernel", 0)) == 0:
-            raise ConvertError("the GGUF lacks kda.head_dim or ssm.conv_kernel")
-        if int(kv[P + "expert_used_count"]) > int(kv[P + "expert_count"]):
-            raise ConvertError(f"the router keeps {kv[P + 'expert_used_count']} of {kv[P + 'expert_count']} experts")
-        if int(kv.get(P + "attention.indexer.kpool", 0)) == 0:
-            raise ConvertError("the GGUF lacks attention.indexer.kpool (the indexer's key pooling)")
-        if int(kv.get(P + "hyper_connection.count", 0)) == 0:
+
+    def check_residual(self, kv):
+        from model_sections import ConvertError
+        if int(kv.get(self.P + "hyper_connection.count", 0)) == 0:
             raise ConvertError("the GGUF lacks hyper_connection.count (the number of hyper-connection streams)")
 
     def meta_extra(self, kv, tensors, own):
         from model_sections import ConvertError
-        n = int(kv[P + "block_count"])
-        kinds = [int(x) for x in kv[P + "attention.head_count_kv"]]
-        dense = int(kv.get(P + "leading_dense_block_count", 0))
-        shared = int(kv.get(P + "expert_shared_count", 0))
+        n = int(kv[self.P + "block_count"])
+        kinds = [int(x) for x in kv[self.P + "attention.head_count_kv"]]
+        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
+        shared = int(kv.get(self.P + "expert_shared_count", 0))
         mtp = set(self.mtp_layers(kv))
         names = set(tensors)
         m = lambda l, s: f"blk.{l}.{s}"
@@ -129,7 +144,7 @@ class Glm5Next(Arch):
                 # and the tests' - asking for them here would refuse a source that converts fine.
                 continue
             kind = "linear-attention" if kinds[l] == 0 else "sparse MLA"
-            for s in (*COMMON_TENSORS, *(KDA_TENSORS if kinds[l] == 0 else DSA_TENSORS)):
+            for s in (*COMMON_TENSORS, *(self.kda_tensors if kinds[l] == 0 else self.dsa_tensors)):
                 if m(l, s) not in names:
                     raise ConvertError(f"layer {l} is {kind} but has no {m(l, s)}")
             if l >= dense and shared > 0:
@@ -137,13 +152,46 @@ class Glm5Next(Arch):
                     if m(l, s) not in names:
                         raise ConvertError(f"layer {l} routes to experts and the model has {shared} shared expert(s), "
                                            f"but it has no {m(l, s)}")
-            for s in HC_TENSORS:
+            for s in self.hc_tensors:
                 if m(l, s) not in names:
                     raise ConvertError(f"layer {l} has no {m(l, s)} (the hyper-connection)")
         return {
             "arch": self.name,
-            "geometry": {k[len(P):]: v for k, v in kv.items() if k.startswith(P) and k[len(P):] not in NOT_GEOMETRY},
+            "geometry": {k[len(self.P):]: v for k, v in kv.items() if k.startswith(self.P) and k[len(self.P):] not in NOT_GEOMETRY},
         }
 
 
+class Ling(Glm5Next):
+    """Ling 3.3 Flash: the glm5next engine model on a `bailingmoe3` GGUF. Text only."""
+    P = "bailingmoe3."
+    mmproj_only = False
+    kda_tensors = tuple(t for t in KDA_TENSORS if t not in ("ssm_f_b.weight", "ssm_g_b.weight"))
+    dsa_tensors = DSA_TENSORS + ("attn_gate.weight",)
+    hc_tensors = ()
+    base_name = "Ling-3.3-flash"
+
+    def mtp_layers(self, kv):
+        return []
+
+    def expert_layers(self, model):
+        return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_gate_exps.weight"))
+
+    def license(self, kv):
+        lic = {"name": "MIT", "text": "MIT, as the license field of the model card of inclusionAI/Ling-3.3-flash states; "
+                                      "the repository holds no LICENSE file."}
+        if kv.get("general.quantized_by"):
+            lic["quantized_by"] = kv["general.quantized_by"]
+        return lic
+
+    def check_drafter(self, kv):
+        pass
+
+    def check_residual(self, kv):
+        from model_sections import ConvertError
+        for key in ("rope.dimension_count", "rope.freq_base", "expert_group_count", "expert_group_used_count"):
+            if not kv.get(self.P + key):
+                raise ConvertError(f"the GGUF lacks {key}")
+
+
 register(Glm5Next(), "glm5-next")
+register(Ling(), "bailingmoe3")
