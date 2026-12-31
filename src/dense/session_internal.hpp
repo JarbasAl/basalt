@@ -85,7 +85,7 @@ protected:
     model::BatchShared& batch_shared() override { return m_.batch; }
     cudaStream_t batch_stream() const override { return st_.stream; }
     // a layer split's forward runs its two cards' graphs itself (forward_batch)
-    bool batch_captured() const override { return !m_.split; }
+    bool batch_captured() const override { return !m_.split && !m_.tiered; }
     bool batch_key_per_seg() const override { return false; }
     bool batch_key_sessions() const override { return false; }
     bool batch_reserve(const model::DecodeRequest& r, std::string& err) override;

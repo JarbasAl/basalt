@@ -6,6 +6,7 @@
 #include "basalt/core/pooled_kv.hpp"
 #include "basalt/core/vmm.hpp"
 #include "internal.hpp"
+#include "tiered.hpp"
 
 #include "basalt/kernels/gdn_prompt.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
@@ -267,6 +268,7 @@ model::SplitSpec split_spec(const Geometry& g, const Options& o, const BlockDraf
 }
 
 Model::~Model() {
+    tiered.reset();
     if (pre_stream) cudaStreamDestroy(pre_stream);
     if (clear_stream) cudaStreamDestroy(clear_stream);
     if (pre_in) cudaEventDestroy(pre_in);
@@ -816,6 +818,20 @@ ModelPtr make_model(const Geometry& g, const Weights& w, const Options& o, std::
         return nullptr;
     }
     return m;
+}
+
+bool open_expert_tier(Model& m, core::ExpertTierSpec spec, core::LoadPlan& reads, std::string& err) {
+    const core::OnDevice on(m.dev);
+    if (!m.ensure_chunk(err)) return false;   // the prompt workspaces before the tier takes what is left
+    auto t = std::make_unique<TieredExperts>();
+    if (!t->open(m, std::move(spec), reads, err)) return false;
+    m.tiered = std::move(t);
+    return true;
+}
+
+bool attach_expert_tier(Model& m, std::string& err) {
+    const core::OnDevice on(m.dev);
+    return m.tiered->attach(err);
 }
 
 void destroy(Model* m) { delete m; }

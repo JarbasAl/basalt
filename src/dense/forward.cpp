@@ -83,6 +83,12 @@ bool launch_window(Model& m, SessionState& st, const int32_t* tokens, int T, int
     // a one-row window writes the other state buffer (st.alt_ready); the graph is the one of the buffer in use
     st.alt_ready = T == 1 && st.gdn_alt != nullptr;
     st.rec_row = 0;   // a lone window's GDN rows from the window scratch's first row
+    if (m.tiered) {   // experts in RAM: the host steers every window, so none is captured
+        m.tiered->begin_window(T);
+        window_body(m, st, T, pos, tree);
+        m.tiered->finish();
+        return m.tiered->ok(err) && cuda_ok("dense window", err);
+    }
     cudaGraphExec_t& wg = (tree ? st.tree_wg : st.wg)[st.gdn != st.gdn_first ? 1 : 0][T];
     if (wg) {
         if (const cudaError_t e = core::window_sync::timed_graph_launch(wg, s); e != cudaSuccess) return cuda_fail("dense window graph", e);

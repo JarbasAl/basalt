@@ -1,6 +1,7 @@
 // src/dense/session_decode.cpp - a dense session's decode windows (its own and a batch's), their settle, and the sampling
 // calls on a window's rows.
 #include "session_internal.hpp"
+#include "tiered.hpp"
 #include "basalt/core/diag_names.hpp"
 
 namespace basalt::dense {
@@ -257,8 +258,11 @@ bool Session::batch_forward(const model::BatchView& v, std::string& err) {
     std::vector<int32_t> pos3;
     batch_pack(v, segs, pos3);
     if (m_.split) return forward_batch(m_, segs.data(), v.n, v.w.tokens.data(), pos3.data(), err);
+    if (m_.tiered) m_.tiered->begin_window(v.w.rows);
     batch_body(m_, segs.data(), v.n);
-    return true;
+    if (!m_.tiered) return true;
+    m_.tiered->finish();
+    return m_.tiered->ok(err);
 }
 
 void Session::batch_take(const model::BatchView& v, int i) {

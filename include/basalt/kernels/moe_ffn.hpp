@@ -12,6 +12,7 @@
 
 namespace basalt::kernels {
 struct NativeExpertLayout;
+struct RowPtrs;
 }
 
 namespace basalt::kernels::moe {
@@ -89,6 +90,10 @@ void warm_layout(const NativeExpertLayout& L, int n_expert, const TilePlan& p, u
 /// rounded once.
 void combine(uint16_t* resid, const float* y, const float* wgt, const float* sgate, int ld, const float* shared, int T, int n_used,
              int hidden, void* stream);
+
+/// combine with each pair's row where rows.p[t * n_used + k] points (card or mapped host memory; T * n_used <= 128).
+void combine_rows(uint16_t* resid, const RowPtrs& rows, const float* wgt, const float* sgate, int ld, const float* shared, int T,
+                  int n_used, int hidden, void* stream);
 
 /// combine with y as FP16 (rows rounded to FP16 by the prompt path's down product).
 void combine_f16(uint16_t* resid, const uint16_t* y, const float* wgt, const float* sgate, int ld, const float* shared, int T,
