@@ -346,6 +346,7 @@ core::ExpertTierSpec GlmModel::tier_spec() const {
     s.peer_reserves_mib = req_.peer_reserves_mib;
     s.expert_cache = req_.expert_cache;
     s.resident_budget = req_.resident_budget;
+    s.file_stage_places = kPromptFileBatch;
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;

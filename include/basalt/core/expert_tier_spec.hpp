@@ -162,6 +162,9 @@ struct ExpertTierSpec {
     /// Pool replicas may share one canonical RAM region holding every expert (see ExpertTier::shared_*):
     /// set only by a model whose copies-only complete RAM tier needs no write-back into RAM. Off: private tier.
     bool shared_ram_ok = false;
+    /// Above 0, the model's prompt path reads file experts through a core::ExpertFileStage of this many places, whose
+    /// page-locked bytes the RAM tier leaves free.
+    int file_stage_places = 0;
 };
 
 }  // namespace basalt::core

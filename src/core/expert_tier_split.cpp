@@ -105,6 +105,7 @@ bool ExpertTier::open_split(const std::vector<SplitStage>& stages, core::LoadPla
                                         probes[c], err))
             return false;
         planned_vram[stages[c].device] += probes[c].planned_vram_bytes;
+        reads.planned_ram_bytes += stages[c].tier->stage_ram();
     }
 
     // One machine-wide host memory probe before any stage commits RAM in load_ram().
