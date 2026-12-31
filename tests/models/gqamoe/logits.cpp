@@ -5,9 +5,10 @@
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
-// reads of 17 and 300 and writes the row after each; `rewind` reads it whole, reads its last 100 ids again (the row
-// after them), then asks for a resume 900 positions back and prints the answer; `repeat` reads it whole 40 times and
-// fails unless every read gives the same row. `--before` reads another prompt first.
+// reads of 17 and 300 and writes the row after each; `ring` (1500 ids) fails when a resume over sliding cells a longer
+// read overwrote is allowed; `rewind` reads it whole, reads its last 100 ids again (the row after them), then asks for a
+// resume 900 positions back and prints the answer; `repeat` reads it whole 40 times and fails unless every read gives
+// the same row. `--before` reads another prompt first.
 //
 // `--expert-ram` holds N experts a layer in RAM, so the rest are read from the file; `--expert-vram` at most N on
 // the card; `--resident-gib` is --resident-budget-gib.
@@ -83,7 +84,7 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind|repeat [--context N] [--expert-cache N] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0, expert_ram = -1, expert_vram = -1;
@@ -165,6 +166,14 @@ int main(int argc, char** argv) {
         }
         std::fwrite(seen[0].data(), sizeof(float), seen[0].size(), out);
         require(seen.size() == 1, "40 reads of one prompt gave " + std::to_string(seen.size()) + " different rows");
+    } else if (mode == "ring") {
+        // a long read, a resume near its end, then a resume over cells the long read wrote again
+        const int n = (int) ids.size();
+        require(n == 1500, "ring wants 1500 ids and a window of 512");
+        run.read(ids, 0, n);
+        require(run.s.can_resume(n - 500, n - 490), "a resume 500 positions back is refused");
+        run.read(ids, n - 500, 10);
+        require(!run.s.can_resume(n - 900, n - 890), "a resume over cells the longer read wrote again is allowed");
     } else if (mode == "rewind") {
         const int n = (int) ids.size();
         require(n > 900, "rewind wants more than 900 ids");
