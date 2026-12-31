@@ -77,11 +77,6 @@ uint64_t prompt_moe_fixed_bytes(const Pack& p) {
     return (uint64_t) kPromptStages * (stage + 256 + (kPromptStageExperts + 1) * 4 + 256 + ptrs);
 }
 
-// A place takes a blob at the file offset's own misalignment, so that its whole pages land without a second copy.
-static size_t file_place(const Pack& p) { return (prompt_stage_stride(p) / 4096 + 2) * 4096; }
-
-uint64_t prompt_moe_file_bytes(const Pack& p) { return prompt_moe_usable(p) ? 2ull * kPromptFileBatch * file_place(p) : 0; }
-
 PromptMoe::~PromptMoe() {
     close_ring();
     if (copy_) cudaStreamSynchronize(copy_);
