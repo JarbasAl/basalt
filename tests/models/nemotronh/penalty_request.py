@@ -1,6 +1,8 @@
 """A request with a repetition penalty, which the session cannot apply, gets an ERR line, and the engine answers the next.
 
-    python3 penalty_request.py BUILD/bin/basalt
+    python3 penalty_request.py BUILD/bin/basalt [PACK]
+
+PACK: a pack of another model whose session refuses penalties too; default, a tiny Nemotron pack made here.
 """
 from __future__ import annotations
 
@@ -21,14 +23,17 @@ REQUESTS = ("GEN 6 temperature=0.8 seed=1 penalty_repeat=1.1 penalty_last_n=64 1
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("basalt")
+    ap.add_argument("pack", nargs="?", type=Path)
     ap.add_argument("--seconds", type=float, default=120.0)
     a = ap.parse_args()
     env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/tools:{ROOT}/tools/convert")
     with tempfile.TemporaryDirectory() as d:
-        gguf, pack = Path(d, "m.gguf"), Path(d, "m.basalt")
-        tiny_gguf.build(gguf)
-        subprocess.run([sys.executable, str(ROOT / "tools/convert/convert.py"), "--gguf", str(gguf), "--out", str(pack)],
-                       check=True, env=env, stdout=subprocess.DEVNULL)
+        pack = a.pack
+        if pack is None:
+            gguf, pack = Path(d, "m.gguf"), Path(d, "m.basalt")
+            tiny_gguf.build(gguf)
+            subprocess.run([sys.executable, str(ROOT / "tools/convert/convert.py"), "--gguf", str(gguf), "--out", str(pack)],
+                           check=True, env=env, stdout=subprocess.DEVNULL)
         replies = serve(a.basalt, pack, a.seconds)
     if replies == ["ERR", "DONE"]:
         print("PASSED")
