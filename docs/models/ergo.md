@@ -37,7 +37,22 @@ have an MMQ product for the prompt path (without it the engine reads prompts in 
 - The session keeps no checkpoints. A request that goes back further than 512 positions reads its prompt from the
   start.
 - No drafter.
-- The default `--vram-reserve-mib` is 3 GiB.
+- No repetition, presence or frequency penalty: a request that sets one ends the engine with an error, and the next
+  request starts it again.
+- The default `--vram-reserve-mib` is 1 GiB.
+
+## Memory on a 32 GB card
+
+The `IQ2_XXS-onecard` file puts 22.5 GiB of dense weights on the card. The embedding stays in the file. These are the
+engine's plans on an RTX 5090 for a pack with the sizes of that file (the weights were zeros):
+
+| `--max-context` | KV cache | Experts of 256 on the card, in each layer |
+|---|---|---|
+| 32768 | 2.2 GiB | 3 |
+| 65536 | 4.2 GiB | 1 |
+
+The other experts stay in RAM and in the file, and the CPU computes their rows. A context that leaves no room for one
+expert in each layer fails the start.
 
 ## Chat
 

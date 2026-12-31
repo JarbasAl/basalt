@@ -252,8 +252,9 @@ bool GqaMoeModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
     if (tier_) return true;
     // the session (its caches, the window scratch, the prompt path and its MMQ tiles) is on the card already: the tier
     // plans around what is left, beside the kernel modules still to load
-    const program::VramReserve reserve = program::resolve_vram_reserve(req_.vram_reserve_given, req_.vram_reserve_mib,
-                                                                       models::kGqamoeReserve.mib, kScratchReserveMib);
+    const program::VramReserve reserve = program::resolve_vram_reserve(
+        req_.vram_reserve_given, req_.vram_reserve_mib,
+        (geo().ergo ? models::kGqamoeErgoReserve : models::kGqamoeReserve).mib, kScratchReserveMib);
     program::log_vram_reserve("basalt gqamoe", reserve);
     req_.vram_reserve_mib = reserve.mib;
     constexpr unsigned kPinned = cudaHostAllocMapped | cudaHostAllocPortable;

@@ -71,7 +71,13 @@ inline constexpr VramReserveDefault kNemotronhReserve = {
 inline constexpr VramReserveDefault kGqamoeReserve = {
     "gqamoe", 3072, 3072,
     "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
-    "3 GiB on Step 3.7 Flash and Amazon Ergo"};
+    "3 GiB on Step 3.7 Flash"};
+
+/// gqamoe's Amazon Ergo (Geometry.ergo): its dense weights leave a 32 GB card too little for the reserve above.
+inline constexpr VramReserveDefault kGqamoeErgoReserve = {
+    "gqamoe-ergo", 1024, 1024,
+    "the same as gqamoe's: at the real model's size a first request took nothing past what was in use once the arena opened",
+    "1 GiB on Amazon Ergo"};
 
 inline constexpr VramReserveDefault kDeepseek41Reserve = {
     "deepseek41", 0, 0, "nothing: the model's plan counts what it allocates", ""};
@@ -92,6 +98,6 @@ inline constexpr VramReserveDefault kQwen35Reserve = {
 inline constexpr const VramReserveDefault* kVramReserveDefaults[] = {
     &kQwen4expReserve, &kQwen4A3bReserve, &kGemma4Reserve, &kInkling2Reserve, &kMuseglimmerReserve, &kHy4flashReserve,
     &kGlm5nextReserve, &kDeepseek41Reserve, &kErnie55Reserve, &kMistral5Reserve, &kFlintReserve, &kQwen35Reserve,
-    &kNemotronhReserve, &kGqamoeReserve};
+    &kNemotronhReserve, &kGqamoeReserve, &kGqamoeErgoReserve};
 
 }  // namespace basalt::models
