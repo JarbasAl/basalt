@@ -172,6 +172,9 @@ private:
     uint64_t draws_ = 0;
     kernels::SamplerParams sampling_{};
     bool ran_ = false;
+    // Window sizes a pass has run: their kernels are loaded, so a later one may queue layers behind the join word.
+    // A launch that loads a kernel while the stream waits for the host never returns.
+    uint32_t ran_sizes_ = 0;
 };
 
 std::unique_ptr<model::ModelSession> make_session(MlaDsaModel& model, std::string& err);
