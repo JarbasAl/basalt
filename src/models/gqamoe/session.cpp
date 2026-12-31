@@ -46,18 +46,17 @@ using kernels::RowPtrs;
 namespace {
 
 constexpr int kF32 = 0, kF16 = 1, kQ8_0 = 8, kQ6_K = 14, kIQ4_NL = 20, kIQ4_XS = 23, kBF16 = 30;
-constexpr int kHd = 128;                          // head width
 constexpr int kAttnRows = kernels::kGqaMaxWindow;   // rows of one attention call
 
 int max_heads(const Geometry& g) { return std::max(g.full.n_head, g.sliding.n_head); }
 int max_kv_heads(const Geometry& g) { return std::max(g.full.n_head_kv, g.sliding.n_head_kv); }
 int max_ff(const Geometry& g) { return std::max(g.n_ff, g.n_ff_shexp); }
 
-int max_input(const Geometry& g) { return std::max({g.n_embd, g.n_ff, g.n_ff_shexp, max_heads(g) * kHd, 32}); }
+int max_input(const Geometry& g) { return std::max({g.n_embd, g.n_ff, g.n_ff_shexp, max_heads(g) * g.head_dim, 32}); }
 
 }  // namespace
 
-GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(model), g_(model.geo()) {
+GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(model), g_(model.geo()), kHd(g_.head_dim) {
     const Geometry& g = g_;
     n_vocab_ = g.n_vocab;
     context_ = (uint64_t) model.context();
@@ -117,6 +116,10 @@ GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(mode
         !ck(cudaHostGetDevicePointer(&d_join_, h_join_, 0), "the join word's mapping", err) ||
         !ck(cudaEventCreateWithFlags(&ids_ready_, cudaEventDisableTiming), "the picks' event", err))
         return;
+    if (g.idx_heads) {
+        indexer_ = std::make_unique<Indexer>();
+        if (!indexer_->init(model, g, (int64_t) context_, kPromptChunk, stream_, err)) return;
+    }
     pend_ = std::make_unique<PendingCpu>();
     std::memset(h_join_, 0, 64);
     std::string why;
@@ -376,14 +379,23 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
     kernels::attn_qk_prepare(s->q, s->k, s->v, (const float*) qn->ptr, (const float*) kn->ptr, g.rms_eps,
                              full ? rope_full_ : rope_sliding_, s->pos, T, NH, NKV, s->qr, kv.k, kv.v, pos, stream_, kHd,
                              /*gated=*/false, kv.cap);
+    // rows with more blocks behind them than the indexer takes attend its choice, the rows before them everything
+    int dense = T;
+    if (indexer_ && full) {
+        dense = indexer_->dense_rows(pos, T);
+        if (!indexer_->index(layer, normed, pos, T, dense < T ? dense : -1)) {
+            err = "gqamoe: cannot make the indexer's head weights";
+            return false;
+        }
+    }
     kernels::GqaWindowSeg segs[(kPromptChunk + kAttnRows - 1) / kAttnRows];
     int n = 0;
-    for (int off = 0; off < T; off += kAttnRows) {
+    for (int off = 0; off < dense; off += kAttnRows) {
         kernels::GqaWindowSeg& seg = segs[n++];
         seg.k_cache = kv.k;
         seg.v_cache = kv.v;
         seg.pos0 = pos + off;
-        seg.T = std::min(kAttnRows, T - off);
+        seg.T = std::min(kAttnRows, dense - off);
         seg.hi = seg.pos0 + seg.T;
         seg.window = full ? (int64_t) context_ : g.window;
         seg.cap = kv.cap;
@@ -394,6 +406,9 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
         kernels::gqa_window_attn_segs(s->qr + (size_t) i * kAttnRows * NH * kHd, NH, NKV, kHd, &segs[i], 1, att_scr_,
                                       full ? att_full_cells_ : att_sliding_cells_, s->ao + (size_t) i * kAttnRows * NH * kHd,
                                       stream_, wide_);
+    if (dense < T)
+        indexer_->attend(layer, s->qr + (size_t) dense * NH * kHd, kv.k, kv.v, kv.cap, pos + dense, T - dense,
+                         s->ao + (size_t) dense * NH * kHd, wide_);
     if (!g.ergo) head_gate(s->ao, s->gate, T, NH, kHd, stream_);
     return proj(wo, s->ao, out, T, E, NH * kHd, err);
 }
