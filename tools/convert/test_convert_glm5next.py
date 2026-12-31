@@ -114,9 +114,11 @@ P = "glm5-next."
 
 class Glm5NextTest(unittest.TestCase):
     def gguf(self, path, kinds=KINDS, kinds_meta=None, nextn=1, drop=(), runnable=False, quant_dense=False,
-             embed_type="F32", dense_clamp_exp=CLAMP_EXP):
+             embed_type="F32", dense_clamp_exp=CLAMP_EXP,
+             kpool=KPOOL, top_k=2):
         rng = np.random.default_rng(3)
         g = GGUFWriter()
+        self.kpool = kpool
         self.raw = {}
 
         def raw(name, shape, ty):
@@ -153,8 +155,8 @@ class Glm5NextTest(unittest.TestCase):
         g.add(P + "attention.kv_lora_rank", KV_LORA, "u32")
         g.add(P + "attention.indexer.head_count", IDX_HEAD, "u32")
         g.add(P + "attention.indexer.key_length", IDX_DIM, "u32")
-        g.add(P + "attention.indexer.top_k", 2, "u32")
-        g.add(P + "attention.indexer.kpool", KPOOL, "u32")
+        g.add(P + "attention.indexer.top_k", top_k, "u32")
+        g.add(P + "attention.indexer.kpool", kpool, "u32")
         g.add(P + "attention.layer_norm_rms_epsilon", 1e-5, "f32")
         g.add(P + "attention.layer_norm_epsilon", LN_EPS, "f32")
         g.add(P + "kda.head_dim", HD, "u32")
@@ -341,7 +343,7 @@ class Glm5NextTest(unittest.TestCase):
                 f32(b + "indexer.k_norm.weight", [IDX_DIM])
                 f32(b + "indexer.k_norm.bias", [IDX_DIM])
                 f32(b + "indexer_compressor_gate.weight", [E, IDX_DIM])
-                f32(b + "indexer_compressor_ape.weight", [IDX_DIM, KPOOL])
+                f32(b + "indexer_compressor_ape.weight", [IDX_DIM, self.kpool])
 
             if l != MTP:                                         # the mHC streams, on every model layer
                 for p in ("attn", "ffn"):
