@@ -41,6 +41,7 @@ and follows the original's `main`. The original project does not support this fo
 | [`--bus-share`](docs/configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
 | [GLM-5.3-Flash files with mixed expert types](docs/models/glm-5-3-flash.md) | Loads GGUF files whose layers differ in expert block type, and reads file experts in parallel during a prompt | this fork |
 | [Ling 3.3 Flash](docs/models/ling-3-3-flash.md) | Runs the model from a pack made from its GGUF | this fork |
+| Prompt reads of experts in the file | Step 3.7, Ergo, Step 5, MiniMax, the `mladsa` models and Nemotron read the experts that only the pack file holds with parallel reads into page-locked memory | this fork |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
