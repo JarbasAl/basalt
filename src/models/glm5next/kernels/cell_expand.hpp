@@ -27,4 +27,10 @@ inline int cell_expand_n_sel(int kpool, int n_top_pool, bool use_tail) {
     return kpool * n_top_pool + (use_tail ? kpool - 1 : 0);
 }
 
+/// Slot `slot` of the tail at position `pos`: the cells of its pool while that is incomplete, newest first. The token
+/// that completes a pool has no tail, as in llama.cpp.
+inline int32_t dsa_tail_cell(int64_t pos, int slot, int kpool, int32_t sentinel) {
+    return slot < (pos + 1) % kpool ? (int32_t) (pos - slot) : sentinel;
+}
+
 }  // namespace basalt::models::glm5next
