@@ -623,7 +623,10 @@ void GlmSession::open_ring(GlmForward* f, int total) {
     if (t && t->partial_lend()) {
         // the longest chunk the prompt can use whose room the tier can give, halving down to the ring's shortest
         const bool spans = file_heavy(f);
-        for (int want = std::min(total, spans ? prefillp::kMaxSpan : prefillp::kMaxChunk); want >= kRingTokens; want /= 2) {
+        // (spans: the longest of the prompt's equal parts, for the fewest passes over the file)
+        int parts = spans ? (total + prefillp::kMaxSpan - 1) / prefillp::kMaxSpan : 1;
+        for (int want = spans ? (total + parts - 1) / parts : std::min(total, prefillp::kMaxChunk); want >= kRingTokens;
+             want = spans ? (total + parts) / (parts + 1) : want / 2, ++parts) {
             const uint64_t window = spans ? window_cost(g, context_, prefillp::kSpanChunk) + prefillp::span_bytes(g, want)
                                           : window_cost(g, context_, want);
             const uint64_t need = pm->ring_bytes() + window + own + prefillp::kMargin;
@@ -687,10 +690,9 @@ model::Result GlmSession::prefill_spans(GlmForward* f, const model::PrefillReque
     };
     if (!copy_state(true)) return {model::Status::Error, "glm5next: saving the recurrent state before a prompt span failed"};
     const int layers = model_.geo().n_model_layers();
-    for (int done = 0; done < r.n_tokens;) {
-        int piece = std::min(span, r.n_tokens - done);
-        if (r.n_tokens - done - piece > 0 && r.n_tokens - done - piece <= prefillp::kSpanChunk)
-            piece -= prefillp::kSpanChunk;   // the last span is longer than a chunk
+    const int passes = (r.n_tokens + span - 1) / span;   // equal parts, each a pass over the file
+    for (int done = 0, i = 0; done < r.n_tokens; ++i) {
+        const int piece = (r.n_tokens - done + passes - i - 1) / (passes - i);
         basalt::log::info("basalt glm5next session", "a prompt span of %d tokens, a layer at a time", piece);
         cells_valid_ = std::min(cells_valid_, r.pos + done);
         bool cancelled = false;

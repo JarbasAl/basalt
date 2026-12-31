@@ -77,7 +77,6 @@ struct GlmForward::Scratch {
 
     // a span's rows between its dense chunks and its one expert pass
     float *span_normed = nullptr;    // [S][E]
-    float *span_shared = nullptr;    // [S][E]
     float *span_w = nullptr;         // [S][n_used]
     int32_t *span_ids = nullptr;     // [S][n_used]
 

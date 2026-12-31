@@ -461,7 +461,6 @@ bool GlmForward::grow(int max_tokens, std::string& err, int span) {
     good &= alloc(&s->ffn_out, SE, "FFN output");
     if (span) {
         good &= alloc(&s->span_normed, SE, "span rows");
-        good &= alloc(&s->span_shared, SE, "span shared experts");
         good &= alloc(&s->span_w, S * geo_.n_used, "span router weights");
         good &= alloc_i(&s->span_ids, S * geo_.n_used, "span expert ids");
     }
