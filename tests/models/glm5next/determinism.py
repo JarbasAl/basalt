@@ -2,7 +2,7 @@
 
 STATISTICAL: a pass means no run differed, not that none can. Each run is its own process (only a process's first
 decoded token can hit a wrong start-up state), which reads one prompt and decodes six tokens while the CPU pool computes
-the experts that miss the card. With the join word left unzeroed, more than one run in ten gave other logits.
+the experts that miss the card. With the join word left unzeroed, 4 to 15 % of the runs gave other logits.
 
 Run it on a CUDA 13 Blackwell card, from the source tree, with numpy installed (it builds its own tiny pack):
 
