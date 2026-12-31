@@ -17,9 +17,9 @@
 
 namespace basalt::kernels::cpu {
 
-/// Bytes of the largest quantized activation any native layer uses (5120 values as Q8_K: 20 x 292).  An EXL3 layer's
+/// Bytes of the largest quantized activation any native layer uses (8192 values as Q8_K: 32 x 292).  An EXL3 layer's
 /// activation is n_embd floats and can be larger: size a per-token row with `native_act_stride()`.
-inline constexpr size_t kNativeActBytes = 6144;
+inline constexpr size_t kNativeActBytes = 9344;
 /// The widest expert intermediate a native layer may have (the float buffers between gate/up and down).
 inline constexpr int kNativeMaxFF = 8192;
 /// Bytes of the largest down activation (kNativeMaxFF values as float for STQ/EXL3, or Q8_K / Q8_0).

@@ -286,6 +286,10 @@ if(BUILD_TESTING)
   # activation its own quantizer makes, so this pair's spread is how far the tier's choice can move a window.
   basalt_gpu_test(NAME native_expert_parity_glm5next COMMAND native_expert_parity --synthetic "iq1_s/iq3_xxs@4096:2048#c10")
   set_tests_properties(native_expert_parity_glm5next PROPERTIES TIMEOUT 300)
+  # MiniMax M3.1's expert geometry: activations of 6144 values, wider than the CPU pool's smaller buffers
+  basalt_gpu_test(NAME native_expert_parity_minimax_m3 COMMAND native_expert_parity --synthetic
+                  "iq2_xs/iq3_xxs@6144:3072,iq3_xxs/iq3_xxs@6144:3072,iq3_xxs/iq4_xs@6144:3072")
+  set_tests_properties(native_expert_parity_minimax_m3 PROPERTIES TIMEOUT 300)
   foreach(_pair q6_K/q8_0 q2_K/q8_0 q3_K/q8_0)
     string(REPLACE "/" "_" _name "${_pair}")
     basalt_cpu_test(NAME native_expert_parity_cpu_${_name} COMMAND native_expert_parity --cpu-synthetic ${_pair})
