@@ -1,5 +1,6 @@
 // src/models/glm5next/forward_mlp.cpp - the forward pass's MLP: dense and routed experts, the peer share and the shared rows.
 #include "models/glm5next/forward.hpp"
+#include "models/glm5next/kernels/ling.hpp"
 #include "models/glm5next/forward_scratch.hpp"
 
 #include "basalt/artifact/dequant.hpp"        // the host dequantizers for an embedding row the pack stores packed
@@ -97,7 +98,13 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
     // one a glm5next pack can reach. DeepSeek 4.1, which shares this router, leaves the default sqrt-softplus because
     // that is its model's gate.
     ra.gate = kernels::RouterGate::Sigmoid;
-    kernels::router(normed, gate, bias, T, ra, s->rlogits, s->rids, s->rweights, session_.stream());
+    if (geo_.groups > 1) {
+        kernels::router_logits(normed, gate, T, ra, s->rlogits, session_.stream());
+        group_route(s->rlogits, bias, T, geo_.n_expert, geo_.groups, geo_.groups_used, K, geo_.expert_scale, s->rids,
+                    s->rweights, session_.stream());
+    } else {
+        kernels::router(normed, gate, bias, T, ra, s->rlogits, s->rids, s->rweights, session_.stream());
+    }
     // A prompt chunk: the experts batched per expert on the cards (prompt_moe.hpp), the ids read on the host on a
     // non-blocking stream while the shared expert runs on the main stream; the weights stay on the card for the sum.
     if (prompt_ && T > kExpertRows && layer != mtp_layer()) {

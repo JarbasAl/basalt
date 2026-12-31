@@ -391,8 +391,9 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
     };
     const size_t TE = (size_t) T * E, TD = (size_t) T * D;
     bool good = true;
-    good &= alloc(&s->streams[0], TE * kHcMult, "streams");
-    good &= alloc(&s->streams[1], TE * kHcMult, "streams");
+    // without hyper-connections the residual is one stream, updated in place
+    good &= alloc(&s->streams[0], TE * (geo_.hc_count ? kHcMult : 1), "streams");
+    good &= alloc(&s->streams[1], geo_.hc_count ? TE * kHcMult : 0, "streams");
     good &= alloc(&s->cur, TE, "collapsed streams");
     good &= alloc(&s->normed, TE, "normed streams");
     good &= alloc(&s->coef_a, (size_t) T * kHcCoef, "mHC coefficients");
@@ -412,13 +413,15 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
     good &= alloc(&s->q_lat, (size_t) T * geo_.q_lora, "MLA query latent");
     good &= alloc(&s->q_norm, (size_t) T * geo_.q_lora, "MLA normed query latent");
     good &= alloc(&s->lat_norm, (size_t) T * KV, "MLA normed latent");
+    good &= alloc(&s->q_nope, geo_.rope ? (size_t) T * nH * (geo_.qk_dim - geo_.rope) : 0, "MLA absorbed query dims");
+    good &= alloc(&s->head_gate, geo_.attn_gate ? (size_t) T * nH : 0, "MLA output gate");
     good &= alloc(&s->q, (size_t) T * nH * geo_.qk_dim, "MLA query");
-    good &= alloc(&s->latent_row, (size_t) T * KV, "MLA latent");
+    good &= alloc(&s->latent_row, (size_t) T * geo_.latent_row(), "MLA latent");
     good &= alloc(&s->ik, (size_t) T * IDD * 3, "indexer keys and gates");
     s->ln_key = s->ik + (size_t) T * IDD; s->ig = s->ik + (size_t) T * IDD * 2;
     good &= alloc(&s->iq, (size_t) T * geo_.idx_heads * IDD, "indexer query");
     good &= alloc(&s->iw, (size_t) T * geo_.idx_heads, "indexer query weights");
-    good &= alloc(&s->q_abs, (size_t) T * nH * KV, "MLA absorbed query");
+    good &= alloc(&s->q_abs, (size_t) T * nH * geo_.latent_row(), "MLA absorbed query");
     good &= alloc(&s->attn_h, (size_t) T * nH * KV, "MLA attention");
     good &= alloc(&s->head_t, (size_t) T * nH * std::max(geo_.qk_dim, KV), "MLA head-major rows");
     head_wide_ = std::max(KV, geo_.v_dim);
@@ -587,8 +590,8 @@ bool GlmForward::run(int seq, const int32_t* tokens, int n_tokens, int64_t pos, 
     if (!embed(tokens, n_tokens, s->normed, err)) return false;
     // The embedding seeds every stream, so the head of layer 0 (stream 0 of the row) sees the embedding itself. The
     // streams are [T][4][E], so each stream i is one strided copy of the [T][E] embedding.
-    for (int i = 0; i < kHcMult; ++i) {
-        if (!ck(cudaMemcpy2DAsync(s->streams[0] + (size_t) i * E, kHcMult * E * sizeof(float), s->normed,
+    for (int i = 0, n = geo_.hc_count ? kHcMult : 1; i < n; ++i) {
+        if (!ck(cudaMemcpy2DAsync(s->streams[0] + (size_t) i * E, (size_t) n * E * sizeof(float), s->normed,
                                   E * sizeof(float), E * sizeof(float), n_tokens, cudaMemcpyDeviceToDevice,
                                   session_.stream()), "streams", err)) return false;
     }
@@ -602,7 +605,22 @@ bool GlmForward::run(int seq, const int32_t* tokens, int n_tokens, int64_t pos, 
     int kda_layer = 0, mla_layer = 0;
     float* x = s->streams[0];
     float* other = s->streams[1];
-    for (int il = 0, nl = geo_.n_model_layers(); il < nl; ++il) {
+    const bool hc = geo_.hc_count > 0;
+    for (int il = 0, nl = geo_.n_model_layers(); !hc && il < nl; ++il) {
+        const float* aw = weight(il, "attn_norm.weight", err);
+        const float* fw = weight(il, "ffn_norm.weight", err);
+        if (!aw || !fw) return false;
+        kernels::rms_norm_rows(x, aw, n_tokens, E, geo_.rms_eps, s->normed, session_.stream());
+        if (geo_.is_mla(il) ? !mla_attention(il, mla_layer++, s->normed, n_tokens, pos, err)
+                            : !kda_attention(il, kda_layer++, s->normed, n_tokens, err))
+            return false;
+        kernels::add_inplace(x, s->attn_out, (int64_t) n_tokens * E, session_.stream());
+        kernels::rms_norm_rows(x, fw, n_tokens, E, geo_.rms_eps, s->normed, session_.stream());
+        if (!mlp(il, s->normed, n_tokens, err)) return false;
+        kernels::add_inplace(x, s->ffn_out, (int64_t) n_tokens * E, session_.stream());
+    }
+
+    for (int il = 0, nl = geo_.n_model_layers(); hc && il < nl; ++il) {
         // --- the attention sublayer: its own mixes first, then the collapse those mixes feed, then the expansion
         // back. Each sublayer collapses with its own hyper-connection's `pre` (the reference's attn_hc / ffn_hc), and
         // the same mix set also carries the post/comb that expand that sublayer's own branch output.
@@ -638,11 +656,16 @@ bool GlmForward::run(int seq, const int32_t* tokens, int n_tokens, int64_t pos, 
         // writes `x` - so swapping buffers here would drop this block's FFN out of the residual stream.
     }
 
-    // the head: the unweighted mean of the four streams, its norm, then the projection of the window's last row
-    kernels::hc_pre(x, s->hc_head, kHcMult, n_tokens, E, s->hsum, session_.stream());
+    // the head: the unweighted mean of the four streams (the one stream itself without them), its norm, then the
+    // projection of the window's last row
+    float* head = x;
+    if (hc) {
+        kernels::hc_pre(x, s->hc_head, kHcMult, n_tokens, E, s->hsum, session_.stream());
+        head = s->hsum;
+    }
     const float* ow = weight(-1, "output_norm.weight", err);
     if (!ow) return false;
-    kernels::rms_norm_rows(s->hsum, ow, n_tokens, E, geo_.rms_eps, s->normed, session_.stream());
+    kernels::rms_norm_rows(head, ow, n_tokens, E, geo_.rms_eps, s->normed, session_.stream());
     // A drafted window needs a pick per row, so its rows all go through the output projection. Their buffer is the one
     // allocation here that the window plan does not count: at most a few rows of vocab floats, inside the reserve the
     // tier is told to leave for the pass.
