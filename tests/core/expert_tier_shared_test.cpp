@@ -525,7 +525,8 @@ int main() {
                         lay.gu_type = lay.d_type = GGML_TYPE_MXFP4;
                         lay.offset = (uint64_t) l * kMxExperts * kMxBlob;
                         lay.blob_bytes = kMxBlob;
-                        lay.relu2 = 16.f;   // gateless [up|down], as mistral5 wires it
+                        lay.relu2 = true;   // gateless [up|down], as mistral5 wires it
+                        lay.relu2_cap = 16.f;
                         spec.layers.push_back(lay);
                     }
                     spec.path = mxpath;

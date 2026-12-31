@@ -59,6 +59,7 @@ AREAS = (
     "inkling2",
     "qwen35",
     "flint",
+    "nemotronh",
     "multi-gpu",
     "serve",
     "kv-cache",

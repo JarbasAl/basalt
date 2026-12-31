@@ -13,6 +13,7 @@ from serve.models.hy4flash import OFFICIAL_SUFFIX, Hy4Flash, Tags
 from serve.models.inkling2 import END, HEADER, TOOL_JSON, Inkling2
 from serve.models.mistral5 import Mistral5
 from serve.models.museglimmer import MuseGlimmer
+from serve.models.nemotronh import NemotronH
 from serve.models.qwen import Qwen
 from serve.models.qwen4 import Qwen4
 from serve.tests.test_reasoning_effort import concrete_dialects
@@ -51,6 +52,7 @@ def whole_calls():
         (Inkling2(), HEADER + "write" + TOOL_JSON + json.dumps({"name": "write", "args": ARGS}) + END),
         (Mistral5(), "[TOOL_CALLS]write[ARGS]" + json.dumps(ARGS)),
         (Qwen(), qwen),
+        (NemotronH(), qwen),
         (Qwen4(), qwen),
     ):
         for tag in dialect.marked_controls:         # the control tokens its parser reads by id

@@ -8,6 +8,7 @@
 //     build/native_expert_parity --synthetic nvfp4/nvfp4      NVFP4: the CPU tier and the GPU's generic kernels
 //     build/native_expert_parity --experts FILE [layer ...]   NVFP4 experts of a pack's experts.bin or a .basalt
 //     build/native_expert_parity --gemma4                     Gemma 4's NVFP4 and MXFP8 GELU experts, CPU and GPU
+//     build/native_expert_parity --nemotronh                  Nemotron-H's gateless relu2 experts (NVFP4, IQ4_XS/IQ4_NL)
 //     build/native_expert_parity --gateless                   a gateless squared-ReLU MXFP4 expert, CPU and GPU
 //     build/native_expert_parity --gu                         the gateless MXFP4 gate/up microbench, fused off and on
 //     build/native_expert_parity --gateless --down-sparse     also the column-major sparse W_down microbench (alone:
@@ -34,6 +35,7 @@ int main(int argc, char** argv) {
                              "       native_expert_parity --mxfp4 [GU]   (MXFP4 down at the deepseek41 geometry, CPU tier only)\n"
                              "       native_expert_parity --experts experts.bin|MODEL.basalt [layer ...]   (NVFP4)\n"
                              "       native_expert_parity --gemma4   (NVFP4 and MXFP8 GELU experts at Gemma 4's geometry)\n"
+                             "       native_expert_parity --nemotronh   (gateless relu2 experts at Nemotron 3 Super's geometry)\n"
                              "       native_expert_parity --q5_1-min\n"
                              "       native_expert_parity --q8k-quant\n"
                              "       native_expert_parity --bf16-embd\n"
@@ -52,6 +54,8 @@ int main(int argc, char** argv) {
         failures += check_q8k_quant();
     } else if (mode == "--gemma4") {
         failures += check_gemma4(gpu());
+    } else if (mode == "--nemotronh") {
+        failures += check_nemotronh(gpu());
     } else if (mode == "--gateless") {
         failures += check_gateless(gpu());
         failures += check_down_colmajor(gpu());

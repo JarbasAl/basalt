@@ -69,8 +69,9 @@ struct NativeExpertLayout {
     float gate_softcap = 0.0f, up_softcap = 0.0f;
     /// The gated activation is GELU in its tanh form, h = gelu_tanh(g) up, instead of SiLU (not with the limit or the caps).
     bool gelu = false;
-    /// > 0: no gate rows (native_expert_gateless): the blob is [up rows | down rows] and h = relu(c tanh(u / c))^2 with
-    /// c = relu2_cap (not with the other activations).
+    /// No gate rows (native_expert_gateless): the blob is [up rows | down rows] and h = relu(u)^2, or relu(c tanh(u / c))^2
+    /// with c = relu2_cap when that is > 0 (not with the other activations).
+    bool relu2 = false;
     float relu2_cap = 0.0f;
     /// With relu2_cap and MXFP4 down rows: the down matrix is in the column-major layout of
     /// cpu::mxfp4_permute_down_colmajor (the same bytes at down_off), and native_expert_grouped reads only the columns
@@ -79,7 +80,7 @@ struct NativeExpertLayout {
     bool down_sectors = false;          ///< resident MXFP4 down, 64 rows per tile, mutually exclusive with colmajor_down
 };
 /// `L` (from native_expert_layout) as a gateless expert: n_ff up rows at the blob's start, then the down rows; h =
-/// relu(cap tanh(u / cap))^2.
+/// relu(cap tanh(u / cap))^2, or relu(u)^2 for cap 0 (NVFP4: the tail {s_up, s_up, s_down, 0}).
 void native_expert_gateless(NativeExpertLayout& L, float cap);
 /// `swiglu_limit` rides in the layout, so every caller of `native_expert_grouped` (the VRAM cache,
 /// the peer card, the remote tier) applies it without a signature change.
