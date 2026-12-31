@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     int32_t head[3] = {};
     f.read((char*) head, sizeof head);
     const int loops = head[0], n = head[1], vocab = head[2];
-    if (!f || n < 2 || vocab < 1) {
+    if (!f || n < 100 || vocab < 1) {   // the row decodes below read 100 token ids
         std::printf("FAIL cannot read %s\n", argv[2]);
         return 1;
     }
