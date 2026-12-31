@@ -167,6 +167,7 @@ bool forward_chunk(Model& m, SessionState& st, const int32_t* tokens, const floa
             cudaEventRecord(m.pace[i % 2], st.stream);
         }
     }
+    if (m.tiered && !m.tiered->ok(err)) return false;
     return chunk_finish(m, st, T, pos, err, pos3);
 }
 
