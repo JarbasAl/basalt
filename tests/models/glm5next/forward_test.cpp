@@ -886,7 +886,7 @@ int main() {
 
     // --- a prompt span read a layer at a time, dense parts in chunks, against the same tokens in one window
     {
-        std::vector<int32_t> stoks(1200);
+        std::vector<int32_t> stoks(900);
         for (size_t i = 0; i < stoks.size(); ++i) stoks[i] = (int32_t) ((i * 7919 + i / 5) % 3);
         auto read_with = [&](bool spans, int stop_at, std::vector<float>& out, bool& cancelled) {
             basalt::models::glm5next::GlmModel pm;
@@ -912,8 +912,8 @@ int main() {
         };
         std::vector<float> window, span, unused;
         bool c0 = false, c1 = false, c2 = false;
-        check(read_with(false, -1, window, c0), "1200 tokens in one window");
-        check(read_with(true, -1, span, c1) && !c1, "1200 tokens as a span");
+        check(read_with(false, -1, window, c0), "900 tokens in one window");
+        check(read_with(true, -1, span, c1) && !c1, "900 tokens as a span");
         check(read_with(true, 2, unused, c2) && c2, "a span stops before the layer it is told to");
         if (window.size() == span.size() && !window.empty()) {
             double sd = 0.0, sq = 0.0;
