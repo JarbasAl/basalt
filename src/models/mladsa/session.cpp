@@ -626,7 +626,7 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
 model::Result MlaDsaSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "mladsa: an empty decode window"};
     if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::NotImplemented, "mladsa: repetition penalties need the window's token history, which this session does not keep"};
+        return {model::Status::Refused, "mladsa: repetition penalties need the window's token history, which this session does not keep"};
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "mladsa: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
     const int rows = r.row_tokens ? r.n_tokens : 1;
