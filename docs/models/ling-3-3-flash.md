@@ -14,6 +14,8 @@ Architecture id `glm5next`, file architecture `bailingmoe3`. It runs on the engi
 - The first 4 layers have a dense SwiGLU MLP (10,240 wide). The others have 512 experts and one shared expert.
 - The router uses a sigmoid. The experts are 8 groups; a group scores the sum of its two best experts. The router
   keeps 4 groups and picks 8 experts in them, with normalized weights scaled by 2.5.
+- Layers 64 to 71 have a SwiGLU limit of 10. The engine applies it to the gate before SiLU, and the release applies it
+  after. At this limit the two results differ by less than 0.005 percent.
 
 The caches are fp32. There are no hyper-connections and no next-n block.
 
