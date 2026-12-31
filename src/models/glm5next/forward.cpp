@@ -182,6 +182,7 @@ GlmForward::GlmForward(GlmSession& session, std::string& err)
         if (!ck(cudaHostAlloc(&h_join_, 64, cudaHostAllocMapped | cudaHostAllocPortable), "join word", err) ||
             !ck(cudaHostGetDevicePointer(&d_join_, h_join_, 0), "join word mapping", err))
             return;
+        load_weighted_sum_block();   // moe() queues it behind the join word
         // A prompt chunk's experts batched per expert, when the MMQ products cover every layer's formats; otherwise a
         // chunk runs through the blocks a decode window does.
         if (prompt_moe_usable(model_.pack())) {
