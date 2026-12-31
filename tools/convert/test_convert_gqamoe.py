@@ -30,7 +30,7 @@ class Step35GgufTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def convert(self, **over):
-        o = tiny_gguf.options(experts="IQ2_XXS", dense="Q6_K", **over)
+        o = tiny_gguf.options(**{"experts": "IQ2_XXS", "dense": "Q6_K", **over})
         src, out = self.t / "step.gguf", self.t / "step.basalt"
         stored = tiny_gguf.write(src, o, fake_blocks)
         args = dict(gguf=[str(src)], mmproj=None, out=str(out), mtp_source=None, mtp_dense=None, draft_vocab=None,
@@ -82,6 +82,24 @@ class Step35GgufTest(unittest.TestCase):
                            ({"arch": "ergo", "drop": ("blk.3.ffn_post_exp_norm.weight",)}, "ffn_post_exp_norm")):
             with self.assertRaisesRegex(SystemExit, text):
                 self.convert(**over)
+
+    def test_a_truncated_gguf_is_refused_by_name(self):
+        block = tuple(f"blk.3.{s}.weight" for s in (
+            "attn_norm", "attn_q", "attn_k", "attn_v", "attn_q_norm", "attn_k_norm", "attn_gate", "attn_output",
+            "ffn_norm", "ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps", "ffn_gate_shexp",
+            "ffn_up_shexp", "ffn_down_shexp")) + ("blk.3.exp_probs_b.bias",)
+        for drop, name in ((("blk.3.ffn_up_exps.weight",), "blk.3.ffn_up_exps.weight"), (block, "blk.3.attn_norm.weight"),
+                           (("output_norm.weight",), "output_norm.weight"),
+                           (("blk.3.ffn_gate_inp.weight",), "blk.3.ffn_gate_inp.weight"),
+                           (("blk.0.ffn_down.weight",), "blk.0.ffn_down.weight")):
+            with self.assertRaisesRegex(SystemExit, "lacks " + name.replace(".", "[.]")):
+                self.convert(drop=drop)
+        with self.assertRaisesRegex(SystemExit, "blk[.]3[.]ffn_down_exps"):
+            self.convert(arch="ergo", layers="SSSFSS", dense_layers=1, drop=("blk.3.ffn_down_exps.weight",))
+
+    def test_bf16_head_gate_needs_blocks_of_16(self):
+        with self.assertRaisesRegex(SystemExit, "blk[.]0[.]attn_gate.weight is BF16 with 4 rows"):
+            self.convert(dense="BF16")
 
 
 if __name__ == "__main__":
