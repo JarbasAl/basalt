@@ -47,6 +47,12 @@ class MlaDsa(Arch):
             m = re.match(r"blk\.(\d+)\.", name)
             if m and int(m.group(1)) >= n:
                 del model.where[name]
+        # the routed experts and the router are read before `meta_extra`, and an absent layer of experts is a shorter list
+        from model_sections import ConvertError
+        for l in range(int(kv.get(prefix(kv) + "leading_dense_block_count", 0)), n):
+            for t in ("ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"):
+                if f"blk.{l}.{t}.weight" not in model.where:
+                    raise ConvertError(f"the GGUF has no blk.{l}.{t}.weight")
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_gate_exps.weight"))
@@ -88,7 +94,7 @@ class MlaDsa(Arch):
         full = indexer_full(kv)
         P = prefix(kv)
         lead = int(kv.get(P + "leading_dense_block_count", 0))
-        need = ["token_embd.weight", "output_norm.weight"]
+        need = ["token_embd.weight", "output_norm.weight", "output.weight"]
         if kv["general.architecture"] == "glm-loop":
             need += [f"loop_gate_{c}.{part}" for c in (0, 1) for part in ("weight", "bias")]
         for l in range(main_layers(kv)):

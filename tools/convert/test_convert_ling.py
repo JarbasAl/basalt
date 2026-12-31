@@ -31,7 +31,8 @@ def write(path, drop=(), meta_drop=()):
             g.add_f32(name, rng.standard_normal(shape).astype(np.float32))   # shape in GGUF order
 
     def experts(name, shape):   # one Q4_K block (256 values, 144 bytes) a row
-        g.add_raw(name, [*shape, N_EXPERT], "Q4_K", rng.bytes(math.prod(shape) * N_EXPERT // 256 * 144))
+        if name not in drop:
+            g.add_raw(name, [*shape, N_EXPERT], "Q4_K", rng.bytes(math.prod(shape) * N_EXPERT // 256 * 144))
 
     g.add("general.architecture", "bailingmoe3")
     g.add("general.name", "Ling")
@@ -106,7 +107,9 @@ class LingConvert(unittest.TestCase):
     def test_what_is_refused(self):
         for kw, word in ((dict(drop=("blk.2.attn_gate.weight",)), "blk.2.attn_gate.weight"),
                          (dict(drop=("blk.0.ssm_f_a.weight",)), "blk.0.ssm_f_a.weight"),
-                         (dict(meta_drop=("expert_group_count",)), "expert_group_count")):
+                         (dict(meta_drop=("expert_group_count",)), "expert_group_count"),
+                         *((dict(drop=(n,)), n) for n in ("blk.2.ffn_up_exps.weight", "blk.1.ffn_gate_inp.weight",
+                                                          "blk.0.ffn_down.weight", "output.weight"))):
             with self.assertRaises(SystemExit) as cm:
                 self.run_convert(write(self.t / "b.gguf", **kw))
             self.assertIn(word, str(cm.exception))
