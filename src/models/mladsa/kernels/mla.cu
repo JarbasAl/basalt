@@ -7,6 +7,7 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 
+#include <cfloat>
 #include <cmath>
 
 namespace basalt::models::mladsa {
@@ -198,12 +199,68 @@ __global__ void __launch_bounds__(kIndexerDim) indexer_rows_kernel(float* __rest
     }
     __syncthreads();
     if (tid < kRope / 2) {
-        float a = r[tid], c_ = r[tid + kRope / 2], c, s;
+        const int i = rope.idx_pairs ? 2 * tid : tid, j = rope.idx_pairs ? 2 * tid + 1 : tid + kRope / 2;
+        float a = r[i], c_ = r[j], c, s;
         rope_angle(rope, pos0 + row / rows_per_token, tid, c, s);
         rotate(a, c_, c, s);
-        r[tid] = a;
-        r[tid + kRope / 2] = c_;
+        r[i] = a;
+        r[j] = c_;
     }
+}
+
+__global__ void window_ids_kernel(const int32_t* __restrict__ ids, int32_t* __restrict__ out, int n_sel, int window,
+                                  int64_t offset, int64_t pos0) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y, n = n_sel + window;
+    if (i >= n) return;
+    int32_t v;
+    if (i < n_sel) {
+        v = ids[(size_t) t * n_sel + i];
+    } else {
+        const int64_t q = pos0 + t - (i - n_sel);
+        v = q < 0 ? -1 : (int32_t) (offset + q);
+    }
+    out[(size_t) t * n + i] = v;
+}
+
+// One block per row: the row's square sum and its dot with w, read in one pass.
+template <class W>
+__global__ void __launch_bounds__(256) loop_beta_kernel(const float* __restrict__ x, const W* __restrict__ w,
+                                                        const float* __restrict__ b, float* __restrict__ beta, int E) {
+    __shared__ float sq_w[8], dot_w[8];
+    const int t = blockIdx.x, tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+    const float* in = x + (size_t) t * E;
+    float sq = 0.f, dot = 0.f;
+    for (int i = tid; i < E; i += 256) {
+        const float v = in[i];
+        sq = fmaf(v, v, sq);
+        dot = fmaf(v, wval(w, (size_t) i), dot);
+    }
+#pragma unroll
+    for (int o = 16; o; o >>= 1) {
+        sq += __shfl_xor_sync(0xffffffffu, sq, o);
+        dot += __shfl_xor_sync(0xffffffffu, dot, o);
+    }
+    if (lane == 0) {
+        sq_w[warp] = sq;
+        dot_w[warp] = dot;
+    }
+    __syncthreads();
+    if (tid != 0) return;
+    sq = 0.f;
+    dot = 0.f;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        sq += sq_w[i];
+        dot += dot_w[i];
+    }
+    beta[t] = 1.f / (1.f + expf(-(dot * rsqrtf(sq / (float) E + FLT_EPSILON) + b[0])));
+}
+
+__global__ void loop_mix_kernel(float* __restrict__ x, const float* __restrict__ in, const float* __restrict__ beta, int E) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+    if (i >= E) return;
+    const size_t at = (size_t) t * E + i;
+    x[at] = fmaf(x[at] - in[at], beta[t], in[at]);
 }
 
 template <class W>
@@ -211,7 +268,30 @@ void launch_gemv(const float* x, int ldx, const W* w, float* y, int ldy, int N, 
     heads_gemv_kernel<W><<<dim3((unsigned) ((N + 7) / 8), (unsigned) H, (unsigned) T), 256, 0, stream>>>(x, ldx, w, y, ldy, N, K, H);
 }
 
+template <class W>
+void launch_beta(const float* x, const W* w, const float* b, float* beta, int T, int E, cudaStream_t stream) {
+    loop_beta_kernel<W><<<(unsigned) T, 256, 0, stream>>>(x, w, b, beta, E);
+}
+
 }  // namespace
+
+void window_ids(const int32_t* ids, int32_t* out, int n_sel, int window, int64_t offset, int64_t pos0, int T,
+                cudaStream_t stream) {
+    window_ids_kernel<<<dim3((unsigned) ((n_sel + window + 255) / 256), (unsigned) T), 256, 0, stream>>>(ids, out, n_sel, window,
+                                                                                                        offset, pos0);
+}
+
+void loop_beta(const float* x, const float* w, const float* b, float* beta, int T, int E, cudaStream_t stream) {
+    launch_beta(x, w, b, beta, T, E, stream);
+}
+
+void loop_beta(const float* x, const uint16_t* w, const float* b, float* beta, int T, int E, cudaStream_t stream) {
+    launch_beta(x, w, b, beta, T, E, stream);
+}
+
+void loop_mix(float* x, const float* in, const float* beta, int T, int E, cudaStream_t stream) {
+    loop_mix_kernel<<<dim3((unsigned) ((E + 255) / 256), (unsigned) T), 256, 0, stream>>>(x, in, beta, E);
+}
 
 void latent_write(const float* x, const float* w, float eps, const Rope& rope, uint16_t* cache, int64_t pos0, int T,
                   cudaStream_t stream) {

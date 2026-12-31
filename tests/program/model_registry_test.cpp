@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
         {"ERNIE-5.5-Flash", "ernie55", "ernie55", 43, 4096, 512, "fp8"},       {"GLM-5.3-Flash", "glm5next", "glm5-next", 46, 4096, 288, ""},
         {"Nemotron-3-Super-120B-A12B", "nemotronh", "nemotron_h_moe", 88, 4096, 512, "fp16"}, {"Nemotron-3-Nano-30B-A3B", "nemotronh", "nemotron_h_moe", 52, 2688, 128, "fp16"},
         {"Xing4.1-Flash", "mladsa", "deepseek32", 46, 4096, 256, "fp16"},
+        {"GLM-5.4", "mladsa", "glm-loop", 78, 6144, 256, "fp16"},
         {"Mistral-5-Nano", "mistral5", "mistral5", 72, 3072, 512, ""},       {"Mistral-5-Flash-422B", "mistral5", "mistral5", 92, 5632, 512, ""},
         {"Muse-Glimmer-1.5-30B", "museglimmer", "museglimmer", 52, 6656, -1, ""},
         {"Flint-1.1", "flint", "flint", 49, 2048, 256, "fp16"},

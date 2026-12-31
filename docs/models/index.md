@@ -41,7 +41,7 @@ reproducibility of any measurement in this table.
 
 Xing4.1 Flash (`mladsa`, the DeepSeek V3.2 form) is MLA attention over the cells a lightning indexer selects, with
 sigmoid-routed experts in the expert tier, on one card and one slot; its [guide](xing41.md) says what it runs and what
-it does not.
+it does not. The same adapter runs GLM-5.4, whose middle layers run two times; see its [guide](glm54.md).
 
 Nemotron 3 (`nemotronh`: Super 120B-A12B, Nano 30B-A3B, and the text model of 3.5 Super VL) is Mamba-2 layers, a few
 attention layers and latent relu^2 experts in the expert tier, on one card and one slot, with the pack's MTP block drafting under `--spec 2`; its

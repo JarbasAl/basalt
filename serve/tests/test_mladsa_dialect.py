@@ -1,11 +1,15 @@
-"""The mladsa (Xing4.1) dialect: the release's chat template and its parameter markers through GLM's parser. Text only."""
+"""The mladsa dialects: Xing4.1's chat template and parameter markers through GLM's parser, and GLM-5.4's template,
+which takes GLM's own dialect. Text only."""
 import unittest
 from pathlib import Path
 
 from serve.models import dialect_for
+from serve.models.glm5next import Glm5Next
 from serve.models.mladsa import MlaDsa
 
-TEMPLATE = (Path(__file__).resolve().parent / "fixtures" / "xing41_chat_template.jinja").read_text(encoding="utf-8")
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+TEMPLATE = (FIXTURES / "xing41_chat_template.jinja").read_text(encoding="utf-8")
+GLM = (FIXTURES / "glm54_chat_template.jinja").read_text(encoding="utf-8")
 TOOLS = [{"name": "add", "parameters": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "string"}}}}]
 REPLY = ("Sum it.</think>Here.<tool_call>add<param_key>a</param_key><param_value>2</param_value>"
          "<param_key>b</param_key><param_value>x < y</param_value></tool_call>")
@@ -15,6 +19,17 @@ class MlaDsaDialect(unittest.TestCase):
     def test_the_pack_and_gguf_architectures_select_it(self):
         for arch in ("mladsa", "deepseek32"):
             self.assertIsInstance(dialect_for(arch), MlaDsa)
+            self.assertIsInstance(dialect_for(arch, TEMPLATE), MlaDsa)
+            self.assertIsInstance(dialect_for(arch, GLM), Glm5Next)
+
+    def test_glm54_states_its_effort_and_opens_or_closes_the_thinking(self):
+        dialect = dialect_for("mladsa", GLM)
+        template = dialect.template(GLM)
+        messages = [{"role": "user", "content": "hi"}]
+        render = lambda kw: template.render(messages, add_generation_prompt=True, **dialect.template_kwargs(kw))
+        self.assertEqual(render({}), "[gMASK]<sop><|system|>Reasoning Effort: Max<|user|>hi<|assistant|><think>")
+        self.assertEqual(render({"reasoning_effort": dialect.effort_level("medium"), "enable_thinking": False}),
+                         "[gMASK]<sop><|system|>Reasoning Effort: High<|user|>hi<|assistant|><think></think>")
 
     def test_a_reply_fed_one_character_at_a_time(self):
         parser = MlaDsa().parser(True, TOOLS)

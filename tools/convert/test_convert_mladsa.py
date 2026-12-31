@@ -47,13 +47,29 @@ class MlaDsaGgufTest(unittest.TestCase):
         last = len(tiny.FULL) - 1
         # the same file read with its last layer declared the drafter's
         g = path.read_bytes()
-        key = (tiny.P + "nextn_predict_layers").encode()
+        key = b"deepseek32.nextn_predict_layers"
         at = g.index(key) + len(key) + 4                  # past the u32 type tag
         path.write_bytes(g[:at] + (1).to_bytes(4, "little") + g[at + 4:])
         cut = self.convert(path, "cut.basalt")
         self.assertIn(f"blk.{last}.attn_norm.weight", json.loads(mf.read("meta"))["tensors"])
         self.assertNotIn(f"blk.{last}.attn_norm.weight", json.loads(cut.read("meta"))["tensors"])
         self.assertEqual(len(cut.read("experts")), len(mf.read("experts")) * 3 // 4)
+
+    def test_a_glm_loop_keeps_its_loop_and_needs_its_gates(self):
+        mf = self.convert(tiny.build(self.t / "glm.gguf", arch="glm-loop"))
+        geo = json.loads(mf.read("meta"))["geometry"]
+        self.assertEqual((geo["loop.start"], geo["loop.end"], geo["attention.sliding_window"]),
+                         (tiny.LOOP_START, tiny.LOOP_END, tiny.WINDOW))
+        self.assertIn("loop_gate_1.bias", json.loads(mf.read("meta"))["tensors"])
+        real = GGUFWriter.add_raw
+        GGUFWriter.add_raw = lambda s, name, *a: None if name == "loop_gate_1.weight" else real(s, name, *a)
+        try:
+            path = tiny.build(self.t / "short.gguf", arch="glm-loop")
+        finally:
+            GGUFWriter.add_raw = real
+        with self.assertRaises(SystemExit) as cm:
+            self.convert(path, "short.basalt")
+        self.assertIn("loop_gate_1.weight", str(cm.exception))
 
     def test_a_missing_tensor_is_refused(self):
         path = tiny.build(self.t / "tiny.gguf")

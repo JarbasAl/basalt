@@ -87,7 +87,6 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
             if (std::find(mmq_tiles_.begin(), mmq_tiles_.end(), tile) == mmq_tiles_.end()) mmq_tiles_.push_back(tile);
         }
     }
-    sel_cap_ = (int) std::min<uint64_t>((uint64_t) g.top_k, context_);
     if (!alloc_scratch(ws_, kPromptChunk, err)) return false;
     mmq_ = std::make_unique<mmq::Context>();
     pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
@@ -113,7 +112,11 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
     dev(sesum_, S * E);
     dev(srids_, S * K);
     dev(srw_, S * K);
-    dev(ssel_, (size_t) (S / C) * C * sel_cap_);
+    dev(ssel_, (size_t) n_sel_bufs_ * S * sel_cap_);
+    if (g.loop_width()) {
+        dev(scin_, S * E);
+        dev(sbeta_, S);
+    }
     if (!err.empty()) return false;
     if (!ck(cudaHostAlloc(reinterpret_cast<void**>(&h_sids_), S * K * sizeof(int32_t), cudaHostAllocDefault), "the span's pinned picks", err) ||
         !pmoe_->init(kPromptSpan, err))
@@ -219,15 +222,16 @@ bool MlaDsaSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
     if (core::ExpertTier* tier = model_.tier()) tier->settle();
     cur_ = &ws_;
     bool ok = embed(tokens, T, sx_, err);
-    for (int l = 0; ok && l < g.n_layers; ++l) {
+    for (const Visit& v : visits_) {
+        const int l = v.layer;
         const DevTensor *an = need(l, "attn_norm.weight", err), *fn = need(l, "ffn_norm.weight", err);
-        ok = an && fn && err.empty();
+        ok = ok && an && fn && err.empty() && (v.cycle < 0 || gate_start(v.cycle, sx_, scin_, sbeta_, T, err));
         for (int off = 0; ok && off < T; off += kPromptChunk) {
             const int n = std::min(kPromptChunk, T - off);
             float* x = sx_ + (size_t) off * E;
-            sel_ = ssel_ + (size_t) off * sel_cap_;
+            sel_ = ssel_ + ((size_t) v.sel * kPromptSpan + off) * sel_cap_;
             kernels::rms_norm_rows(x, (const float*) an->ptr, ws_.normed, n, E, g.rms_eps, stream_);
-            ok = attention(l, n, pos + off, err);
+            ok = attention(v, n, pos + off, err);
             if (!ok) break;
             kernels::add_scaled(x, ws_.mix, nullptr, (int64_t) n * E, stream_);
             if (l >= g.n_dense) continue;
@@ -236,6 +240,8 @@ bool MlaDsaSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
             if (ok) kernels::add_scaled(x, ws_.mix, nullptr, (int64_t) n * E, stream_);
         }
         if (ok && l >= g.n_dense) ok = span_moe(l, T, err);
+        if (ok && v.cycle_end) loop_mix(sx_, scin_, sbeta_, T, E, stream_);
+        if (!ok) break;
     }
     const DevTensor* on = ok ? need(-1, "output_norm.weight", err) : nullptr;
     const DevTensor* head = model_.tensor("output.weight") ? model_.tensor("output.weight") : model_.tensor("token_embd.weight");

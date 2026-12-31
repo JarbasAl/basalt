@@ -1,6 +1,7 @@
-// tests/models/mladsa/mla_parity.cpp - the mladsa kernels against double CPU references at Xing4.1's geometry: the latent
+// tests/models/mladsa/mla_parity.cpp - the mladsa kernels against double CPU references at Xing4.1's geometry (the loop's at GLM-5.4's): the latent
 // cache write and the query split with their YaRN rotation, the per-head matrices, the attention over selected cells (and
-// the same tokens one at a time, which must give the same bits) and the indexer's norm and rotation. Ends with each
+// the same tokens one at a time, which must give the same bits), the indexer's norm and rotation, and a loop's gate, mix
+// and window rows. Ends with each
 // kernel's time per call.
 #include "models/mladsa/kernels/mla.hpp"
 
@@ -299,6 +300,83 @@ void check_attend() {
     cudaFree(di);
 }
 
+void check_loop() {
+    // a rope without scaling in consecutive pairs, as GLM-5.4's indexer
+    const int T = 3, heads = 32;
+    const int64_t pos = 900;
+    Rope r;
+    r.freq_base = 8e6f;
+    r.idx_pairs = true;
+    auto x = rnd((size_t) T * heads * kIndexerDim);
+    float* dx = dev(x);
+    indexer_rows(dx, nullptr, nullptr, 0.f, r, pos, T, heads, nullptr);
+    auto got = host(dx, x.size());
+    std::vector<double> ref(x.begin(), x.end());
+    for (int row = 0; row < T * heads; ++row)
+        for (int p = 0; p < kRope / 2; ++p) {
+            const size_t i = (size_t) row * kIndexerDim + 2 * p;
+            const double th = (double) (pos + row / heads) * std::pow(8e6, -2.0 * p / kRope);
+            rot(x[i], x[i + 1], th, ref[i], ref[i + 1]);
+        }
+    report("indexer_rows: consecutive pairs, no scaling", got, ref, kRopeTol);
+    cudaFree(dx);
+
+    const int rows = 5, E = 6144;
+    auto in = rnd((size_t) rows * E), out = rnd((size_t) rows * E), w = rnd((size_t) E, 0.02f), b = rnd(1);
+    std::vector<uint16_t> wb(w.size());
+    std::vector<float> wf(w.size());
+    for (size_t i = 0; i < w.size(); ++i) {
+        const __nv_bfloat16 v = __float2bfloat16(w[i]);
+        std::memcpy(&wb[i], &v, 2);
+        wf[i] = __bfloat162float(v);
+    }
+    float *din = dev(in), *dout = dev(out), *dw = dev(w), *db = dev(b), *beta = dev(std::vector<float>(rows));
+    uint16_t* dwb = dev(wb);
+    for (bool bf : {false, true}) {
+        if (bf) loop_beta(din, dwb, db, beta, rows, E, nullptr);
+        else loop_beta(din, dw, db, beta, rows, E, nullptr);
+        auto g = host(beta, (size_t) rows);
+        std::vector<double> bref(rows);
+        for (int t = 0; t < rows; ++t) {
+            double sq = 0, dot = 0;
+            for (int i = 0; i < E; ++i) {
+                const double v = in[(size_t) t * E + i];
+                sq += v * v;
+                dot += v * (bf ? wf[(size_t) i] : w[(size_t) i]);
+            }
+            bref[(size_t) t] = 1.0 / (1.0 + std::exp(-(dot / std::sqrt(sq / E + 1.19209290e-7) + b[0])));
+        }
+        report(bf ? "loop_beta bf16" : "loop_beta fp32", g, bref, 1e-6);
+    }
+    loop_mix(dout, din, beta, rows, E, nullptr);
+    auto mixed = host(dout, out.size());
+    auto g = host(beta, (size_t) rows);
+    std::vector<double> mref(out.size());
+    for (size_t i = 0; i < out.size(); ++i) mref[i] = in[i] + ((double) out[i] - in[i]) * g[i / E];
+    report("loop_mix", mixed, mref, 1e-6);
+
+    const int n_sel = 300, window = 128;
+    const int64_t offset = 5000000, p0 = 100;
+    std::vector<int32_t> ids((size_t) 2 * n_sel, -1);
+    for (int i = 0; i < 90; ++i) ids[(size_t) i] = ids[(size_t) n_sel + i] = i;
+    int32_t *di = dev(ids), *dj = dev(std::vector<int32_t>((size_t) 2 * (n_sel + window), 7));
+    window_ids(di, dj, n_sel, window, offset, p0, 2, nullptr);
+    auto j = host(dj, (size_t) 2 * (n_sel + window));
+    bool same = true;
+    for (int t = 0; t < 2; ++t)
+        for (int i = 0; i < n_sel + window; ++i) {
+            const int64_t q = p0 + t - (i - n_sel);
+            const int32_t want = i < n_sel ? ids[(size_t) t * n_sel + i] : q < 0 ? -1 : (int32_t) (offset + q);
+            same &= j[(size_t) t * (n_sel + window) + i] == want;
+        }
+    std::printf("%-44s %s\n", "window_ids, window past position 0", same ? "ok" : "FAIL");
+    failures += !same;
+    for (float* q : {din, dout, dw, db, beta}) cudaFree(q);
+    cudaFree(dwb);
+    cudaFree(di);
+    cudaFree(dj);
+}
+
 template <class F>
 void bench(const char* what, F f) {
     f();
@@ -335,6 +413,7 @@ int main() {
     check_query_and_indexer();
     check_heads_gemv();
     check_attend();
+    check_loop();
     benches();
     std::printf("%s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;

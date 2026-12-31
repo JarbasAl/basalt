@@ -39,3 +39,47 @@ in cycle 1. Layers 26 and 54 have an indexer, thus no layer takes a selection fr
 2. the last 128 cells of the cache of cycle 2 for this layer, up to and with the token's own position.
 
 A position that is in both sets counts two times, with different keys and values. The value of a cell is its latent.
+
+## Pack
+
+Make a pack from the GGUF. Give the first shard; the converter reads the others.
+
+```sh
+python3 tools/convert/convert.py --gguf GLM-5.4-IQ2_M-00001-of-00007.gguf --out GLM-5.4-IQ2_M.basalt
+```
+
+The converter keeps the type of each tensor, so the pack has the size of the GGUF. The `IQ2_M` file is 268 GB. Its
+types are:
+
+| Part | Types |
+| --- | --- |
+| Experts, gate and up | IQ1_M, IQ2_XXS, IQ2_S, IQ3_XXS, IQ3_S, one type per layer |
+| Experts, down | IQ1_M, IQ2_XXS, IQ2_S, IQ3_XXS, IQ3_S |
+| Attention, dense MLP, shared expert | Q6_K |
+| `attn_k_b`, the indexer's query and key matrices, `output` | Q8_0 |
+| `token_embd` | Q4_K |
+| Loop gates | BF16 weight, F32 bias |
+
+## Run
+
+```json
+{
+  "version": 2,
+  "models": [{ "model": "GLM-5.4-IQ2_M.basalt", "alias": "glm", "gpu": 0, "max-context": 32768 }],
+  "server": { "port": 8080 }
+}
+```
+
+```sh
+bin/basalt serve --config basalt_config.json
+```
+
+The experts do not fit the card and the RAM of a desktop computer. The card holds as many experts as fit, the RAM holds
+the next ones, and the other experts stay in the pack file. The engine reads them from the file when a token needs them.
+Put the pack on an SSD.
+
+The caches of the full context are allocated at start: 106 latent caches and 21 indexer key caches, 129 KiB per token.
+The default context is 32,768 tokens (4 GiB).
+
+The limits are those of [Xing4.1 Flash](xing41.md#limits). The prompt path is necessary: the card multiplies the Q6_K
+per-head matrices (`attn_v_b`) with the same products.

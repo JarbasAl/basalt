@@ -6,6 +6,10 @@
 // attends the cells the lightning indexer picks among the ones up to its own: its query heads dotted with every cell's
 // indexer key, relu'd, weighted per head, the top_k kept. A layer without an indexer takes the last one's selection. The
 // MLP is a dense SwiGLU in the leading layers, else sigmoid-routed experts through the expert tier plus a shared expert.
+//
+// A loop model runs its middle layers two times. The second cycle takes the first's selections, and its attention reads
+// the first cycle's cells and the last `window` cells of a cache of its own, in one softmax. A gate per cycle and token
+// mixes the cycle's output with its input.
 #include "models/mladsa/session.hpp"
 
 #include "basalt/artifact/dequant.hpp"
@@ -32,7 +36,7 @@ namespace basalt::models::mladsa {
 
 namespace {
 
-constexpr int kF32 = 0, kQ8_0 = 8, kBF16 = 30;
+constexpr int kF32 = 0, kQ8_0 = 8, kQ4_K = 12, kBF16 = 30;
 constexpr float kIndexerNormEps = 1e-6f;
 
 bool ck(cudaError_t e, const char* what, std::string& err) {
@@ -55,7 +59,7 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
     context_ = (uint64_t) model.context();
     // llama.cpp's YaRN arguments: the rotation's magnitude comes out at 1, and the temperature goes into the scores
     kernels::RopeScaling rs;
-    rs.type = kernels::RopeScalingType::YaRN;
+    rs.type = g.orig_ctx > 0.f ? kernels::RopeScalingType::YaRN : kernels::RopeScalingType::None;
     rs.freq_base = g.freq_base;
     rs.factor = g.rope_factor;
     rs.orig_ctx = g.orig_ctx;
@@ -64,6 +68,7 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
     rs.beta_fast = g.beta_fast;
     rs.beta_slow = g.beta_slow;
     rope_.freq_base = g.freq_base;
+    rope_.idx_pairs = g.idx_pairs;
     rope_.scaling = rs.kernel_args(kRope);
     const double mscale = 1.0 + 0.1 * g.yarn_log_mul * std::log((double) g.rope_factor);
     kq_scale_ = (float) (mscale * mscale / std::sqrt((double) (g.nope + kRope)));
@@ -74,7 +79,10 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
     }
     int n_full = 0;
     for (int l = 0; l < g.n_layers; ++l) key_index_.push_back(g.full[(size_t) l] ? n_full++ : -1);
-    if (!ck(cudaMalloc(reinterpret_cast<void**>(&latent_), (size_t) g.n_layers * context_ * kRowValues * sizeof(uint16_t)),
+    plan_visits();
+    sel_cap_ = (int) std::min<uint64_t>((uint64_t) g.top_k, context_);
+    const size_t n_slots = (size_t) g.n_layers + g.loop_width();
+    if (!ck(cudaMalloc(reinterpret_cast<void**>(&latent_), n_slots * context_ * kRowValues * sizeof(uint16_t)),
             "the latent cache", err) ||
         !ck(cudaMalloc(reinterpret_cast<void**>(&keys_), (size_t) n_full * context_ * kIndexerDim * sizeof(float)),
             "the indexer's key cache", err) ||
@@ -88,7 +96,43 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
         pmoe_.reset();
     }
     basalt::log::info("basalt mladsa session", "context=%llu caches=%.1f MiB", (unsigned long long) context_,
-                      (double) context_ * (g.n_layers * kRowValues * 2.0 + n_full * kIndexerDim * 4.0) / 1048576.0);
+                      (double) context_ * (n_slots * kRowValues * 2.0 + n_full * kIndexerDim * 4.0) / 1048576.0);
+}
+
+// The layers in the order the pass visits them, and where each one's cache and selection are. Selection buffer 0 holds
+// the last full layer's outside the loop; each full layer inside it keeps a buffer of its own for the second cycle.
+void MlaDsaSession::plan_visits() {
+    const Geometry& g = g_;
+    const int width = g.loop_width();
+    int last = 0;
+    for (int i = 0; i < g.n_layers + width; ++i) {
+        Visit v;
+        v.second = i >= g.loop_end && i < g.loop_end + width;
+        v.layer = i < g.loop_end ? i : i - width;
+        v.slot = v.second ? g.n_layers + v.layer - g.loop_start : v.layer;
+        v.select = !v.second && g.full[(size_t) v.layer];
+        if (v.select) last = v.layer >= g.loop_start && v.layer < g.loop_end ? n_sel_bufs_++ : 0;
+        v.sel = v.second ? visits_[(size_t) (i - width)].sel : last;
+        if (width && (i == g.loop_start || i == g.loop_end)) v.cycle = i == g.loop_end;
+        v.cycle_end = width && (i + 1 == g.loop_end || i + 1 == g.loop_end + width);
+        visits_.push_back(v);
+    }
+}
+
+bool MlaDsaSession::gate_start(int cycle, const float* x, float* in, float* beta, int T, std::string& err) {
+    const int E = g_.n_embd;
+    const std::string name = "loop_gate_" + std::to_string(cycle);
+    const DevTensor *w = need(-1, (name + ".weight").c_str(), err), *b = need(-1, (name + ".bias").c_str(), err);
+    if (!err.empty()) return false;
+    if ((w->type != kF32 && w->type != kBF16) || b->type != kF32 || !shape_is(*w, E, 1)) {
+        err = "mladsa: " + name + " is not a row of the width in F32 or BF16 with an F32 bias";
+        return false;
+    }
+    if (!ck(cudaMemcpyAsync(in, x, (size_t) T * E * sizeof(float), cudaMemcpyDeviceToDevice, stream_), "the cycle's input", err))
+        return false;
+    if (w->type == kF32) loop_beta(x, (const float*) w->ptr, (const float*) b->ptr, beta, T, E, stream_);
+    else loop_beta(x, (const uint16_t*) w->ptr, (const float*) b->ptr, beta, T, E, stream_);
+    return true;
 }
 
 bool MlaDsaSession::alloc_scratch(Scratch& s, int rows, std::string& err) {
@@ -96,7 +140,7 @@ bool MlaDsaSession::alloc_scratch(Scratch& s, int rows, std::string& err) {
     const size_t T = rows, A = std::min(rows, kAttendRows), E = (size_t) g.n_embd, H = (size_t) g.n_head, IH = (size_t) g.idx_heads;
     const size_t SF = (size_t) g.n_ff_exp * std::max(g.n_shared, 1);
     const size_t MLP = std::max<size_t>(g.n_ff, SF);
-    const int n_sel = (int) std::min<uint64_t>((uint64_t) g.top_k, context_);
+    const int n_sel = sel_cap_, window = g.loop_width() ? g.window : 0;
     auto f = [&](auto*& q, size_t n) {
         if (!err.empty()) return;
         void* v = nullptr;
@@ -121,9 +165,12 @@ bool MlaDsaSession::alloc_scratch(Scratch& s, int rows, std::string& err) {
     f(s.ik, T * kIndexerDim);
     f(s.iw, T * IH);
     f(s.scores, A * context_);
-    f(s.ids, T == kMaxWindow ? T * n_sel : 0);
+    f(s.ids, T == kMaxWindow ? (size_t) n_sel_bufs_ * T * n_sel : 0);
     f(s.out_n, T);
-    f(s.work, attend_work_floats(A, g.n_head, n_sel));
+    f(s.work, attend_work_floats(A, g.n_head, n_sel + window));
+    f(s.wids, window ? A * (n_sel + window) : 0);
+    f(s.cin, window ? T * E : 0);
+    f(s.beta, window ? T : 0);
     f(s.gate, T * MLP);
     f(s.up, T * MLP);
     f(s.h, T * MLP);
@@ -236,7 +283,7 @@ bool MlaDsaSession::heads_proj(const DevTensor* w, const float* x, int ldx, floa
         heads_gemv(x, ldx, (const float*) w->ptr, y, ldy, N, K, H, T, stream_);
     } else if (w->type == kBF16) {
         heads_gemv(x, ldx, (const uint16_t*) w->ptr, y, ldy, N, K, H, T, stream_);
-    } else if (cur_ == &ws_) {
+    } else if (cur_ == &ws_ || (w->type != kQ8_0 && pmoe_)) {
         return wide_heads(*w, x, ldx, y, ldy, T, N, K, err);
     } else if (w->type == kQ8_0 && ldx == K) {
         for (int t = 0; t < T; ++t) {   // head h's matrix times column h
@@ -248,7 +295,7 @@ bool MlaDsaSession::heads_proj(const DevTensor* w, const float* x, int ldx, floa
         }
     } else {
         err = "mladsa: the per-head matrices '" + w->name + "' are " + ggml_type_name((uint32_t) w->type) +
-              "; the products take F32, BF16 and Q8_0";
+              "; without the prompt path the products take F32, BF16 and Q8_0";
         return false;
     }
     return true;
@@ -261,7 +308,8 @@ bool MlaDsaSession::embed(const int32_t* tokens, int T, float* out, std::string&
         err = "mladsa: token_embd.weight is not the geometry's width";
         return false;
     }
-    const uint64_t row = te->type == kF32 ? 4ull * E : te->type == kBF16 ? 2ull * E : te->type == kQ8_0 ? (uint64_t) E / 32 * 34 : 0;
+    const uint64_t row = te->type == kF32 ? 4ull * E : te->type == kBF16 ? 2ull * E : te->type == kQ8_0 ? (uint64_t) E / 32 * 34
+                         : te->type == kQ4_K ? (uint64_t) E / 256 * 144 : 0;
     if (!row) {
         err = "mladsa: token_embd.weight is " + std::string(ggml_type_name((uint32_t) te->type)) + ", which the pass does not read";
         return false;
@@ -281,6 +329,8 @@ bool MlaDsaSession::embed(const int32_t* tokens, int T, float* out, std::string&
         float* dst = host.data() + (size_t) t * E;
         if (te->type == kF32) dequantize_f32(buf.data(), dst, E);
         else if (te->type == kBF16) dequantize_bf16(buf.data(), dst, E);
+        else if (te->type == kQ4_K)
+            for (int b = 0; b < E / 256; ++b) dequantize_q4_K(buf.data() + b * 144, dst + b * 256);
         else
             for (int b = 0; b < E / 32; ++b) dequantize_q8_0(buf.data() + b * 34, dst + b * 32);
     }
@@ -320,8 +370,9 @@ bool MlaDsaSession::indexer(int layer, int T, int64_t pos, std::string& err) {
     return true;
 }
 
-bool MlaDsaSession::attention(int layer, int T, int64_t pos, std::string& err) {
+bool MlaDsaSession::attention(const Visit& v, int T, int64_t pos, std::string& err) {
     const Geometry& g = g_;
+    const int layer = v.layer;
     Scratch& s = *cur_;
     const int E = g.n_embd, H = g.n_head, Q = g.nope + kRope;
     const DevTensor *qa = need(layer, "attn_q_a.weight", err), *qn = need(layer, "attn_q_a_norm.weight", err),
@@ -336,15 +387,27 @@ bool MlaDsaSession::attention(int layer, int T, int64_t pos, std::string& err) {
     if (!proj(qa, s.normed, s.qr, T, g.q_lora, E, err)) return false;
     kernels::rms_norm_rows(s.qr, (const float*) qn->ptr, s.qrn, T, g.q_lora, g.rms_eps, stream_);
     n_sel_ = (int) std::min<int64_t>(g.top_k, pos + T);
-    if (g.full[(size_t) layer] && !indexer(layer, T, pos, err)) return false;
+    if (v.select && !indexer(layer, T, pos, err)) return false;
     if (!proj(qb, s.qrn, s.q, T, H * Q, g.q_lora, err) || !proj(kva, s.normed, s.kv, T, kRowValues, E, err)) return false;
-    uint16_t* cache = latent_ + (size_t) layer * context_ * kRowValues;
+    uint16_t* cache = latent_ + (size_t) v.slot * context_ * kRowValues;
     latent_write(s.kv, (const float*) kvn->ptr, g.rms_eps, rope_, cache, pos, T, stream_);
     query_split(s.q, s.nope, s.qabs, g.nope, H, pos, T, rope_, stream_);
     if (!heads_proj(kb, s.nope, g.nope, s.qabs, kRowValues, T, kLatent, g.nope, err)) return false;
-    for (int t0 = 0; t0 < T; t0 += kAttendRows)
-        attend(s.qabs + (size_t) t0 * H * kRowValues, cache, sel_ + (size_t) t0 * n_sel_, s.ao + (size_t) t0 * H * kLatent, kq_scale_,
-               std::min(kAttendRows, T - t0), H, n_sel_, s.work, stream_);
+    for (int t0 = 0; t0 < T; t0 += kAttendRows) {
+        const int n = std::min(kAttendRows, T - t0);
+        const uint16_t* cells = cache;
+        const int32_t* ids = sel_ + (size_t) t0 * n_sel_;
+        int width = n_sel_;
+        if (v.second) {
+            // the first cycle's cells by the selection, then this cache's window, addressed from the first's start
+            cells = latent_ + (size_t) layer * context_ * kRowValues;
+            window_ids(ids, s.wids, n_sel_, g.window, (int64_t) (v.slot - layer) * (int64_t) context_, pos + t0, n, stream_);
+            ids = s.wids;
+            width += g.window;
+        }
+        attend(s.qabs + (size_t) t0 * H * kRowValues, cells, ids, s.ao + (size_t) t0 * H * kLatent, kq_scale_, n, H, width, s.work,
+               stream_);
+    }
     if (!heads_proj(vb, s.ao, kLatent, s.vo, g.v_dim, T, g.v_dim, kLatent, err)) return false;
     return proj(wo, s.vo, s.mix, T, E, H * g.v_dim, err);
 }
@@ -524,22 +587,23 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
     }
     if (core::ExpertTier* tier = model_.tier()) tier->begin_token(T);
     cur_ = &s_;
-    sel_ = s.ids;
     if (!embed(tokens, T, s.x, err)) return false;
     bool ok = true;
-    for (int l = 0; ok && l < g.n_layers; ++l) {
+    for (const Visit& v : visits_) {
+        const int l = v.layer;
         const DevTensor *an = need(l, "attn_norm.weight", err), *fn = need(l, "ffn_norm.weight", err);
-        if (!an || !fn) {
-            ok = false;
-            break;
-        }
+        ok = an && fn && (v.cycle < 0 || gate_start(v.cycle, s.x, s.cin, s.beta, T, err));
+        if (!ok) break;
+        sel_ = s.ids + (size_t) v.sel * kMaxWindow * sel_cap_;
         kernels::rms_norm_rows(s.x, (const float*) an->ptr, s.normed, T, E, g.rms_eps, stream_);
-        ok = attention(l, T, pos, err);
+        ok = attention(v, T, pos, err);
         if (!ok) break;
         kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
         kernels::rms_norm_rows(s.x, (const float*) fn->ptr, s.normed, T, E, g.rms_eps, stream_);
         ok = l < g.n_dense ? swiglu(l, ".weight", g.n_ff, s.mix, T, err) : moe(l, T, err);
-        if (ok) kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
+        if (!ok) break;
+        kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
+        if (v.cycle_end) loop_mix(s.x, s.cin, s.beta, T, E, stream_);
     }
     const DevTensor* on = ok ? need(-1, "output_norm.weight", err) : nullptr;
     const DevTensor* head = model_.tensor("output.weight") ? model_.tensor("output.weight") : model_.tensor("token_embd.weight");

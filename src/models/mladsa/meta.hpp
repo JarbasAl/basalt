@@ -10,21 +10,29 @@
 namespace basalt::models::mladsa {
 
 inline constexpr const char* kArch = "mladsa";           ///< the Basalt name, `meta.arch` of the pack
-inline constexpr const char* kGgufArch = "deepseek32";   ///< the GGUF's own architecture, which the pack's gguf_kv keeps
+/// The GGUF's own architectures, which the pack's gguf_kv keeps: Xing4.1's and GLM-5.4's.
+inline constexpr const char* kGgufArch = "deepseek32";
+inline constexpr const char* kGgufLoopArch = "glm-loop";
+
+/// The prefix of the file's keys.
+inline std::string key_prefix(const GgufFile& g) {
+    const MetaValue* a = g.get("general.architecture");
+    return a && a->s == kGgufLoopArch ? kGgufLoopArch : kGgufArch;
+}
 
 inline uint64_t key_u(const GgufFile& g, const char* suffix) {
-    const MetaValue* v = g.get(std::string(kGgufArch) + "." + suffix);
+    const MetaValue* v = g.get(key_prefix(g) + "." + suffix);
     return v ? v->u : 0;
 }
 
 inline std::string validate_meta(const GgufFile& g) {
     const MetaValue* arch = g.get("general.architecture");
     if (!arch) return "missing general.architecture";
-    if (arch->s != kArch && arch->s != kGgufArch)
-        return "architecture is '" + arch->s + "', this adapter requires '" + kGgufArch + "'";
+    if (arch->s != kArch && arch->s != kGgufArch && arch->s != kGgufLoopArch)
+        return "architecture is '" + arch->s + "', this adapter requires '" + kGgufArch + "' or '" + kGgufLoopArch + "'";
     for (const char* k : {"block_count", "embedding_length", "attention.head_count", "attention.q_lora_rank",
                           "attention.kv_lora_rank", "attention.indexer.head_count", "attention.indexer.top_k"})
-        if (key_u(g, k) == 0) return std::string("missing or zero ") + kGgufArch + "." + k;
+        if (key_u(g, k) == 0) return "missing or zero " + key_prefix(g) + "." + k;
     return {};
 }
 

@@ -27,6 +27,16 @@ namespace basalt::models::mladsa {
 class MlaDsaModel;
 struct DevTensor;
 
+/// One layer of the pass: its weights, its latent cache, its selection buffer. A loop's second cycle has caches of its
+/// own and takes the first's selections.
+struct Visit {
+    int layer = 0, slot = 0, sel = 0;
+    bool select = false;   ///< runs the indexer into its buffer
+    bool second = false;   ///< in the loop's second cycle
+    int cycle = -1;        ///< at a cycle's first layer: which
+    bool cycle_end = false;
+};
+
 /// The widest window the pass runs: the packed products take that many columns.
 constexpr int kMaxWindow = 8;
 /// The prompt path: a span's tokens, its chunk of dense rows, the rows one attention launch takes, the shortest span.
@@ -54,13 +64,18 @@ private:
         float *qr, *qrn;                                   // [T][q_lora]
         float *q, *kv, *nope, *qabs, *absorbed, *ao, *vo;  // the attention's rows
         float *iq, *ik, *iw, *scores;                      // the indexer's
-        int32_t *ids, *out_n;                              // [T][top_k], [T]
+        int32_t *ids, *out_n;                              // [n_sel_bufs][T][top_k], [T]
+        int32_t* wids;                                     // a second cycle's attention rows: selection, then window
+        float *cin, *beta;                                 // a cycle's input [T][E] and its gate [T]
         float* work;                                       // the attention's chunk partials
         float *gate, *up, *h;                              // [T][widest MLP]
         float *rlogits, *rweights;
         int32_t* rids;
         std::vector<void*> blocks;
     };
+    void plan_visits();
+    /// Keeps x, a cycle's input, in `in` and writes the cycle's gate of each row into `beta`.
+    bool gate_start(int cycle, const float* x, float* in, float* beta, int T, std::string& err);
     /// The per-token buffers for `rows` rows.
     bool alloc_scratch(Scratch& s, int rows, std::string& err);
     bool alloc_window(std::string& err);
@@ -82,7 +97,7 @@ private:
     bool proj(const DevTensor* w, const float* x, float* y, int T, int N, int K, std::string& err);
     /// y[t][h][N] = w[h] x[t][h][K] for the per-head matrices `w` (GGUF [K, N, H]); x and y rows `ldx`/`ldy` apart.
     bool heads_proj(const DevTensor* w, const float* x, int ldx, float* y, int ldy, int T, int N, int K, std::string& err);
-    bool attention(int layer, int T, int64_t pos, std::string& err);
+    bool attention(const Visit& v, int T, int64_t pos, std::string& err);
     bool indexer(int layer, int T, int64_t pos, std::string& err);
     bool swiglu(int layer, const char* suffix, int ff, float* out, int T, std::string& err);
     bool moe(int layer, int T, std::string& err);
@@ -101,6 +116,8 @@ private:
     uint16_t* latent_ = nullptr;     // [n_layers][context][kRowValues] fp16
     float* keys_ = nullptr;          // [n_full][context][kIndexerDim]
     std::vector<int> key_index_;     // per layer: its key cache, or -1
+    std::vector<Visit> visits_;
+    int n_sel_bufs_ = 1;
     Scratch s_{}, ws_{};             // a window's, a prompt chunk's
     Scratch* cur_ = nullptr;
     void* dq8_ = nullptr;            // q8_1 columns of a product's input
@@ -136,7 +153,8 @@ private:
     int hn_ = 0;                                    // the T they are for
     float *sx_ = nullptr, *snorm_ = nullptr, *sesum_ = nullptr, *srw_ = nullptr;   // the span's rows
     int32_t* srids_ = nullptr;                      // the span's picks
-    int32_t* ssel_ = nullptr;                       // the span's selections, chunk by chunk
+    int32_t* ssel_ = nullptr;                       // the span's selections, buffer by buffer
+    float *scin_ = nullptr, *sbeta_ = nullptr;      // a cycle's input and gate over the span
     int32_t* h_sids_ = nullptr;
     int sel_cap_ = 0;
     // logits and sampling

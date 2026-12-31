@@ -1,5 +1,6 @@
-"""DeepSeek V3.2 style models (GGUF architecture `deepseek32`, as Xing4.1 Flash): MLA attention over the cells a
-lightning indexer selects, a few dense SwiGLU layers, then sigmoid-routed gated experts with a shared expert.
+"""DeepSeek V3.2 style models (GGUF architectures `deepseek32`, as Xing4.1 Flash, and `glm-loop`, as GLM-5.4): MLA
+attention over the cells a lightning indexer selects, a few dense SwiGLU layers, then sigmoid-routed gated experts with
+a shared expert. A `glm-loop` model runs the layers `loop.start` to `loop.end` two times.
 
 Every tensor keeps the GGUF's type: the float tensors in `dense`, the quantized non-expert tensors in `gguf`, the routed
 experts in `experts`, listed by layer id. A layer whose `attention.indexer.types` flag is false has no indexer and uses
@@ -12,8 +13,6 @@ import re
 
 from . import Arch, gguf_stem, register
 
-P = "deepseek32."
-
 ATTN_TENSORS = ("attn_norm", "attn_q_a_norm", "attn_kv_a_norm", "attn_q_a", "attn_q_b", "attn_kv_a_mqa", "attn_k_b",
                 "attn_v_b", "attn_output", "ffn_norm")
 INDEXER_TENSORS = ("indexer.k_norm.weight", "indexer.k_norm.bias", "indexer.proj.weight", "indexer.attn_k.weight",
@@ -23,13 +22,17 @@ MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_exps.weight"
                "ffn_down_exps.weight", "ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight")
 
 
+def prefix(kv: dict) -> str:
+    return kv["general.architecture"] + "."
+
+
 def main_layers(kv: dict) -> int:
-    return int(kv[P + "block_count"]) - int(kv.get(P + "nextn_predict_layers", 0))
+    return int(kv[prefix(kv) + "block_count"]) - int(kv.get(prefix(kv) + "nextn_predict_layers", 0))
 
 
 def indexer_full(kv: dict) -> list[bool]:
     n = main_layers(kv)
-    types = kv.get(P + "attention.indexer.types")
+    types = kv.get(prefix(kv) + "attention.indexer.types")
     return [True] * n if types is None else [bool(x) for x in types[:n]]
 
 
@@ -61,6 +64,7 @@ class MlaDsa(Arch):
 
     def check(self, kv, own):
         from model_sections import ConvertError
+        P = prefix(kv)
         for key in ("block_count", "embedding_length", "attention.head_count", "attention.q_lora_rank",
                     "attention.kv_lora_rank", "attention.key_length", "attention.key_length_mla",
                     "attention.value_length_mla", "rope.dimension_count", "attention.indexer.head_count",
@@ -71,13 +75,22 @@ class MlaDsa(Arch):
             raise ConvertError("the GGUF has no layers besides the drafter's")
         if not indexer_full(kv)[0]:
             raise ConvertError("layer 0 has no indexer, so it has no selection to use")
+        if kv["general.architecture"] == "glm-loop":
+            start, end = int(kv.get(P + "loop.start", 0)), int(kv.get(P + "loop.end", 0))
+            if int(kv.get(P + "loop.count", 0)) != 2 or not 0 <= start < end <= main_layers(kv):
+                raise ConvertError("mladsa runs a loop of two cycles inside the layers")
+            if int(kv.get(P + "attention.sliding_window", 0)) <= 0:
+                raise ConvertError("the loop has no window")
 
     def meta_extra(self, kv, tensors, own):
         from model_sections import ConvertError
         names = set(tensors)
         full = indexer_full(kv)
+        P = prefix(kv)
         lead = int(kv.get(P + "leading_dense_block_count", 0))
         need = ["token_embd.weight", "output_norm.weight"]
+        if kv["general.architecture"] == "glm-loop":
+            need += [f"loop_gate_{c}.{part}" for c in (0, 1) for part in ("weight", "bias")]
         for l in range(main_layers(kv)):
             b = f"blk.{l}."
             need += [b + t + ".weight" for t in ATTN_TENSORS]
@@ -95,4 +108,4 @@ class MlaDsa(Arch):
         return {"arch": self.name, "geometry": geometry}
 
 
-register(MlaDsa(), "deepseek32")
+register(MlaDsa(), "deepseek32", "glm-loop")

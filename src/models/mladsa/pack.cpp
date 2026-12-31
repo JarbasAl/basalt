@@ -80,8 +80,21 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.rms_eps = (float) opt("attention.layer_norm_rms_epsilon", 1e-5);
     g.context_length = (int64_t) opt("context_length", 0);
     g.freq_base = (float) at("rope.freq_base");
-    g.rope_factor = (float) at("rope.scaling.factor");
-    g.orig_ctx = (float) at("rope.scaling.original_context_length");
+    const Json* kind = gj->get("rope.scaling.type");
+    if (kind) {
+        g.rope_factor = (float) at("rope.scaling.factor");
+        g.orig_ctx = (float) at("rope.scaling.original_context_length");
+    }
+    const Json* gk = meta.get("gguf_kv");
+    const Json* source = gk ? gk->get("general.architecture") : nullptr;
+    if (source && source->is_string() && source->s == "glm-loop") {
+        g.idx_pairs = true;
+        g.loop_start = (int) at("loop.start");
+        g.loop_end = (int) at("loop.end");
+        g.window = (int) at("attention.sliding_window");
+        if (at("loop.count") != 2 || g.loop_start < 0 || g.loop_start >= g.loop_end || g.loop_end > g.n_layers || g.window <= 0)
+            missing += " (a loop of two cycles with a window)";
+    }
     g.beta_fast = (float) opt("rope.scaling.yarn_beta_fast", 32);
     g.beta_slow = (float) opt("rope.scaling.yarn_beta_slow", 1);
     // llama.cpp's converter stores the multiplier times 0.1
@@ -93,9 +106,8 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": meta.geometry lacks" + missing;
         return false;
     }
-    const Json* kind = gj->get("rope.scaling.type");
-    if (!kind || !kind->is_string() || kind->s != "yarn") {
-        err = path + ": mladsa runs YaRN rope scaling only";
+    if (kind && (!kind->is_string() || kind->s != "yarn")) {
+        err = path + ": mladsa runs YaRN rope scaling or none";
         return false;
     }
     if (kv_lora != kLatent || rope != kRope || idx_dim != kIndexerDim || g.top_k <= 0 || g.top_k > kMaxSelected) {
@@ -116,7 +128,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": layer 0 needs an indexer";
         return false;
     }
-    if (const Json* gk = meta.get("gguf_kv"))
+    if (gk)
         if (const Json* t = gk->get("tokenizer.ggml.tokens"); t && (int) t->count != g.n_vocab) {
             err = path + ": geometry vocab_size " + std::to_string(g.n_vocab) + " disagrees with the vocabulary's " +
                   std::to_string(t->count) + " tokens";

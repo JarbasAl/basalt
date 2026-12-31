@@ -1,6 +1,6 @@
 // src/models/mladsa/pack.hpp - the mladsa .basalt pack as the loader sees it: geometry, the tensor table and the
 // routed-experts layout, all read from the pack's meta section. meta.geometry carries the whole `deepseek32.*` GGUF block
-// with the prefix stripped. A routed expert's blob is [gate | up | down].
+// with the prefix stripped (`glm-loop.*` for GLM-5.4). A routed expert's blob is [gate | up | down].
 #pragma once
 
 #include "basalt/core/model_file.hpp"
@@ -26,6 +26,10 @@ struct Geometry {
     float freq_base = 1e5f, rope_factor = 1.f, orig_ctx = 0.f, beta_fast = 32.f, beta_slow = 1.f;
     float yarn_log_mul = 1.f;            ///< scales the temperature's log term
     int64_t context_length = 0;
+    int loop_start = 0, loop_end = 0;    ///< the layers that run two times (none: equal)
+    int window = 0;                      ///< the second cycle's window over its own cache
+    bool idx_pairs = false;              ///< the indexer rotates dims (2i, 2i + 1), else (i, i + kRope / 2)
+    int loop_width() const { return loop_end - loop_start; }
     std::vector<uint8_t> full;           ///< per layer: it has an indexer of its own
     int count_full() const {
         int n = 0;

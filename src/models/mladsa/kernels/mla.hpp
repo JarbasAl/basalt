@@ -25,6 +25,7 @@ constexpr int kIndexerDim = 128;
 /// `scaling` says (llama.cpp's rope_yarn arguments).
 struct Rope {
     float freq_base = 1e5f;
+    bool idx_pairs = false;   ///< indexer_rows rotates dims (2i, 2i + 1), else (i, i + kRope / 2)
     kernels::RopeKernelArgs scaling;
 };
 
@@ -53,7 +54,19 @@ size_t attend_work_floats(int T, int H, int n_sel);
 void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
             float* work, cudaStream_t stream);
 
-/// Rows of kIndexerDim: LayerNorm with weight and bias (eps), then the first kRope dims rotated in pairs (i, i + kRope/2)
+/// The rows of a second cycle's attention: out[t] = ids[t][0 .. n_sel) then the `window` positions up to pos0 + t of the
+/// second cycle's cache, `offset` cells behind the first's (-1 before position 0).
+void window_ids(const int32_t* ids, int32_t* out, int n_sel, int window, int64_t offset, int64_t pos0, int T,
+                cudaStream_t stream);
+
+/// beta[t] = sigmoid(w . rms_norm(x[t]) + b), the norm without a weight and with FP32's epsilon; w is fp32 or bf16.
+void loop_beta(const float* x, const float* w, const float* b, float* beta, int T, int E, cudaStream_t stream);
+void loop_beta(const float* x, const uint16_t* w, const float* b, float* beta, int T, int E, cudaStream_t stream);
+
+/// x[t] = in[t] + (x[t] - in[t]) * beta[t] over rows of E.
+void loop_mix(float* x, const float* in, const float* beta, int T, int E, cudaStream_t stream);
+
+/// Rows of kIndexerDim: LayerNorm with weight and bias (eps), then the first kRope dims rotated in pairs (Rope::idx_pairs)
 /// at the row's position. `rows_per_token` rows share position pos0 + t (the query's heads; 1 for keys, with w = null:
 /// no norm).
 void indexer_rows(float* x, const float* w, const float* b, float eps, const Rope& rope, int64_t pos0, int T,
