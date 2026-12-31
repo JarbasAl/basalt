@@ -89,6 +89,7 @@ MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(mode
         !alloc_window(err))
         return;
     std::memset(h_join_, 0, 64);
+    kernels::load_weighted_sum_block();   // moe() queues it behind the join word
     cur_ = &s_;
     std::string why;
     if (!open_prompt_path(why)) {
@@ -547,7 +548,7 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
             kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
         }
         kernels::weighted_sum_block(rp, s.rweights + (size_t) t0 * K, nt, K, E, s.mix + (size_t) t0 * E, stream_);
-        if (cpu && !reading && T <= kBlockTokens) {
+        if (cpu && !reading && T <= kBlockTokens && (ran_sizes_ >> T & 1) != 0) {
             // the sum and the layers that follow are queued behind the word while the pool is still computing; its share
             // ends before the host next waits for the card (finish_pending)
             pend_.on = true;
@@ -613,9 +614,10 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
     }
     const int rows = std::max(1, std::min(logit_rows, T));
     kernels::rms_norm_rows(s.x + (size_t) (T - rows) * E, (const float*) on->ptr, s.normed, rows, E, g.rms_eps, stream_);
-    const bool head_ok = proj(head, s.normed, rows_, rows, n_vocab_, E, err);
+    // the head's kernel depends on the row count and may not be loaded: nothing may hold the stream while it is launched
     finish_pending();
-    if (!head_ok) return false;
+    if (!proj(head, s.normed, rows_, rows, n_vocab_, E, err)) return false;
+    ran_sizes_ |= 1u << T;
     logit_rows_ = rows;
     ran_ = true;
     return ck(cudaGetLastError(), "the forward pass", err);
