@@ -56,7 +56,15 @@ change of the GDP state and writes the state every second token.
 The engine allocates the K/V of the whole context at start, for each chat of `--max-running`. When the context does not fit, the engine
 refuses to start and names the longest one that does.
 
+## Server requests
+
+A request uses the OpenAI or Anthropic form, as for the other models. `enable_thinking` in
+`chat_template_kwargs` turns thinking off. `reasoning_effort` takes `none`, `low` and `medium`; higher values are the default.
+
 ## Speed
+
+The model's contributor (indicozy) measured these numbers, with a faster NVFP4 kernel for windows of 25 to 32 rows. This
+build does not have that kernel, so it can be slower with 25 chats or more.
 
 One RTX 5060 Ti 16 GB at a 150 W limit, the NVFP4 pack, greedy, through `basalt serve`. Tokens per second while every chat writes,
 100-token prompts:
