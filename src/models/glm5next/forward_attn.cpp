@@ -147,12 +147,9 @@ bool GlmForward::kda_attention(int layer, int kda_layer, float* normed, int T, s
 /// order, and the kpool-th is the token being computed - which is why the cache holds kpool-1 rows and why the pending
 /// slot of position g is g % kpool.
 ///
-/// The tail cells are the one place this pass reads more into the reference than the kernels prove. mla_sparse attends
-/// exactly the ids cell_expand emits, and a token that attends nothing is undefined, so tail slot 0 always holds a
-/// token's own cell and the rest hold the cells of its own pool before it (padded with the sentinel). That guarantees
-/// the causal diagonal. cell_expand masks a tail cell whose pool this token already attends, because the pool's own
-/// expansion emitted that cell: attending it twice doubles the weight of the freshest kpool-1 rows, which is most of a
-/// short context and nothing in a long one. Checked against the reference in §5.6.
+/// The tail is the cells of a token's pool while that pool is incomplete. A token that completes a pool has none, and
+/// attends pooled cells only: the pool it completed is one of those the indexer may pick. cell_expand masks a tail cell
+/// whose pool is picked, because the pool's expansion emitted it.
 bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_sel, std::string& err) {
     const int IDD = geo_.idx_dim, KP = geo_.kpool;
     Scratch* s = s_;
@@ -178,11 +175,8 @@ bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_
     if (tail_T_ != T || tail_pos_ != pos) {
         std::vector<int32_t> tail((size_t) std::max(1, pend_slots) * T, kNoCell);
         for (int t = 0; t < T; ++t) {
-            const int64_t gi = pos + t, start = (gi / KP) * KP;
-            for (int sl = 0; sl < pend_slots; ++sl) {
-                const int64_t cell = gi - sl;
-                tail[(size_t) sl * T + t] = cell >= start ? (int32_t) cell : kNoCell;
-            }
+            for (int sl = 0; sl < pend_slots; ++sl)
+                tail[(size_t) sl * T + t] = dsa_tail_cell(pos + t, sl, KP, kNoCell);
         }
         if (!ck(cudaMemcpyAsync(s->tail_idxs, tail.data(), tail.size() * sizeof(int32_t), cudaMemcpyHostToDevice,
                                 session_.stream()), "tail cells", err)) return false;
