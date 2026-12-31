@@ -380,7 +380,10 @@ int ExpertTier::fetch_impl(int layer, Lookup& lk, const Use* use, const int* sta
     const float share = bus_share_[regime].load(std::memory_order_relaxed);
     bool observe = true;
     int left;
-    if (warm) {
+    if (s_.bus_share >= 0.0f) {   // fixed: nothing for finish_cpu to learn
+        left = core::policy::fixed_bus_count(np, nf, s_.bus_share);
+        observe = false;
+    } else if (warm) {
         const bool probe = np > 0 && np + nf >= 2 && (bus_probe_tick_.fetch_add(1, std::memory_order_relaxed) & 7u) == 0;
         const auto split = core::policy::cold_bus_split(np, nf, share, probe);
         left = split.copies;

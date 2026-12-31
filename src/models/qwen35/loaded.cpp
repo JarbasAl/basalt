@@ -690,6 +690,7 @@ bool Loaded::open_tier(const model::LoadRequest& req, core::LoadPlan& reads, std
     s.pool_workers = req.pool_workers;
     s.pool_affinity = req.pool_affinity;
     s.pool_affinity_given = req.pool_affinity_given;
+    s.bus_share = (float) req.bus_share;
     s.expert_profile = req.expert_profile;
     s.lend_segment = 256ull << 20;
     s.claims_per_row = 128;
