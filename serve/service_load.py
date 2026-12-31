@@ -316,7 +316,7 @@ class ServiceLoad:
 
     def grammar_for(self, tools, tool_choice, raw_tools, response_format, parallel: bool = True) -> dict | None:
         """The engine request's `grammar` value (api.grammar.grammar_spec); None when the engine cannot take it."""
-        if not self.grammar_engine:
+        if not self.grammar_engine or tools and not self.dialect.tool_grammar:
             return None
         return grammar_spec(self.grammar, tools, tool_choice, raw_tools, response_format, parallel)
 

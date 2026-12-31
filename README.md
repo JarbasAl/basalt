@@ -174,6 +174,7 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | 262K | none | no | [convert from a GGUF](docs/models/step-3-7-flash.md#pack) | none |
 | [Amazon Ergo](docs/models/ergo.md) | 1M | none | no | [convert from a GGUF](docs/models/ergo.md#pack) | none |
 | [Step 5 Preview](docs/models/step-5-preview.md) | 262K | none | no | [convert from a GGUF](docs/models/step-5-preview.md#pack) | none |
+| [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/minimax-m3-1-flash.md#pack) | none |
 | [Nemotron 3](docs/models/nemotron-3.md) | 262K | MTP, off by default | no | [convert from NVIDIA's checkpoint](docs/models/nemotron-3.md#pack) | [precision](docs/precision/nemotron-3.md) |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
 

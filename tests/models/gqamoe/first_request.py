@@ -1,6 +1,6 @@
 """A short first request returns. A kernel loads at its first launch, and a launch that loads one while the stream waits for the
 host (the experts' join word) never returns. Each case is its own process with a time limit, over tiny packs of Step 3.7,
-Ergo and Step 5 whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no
+Ergo, Step 5 and MiniMax M3 whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no
 other layer uses.
 
     python3 first_request.py BUILD/gqamoe_logits --lib libggml-base.so
@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 import tiny_gguf
+import tiny_minimax_gguf
 
 BASE = dict(layers="SSSFSSSF", window=512, context=8192, dense="Q8_0", output="BF16")
 # the writer's options, the experts a layer holds in RAM beside the file, and the fewest card slots the model takes
@@ -25,6 +26,8 @@ SHAPES = {
              120, 3),
     "step5": (tiny_gguf, dict(BASE, dense_layers=3, head=192, heads_full=64, heads_sliding=8, kv_heads=4, experts_n=352,
                               experts_used=8, rope_full=1e7, indexer=1, rope_dims=64), 175, 15),
+    "minimaxm3": (tiny_minimax_gguf, dict(layers=8, dense_layers=3, experts_n=352, experts_used=8, context=8192, dense="Q8_0",
+                                          output="BF16"), 175, 15),
 }
 
 

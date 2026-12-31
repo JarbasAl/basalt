@@ -19,6 +19,8 @@
 
 #include <cuda_runtime.h>
 
+#include <algorithm>
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -58,6 +60,7 @@ private:
         uint16_t* k = nullptr;   // [cap][n_kv][hd] fp16
         uint16_t* v = nullptr;
         int64_t cap = 0;         // cells; position p lives in cell p % cap
+        uint16_t* idx = nullptr; // a block sparse layer's indexer keys [cap][128] fp16
     };
     /// The model over `T` tokens at positions pos .. pos + T - 1; the last `logit_rows` rows' logits land in `rows_`.
     bool run(const int32_t* tokens, int T, int64_t pos, int logit_rows, std::string& err);
@@ -74,6 +77,8 @@ private:
     /// y[T][N] = x[T][K] . w, `w` the pack tensor [K] x N (GGUF order); `q8_ready`: x is already in dq8_.
     bool proj(const DevTensor* w, const float* x, float* y, int T, int N, int K, std::string& err, bool q8_ready = false);
     bool attention(int layer, const float* normed, float* out, int T, int64_t pos, std::string& err);
+    /// A block sparse layer's heads over the blocks its indexer picks, into cur_->ao; q in cur_->qr, k and v cached.
+    bool sparse_attention(int layer, const float* normed, int T, int64_t pos, std::string& err);
     /// The SwiGLU MLP `ffn_gate`/`ffn_up`/`ffn_down` + `suffix` (dense layers "", shared experts "_shexp").
     bool mlp(int layer, const char* suffix, int width, const float* normed, float* out, int T, std::string& err);
     bool moe(int layer, const float* normed, float* out, int T, std::string& err);
@@ -95,11 +100,13 @@ private:
     // caches
     uint16_t* kv_full_ = nullptr;    // every full layer's K then V
     uint16_t* kv_ring_ = nullptr;    // every sliding layer's
+    uint16_t* kv_index_ = nullptr;   // every block sparse layer's indexer keys
     std::vector<LayerKv> kv_;        // by layer
     uint64_t context_ = 0;
     int64_t end_ = 0;                // the cells written: [0, end_), a sliding layer keeping the last of them
     kernels::RopeSpec rope_full_, rope_sliding_;
     std::unique_ptr<Indexer> indexer_;   // the full layers' sparse attention (Step 5)
+    float* d_inv_freq_ = nullptr;    // the indexer's rotary frequencies
     float* att_scr_ = nullptr;
     int64_t att_full_cells_ = 0, att_sliding_cells_ = 0;
     // scratch

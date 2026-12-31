@@ -38,6 +38,7 @@ const ModelShape kShapes[] = {
     {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, "", "step35"},
     {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, "", "ergo"},
     {"Step-5-Preview", "gqamoe", "step35", 92, 4096, 352, "", "step35"},
+    {"MiniMax-M3.1-Flash", "gqamoe", "minimax-m3", 60, 6144, 128, "", "minimax-m3"},
 };
 // registry:end
 

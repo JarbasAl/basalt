@@ -50,3 +50,7 @@ tier, on one card and one slot, with no published pack and no speed or quality m
 
 Amazon Ergo (`gqamoe`) has the same kind of layers with squared-ReLU experts that have no gate, on one card and one
 slot, with no published pack and no speed or quality measurement; see its [guide](ergo.md).
+
+MiniMax M3.1 Flash (`gqamoe`) is grouped-query attention with block sparse selection in every layer and gated experts
+in the expert tier, on one card and one slot, with no published pack and no speed or quality measurement; see its
+[guide](minimax-m3-1-flash.md).

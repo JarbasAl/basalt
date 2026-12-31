@@ -69,6 +69,8 @@ struct NativeExpertLayout {
     float gate_softcap = 0.0f, up_softcap = 0.0f;
     /// The gated activation is GELU in its tanh form, h = gelu_tanh(g) up, instead of SiLU (not with the limit or the caps).
     bool gelu = false;
+    /// SwiGLU-OAI (cpu/swiglu.hpp) instead (not with the others).
+    bool oai = false;
     /// No gate rows (native_expert_gateless): the blob is [up rows | down rows] and h = relu(u)^2, or relu(c tanh(u / c))^2
     /// with c = relu2_cap when that is > 0 (not with the other activations).
     bool relu2 = false;

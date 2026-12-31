@@ -2,6 +2,7 @@
 #include "models/gqamoe/pack.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name, for what a pack's experts are
+#include "models/gqamoe/kernels/sparse_attn.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -52,10 +53,10 @@ std::vector<float> per_layer(const Json* j, int n) {
     return out;
 }
 
-// The head counts of the layers of kind `k`, which the converter holds equal.
-int heads_of(const std::vector<float>& heads, const std::string& kinds, char k) {
+// The head counts of the layers whose kind is in `k`, which the converter holds equal.
+int heads_of(const std::vector<float>& heads, const std::string& kinds, const char* k) {
     for (size_t l = 0; l < kinds.size(); ++l)
-        if (kinds[l] == k) return (int) heads[l];
+        if (std::string(k).find(kinds[l]) != std::string::npos) return (int) heads[l];
     return 0;
 }
 
@@ -92,7 +93,6 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.n_embd = (int) at("embedding_length");
     g.n_vocab = (int) at("vocab_size");
     g.head_dim = (int) at("attention.key_length");
-    g.window = (int) at("attention.sliding_window");
     g.n_expert = (int) at("expert_count");
     g.n_used = (int) at("expert_used_count");
     g.n_ff_exp = (int) at("expert_feed_forward_length");
@@ -105,32 +105,42 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         g.kinds = j->s;
     else
         missing.emplace_back("layer_kinds");
+    if (g.sparse()) {
+        g.index_heads = (int) at("attention.indexer.head_count");
+        g.index_dim = (int) at("attention.indexer.key_length");
+        g.top_k = (int) at("attention.indexer.top_k");
+        g.block = (int) at("attention.indexer.block_size");
+        g.local_blocks = (int) at("attention.indexer.local_blocks");
+    } else {
+        g.window = (int) at("attention.sliding_window");
+    }
+    if (const Json* j = gj->get("swiglu_oai")) g.oai = j->is_number() && j->num() != 0;
     if (!missing.empty()) {
         err = path + ": meta.geometry lacks";
         for (const std::string& k : missing) err += " " + k + ",";
         err.pop_back();
         return false;
     }
-    if (g.n_layers <= 0 || (int) g.kinds.size() != g.n_layers || g.kinds.find_first_not_of("FS") != std::string::npos) {
+    if (g.n_layers <= 0 || (int) g.kinds.size() != g.n_layers || (g.kinds.find_first_not_of("FS") != std::string::npos && g.kinds.find_first_not_of("B") != std::string::npos)) {
         err = path + ": meta.geometry.layer_kinds '" + g.kinds + "' does not describe " + std::to_string(g.n_layers) + " layers";
         return false;
     }
     // a file that names both rotary widths (Step 5) means them; otherwise llama.cpp's step35: the dimension count (the
     // head width without one) in the sliding layers and half of it in the full ones
     const int rot = (int) opt("rope.dimension_count", g.head_dim);
-    // ergo's full layers do not rotate: a zero-frequency pair is the identity
-    g.full.rot = g.ergo ? 2 : gj->get("rope.dimension_count_swa") ? rot : rot / 2;
+    // ergo's full layers do not rotate: a zero-frequency pair is the identity. MiniMax rotates the whole dimension count
+    g.full.rot = g.ergo ? 2 : g.sparse() || gj->get("rope.dimension_count_swa") ? rot : rot / 2;
     g.sliding.rot = (int) opt("rope.dimension_count_swa", rot);
     g.full.theta = (float) opt("rope.freq_base", 10000.0);
     g.sliding.theta = (float) opt("rope.freq_base_swa", g.full.theta);
     const std::vector<float> heads = per_layer(gj->get("attention.head_count"), g.n_layers);
     const std::vector<float> kvs = per_layer(gj->get("attention.head_count_kv"), g.n_layers);
-    g.full.n_head = heads_of(heads, g.kinds, 'F');
-    g.full.n_head_kv = heads_of(kvs, g.kinds, 'F');
-    g.sliding.n_head = heads_of(heads, g.kinds, 'S');
-    g.sliding.n_head_kv = heads_of(kvs, g.kinds, 'S');
+    g.full.n_head = heads_of(heads, g.kinds, "FB");
+    g.full.n_head_kv = heads_of(kvs, g.kinds, "FB");
+    g.sliding.n_head = heads_of(heads, g.kinds, "S");
+    g.sliding.n_head_kv = heads_of(kvs, g.kinds, "S");
     for (char k : g.kinds) {
-        const Attention& a = k == 'F' ? g.full : g.sliding;
+        const Attention& a = k == 'S' ? g.sliding : g.full;
         if (a.n_head <= 0 || a.n_head_kv <= 0 || a.n_head % a.n_head_kv) {
             err = path + ": the attention heads (" + std::to_string(a.n_head) + " over " + std::to_string(a.n_head_kv) +
                   " KV heads) do not divide";
@@ -150,6 +160,16 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
                          "indexer heads that divide among the KV heads";
             return false;
         }
+    }
+    if (g.sparse() && (g.index_heads != g.full.n_head_kv || g.index_dim != kSparseHead || g.block % 32 || g.block > 1024 ||
+                       g.full.n_head / g.full.n_head_kv > kSparseGroupHeads || g.top_k < 1 || g.top_k > kSparseMaxBlocks ||
+                       g.local_blocks < 0 || g.local_blocks > g.top_k)) {
+        err = path + ": the indexer (" + std::to_string(g.index_heads) + " heads of " + std::to_string(g.index_dim) + ", " +
+              std::to_string(g.top_k) + " blocks of " + std::to_string(g.block) + ", " + std::to_string(g.local_blocks) +
+              " local) is outside what the sparse attention takes: one head of 128 a KV head, at most " +
+              std::to_string(kSparseGroupHeads) + " query heads a KV head, blocks of a multiple of 32 up to 1024, at most " +
+              std::to_string(kSparseMaxBlocks) + " of them";
+        return false;
     }
     g.clamp_exp = per_layer(gj->get("swiglu_clamp_exp"), g.n_layers);
     g.clamp_shexp = per_layer(gj->get("swiglu_clamp_shexp"), g.n_layers);

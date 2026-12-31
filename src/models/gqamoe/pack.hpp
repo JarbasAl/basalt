@@ -39,10 +39,16 @@ struct Geometry {
     int idx_heads = 0, idx_dim = 0, idx_rope = 0, idx_block = 0, idx_top_k = 0;
     float rms_eps = 1e-5f;
     int64_t context_length = 0;
-    std::string kinds;           ///< one letter a layer
+    std::string kinds;           ///< one letter a layer: F full, S sliding, B block sparse (MiniMax M3)
+    /// MiniMax M3's indexer (B layers): one indexer head a KV head, `index_dim` wide; a row attends `top_k` blocks of
+    /// `block` positions, the last `local_blocks` of them always.
+    int index_heads = 0, index_dim = 0, block = 0, top_k = 0, local_blocks = 0;
+    bool oai = false;            ///< SwiGLU-OAI in the MLPs and experts
     std::vector<float> clamp_exp, clamp_shexp;   ///< by layer; 0: none. The dense layers take clamp_shexp.
 
-    const Attention& attention(int l) const { return kinds[(size_t) l] == 'F' ? full : sliding; }
+    const Attention& attention(int l) const { return kinds[(size_t) l] == 'S' ? sliding : full; }
+    bool sparse() const { return kinds.find('B') != std::string::npos; }
+    bool head_gate() const { return !ergo && !sparse(); }   ///< each attention head's output times its gate (Step)
     bool is_moe(int l) const { return moe[(size_t) l]; }
 };
 
