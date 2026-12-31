@@ -5,6 +5,7 @@
 // block scores, the blocks picked and the attention over them.
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
+#include "basalt/platform/clock.hpp"
 #include "models/gqamoe/kernels/indexer.hpp"
 #include "models/gqamoe/kernels/ops.hpp"
 #include "models/gqamoe/kernels/sparse_attn.hpp"
@@ -15,7 +16,6 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
