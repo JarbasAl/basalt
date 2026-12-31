@@ -62,6 +62,10 @@ struct TilePlan {
     int pairs = 0;
     bool packed_xh = false;   ///< NVFP4 xh already holds the rounded input at xh_pos
 };
+/// Whether the tile kernels are built for experts `hidden` wide with `ff` hidden rows (the prompt's grouped products take
+/// every such shape).
+bool tile_shape_supported(int hidden, int ff);
+
 void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows, uint16_t* xh, uint16_t* h, void* stream);
 void down_tile(const Experts& e, const TilePlan& p, const uint16_t* h, float* y, void* stream);
 
