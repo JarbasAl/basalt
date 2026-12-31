@@ -1,6 +1,7 @@
 // src/models/mladsa/session_prompt.cpp - the prompt path: a span of tokens read a layer at a time. The attention and the
 // dense parts run in chunks of kPromptChunk rows through the MMQ products, the routed experts once over the whole span
 // (prefill/expert_prompt.hpp). The caches, the selection and the kernels are the decode window's.
+#include "basalt/log.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/progress.hpp"
@@ -102,8 +103,10 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
                                        (uint64_t) g.n_used * E);
         size_t free_now = 0, total = 0;
         if (spill.experts > 0 && spill.experts * 10 >= spill.total &&
-            core::gpu_mem_info(&free_now, &total) == cudaSuccess && free_now > kFileSpan * token + (1ull << 30))
+            core::gpu_mem_info(&free_now, &total) == cudaSuccess && free_now > kFileSpan * token + (1ull << 30)) {
             span_ = kFileSpan;
+            basalt::log::info("basalt mladsa session", "many experts only in the file: prompt spans of %d tokens", span_);
+        }
     }
     const size_t S = (size_t) span_, K = (size_t) g.n_used, C = kPromptChunk;
     const size_t xq = std::max(mmq::q8_bytes(C, (int64_t) widest),
