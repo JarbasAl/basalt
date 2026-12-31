@@ -5,7 +5,8 @@ sigmoid router with a bias, a shared expert and the next-n block. The packed mat
     python3 tools/convert/glm5next_tiny_gguf.py OUT.gguf --ggml-lib libggml-base.so [--experts mix]
 
 `mix` gives each layer the routed types of Unsloth's UD-IQ3_XXS file (IQ2_S, IQ3_S, IQ4_XS, Q2_K, Q3_K) and IQ3_XXS;
-a type name gives every layer that type.
+a type name gives every layer that type. `--dense F32` keeps the other matrices in fp32, where llama.cpp's CPU
+matches itself exactly; with packed ones its own logits move when the batch is split.
 """
 from __future__ import annotations
 
@@ -41,13 +42,15 @@ SPECIALS = ("<|endoftext|>", "<|user|>", "<|observation|>", "<|assistant|>", "<|
             "</think>", "<|code_prefix|>")
 
 
-def build(out, ggml_lib, experts="mix", seed=11) -> Path:
+def build(out, ggml_lib, experts="mix", seed=11, dense="packed") -> Path:
     rng = np.random.default_rng(seed)
     quant = Quantizer(ggml_lib)
     g = GGUFWriter()
     n_layers = len(KINDS)
 
     def matrix(name, n_in, n_out, type_name="F32", scale=None, n_stack=None):
+        if dense == "F32" and "_exps" not in name:
+            type_name = "F32"
         shape = [n_in, n_out] if n_stack is None else [n_in, n_out, n_stack]
         rows = math.prod(shape[1:])
         x = (rng.standard_normal((rows, n_in)) * (scale or n_in ** -0.5)).astype(np.float32)
@@ -132,14 +135,13 @@ def build(out, ggml_lib, experts="mix", seed=11) -> Path:
             matrix(b + "attn_k_b.weight", QK, KV_LORA, "Q8_0", n_stack=HEADS)
             matrix(b + "attn_v_b.weight", KV_LORA, V, "Q8_0", n_stack=HEADS)
             matrix(b + "attn_output.weight", HEADS * V, E, "Q8_0" if mtp else "Q6_K")
-            if not mtp:
-                vector(b + "indexer.k_norm.weight", IDX_DIM)
-                vector(b + "indexer.k_norm.bias", IDX_DIM, mean=0.0)
-                matrix(b + "indexer.proj.weight", E, IDX_HEADS)
-                matrix(b + "indexer.attn_k.weight", E, IDX_DIM, "Q8_0")
-                matrix(b + "indexer.attn_q_b.weight", Q_LORA, IDX_HEADS * IDX_DIM, "Q8_0")
-                matrix(b + "indexer_compressor_gate.weight", E, IDX_DIM, "Q8_0")
-                matrix(b + "indexer_compressor_ape.weight", IDX_DIM, KPOOL)
+            vector(b + "indexer.k_norm.weight", IDX_DIM)
+            vector(b + "indexer.k_norm.bias", IDX_DIM, mean=0.0)
+            matrix(b + "indexer.proj.weight", E, IDX_HEADS)
+            matrix(b + "indexer.attn_k.weight", E, IDX_DIM, "Q8_0")
+            matrix(b + "indexer.attn_q_b.weight", Q_LORA, IDX_HEADS * IDX_DIM, "Q8_0")
+            matrix(b + "indexer_compressor_gate.weight", E, IDX_DIM, "Q8_0")
+            matrix(b + "indexer_compressor_ape.weight", IDX_DIM, KPOOL)
         if l < DENSE:
             matrix(b + "ffn_gate.weight", E, FF, "Q6_K")
             matrix(b + "ffn_up.weight", E, FF, "Q6_K")
@@ -166,10 +168,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out")
     ap.add_argument("--experts", default="mix", choices=["mix", *BLOCKS])
+    ap.add_argument("--dense", default="packed", choices=["packed", "F32"], help="F32: every matrix but the routed experts in fp32")
     ap.add_argument("--ggml-lib", required=True)
     ap.add_argument("--seed", type=int, default=11)
     a = ap.parse_args()
-    print(build(a.out, a.ggml_lib, a.experts, a.seed))
+    print(build(a.out, a.ggml_lib, a.experts, a.seed, a.dense))
 
 
 if __name__ == "__main__":
