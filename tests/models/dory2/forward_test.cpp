@@ -22,7 +22,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
-#include <chrono>
+#include "basalt/platform/clock.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
