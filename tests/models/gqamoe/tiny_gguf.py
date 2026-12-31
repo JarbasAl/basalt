@@ -56,7 +56,7 @@ def options(**over) -> argparse.Namespace:
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
                            seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
-                           rope_dims=0, indexer=0, sharp=1.0, gating=2)
+                           rope_dims=0, indexer=0, sharp=1.0, gating=2, output="")
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -145,7 +145,7 @@ def write(path, o, quantize=None) -> dict:
 
     dense = o.dense
     put("token_embd.weight", rand((N_VOCAB, n), 1.0), dense)
-    matrix("output.weight", N_VOCAB, n, dense)
+    matrix("output.weight", N_VOCAB, n, o.output or dense)
     norm("output_norm.weight", n)
     if "F" in o.layers:
         put("rope_freqs.weight", 1.0 + 3.0 * rng.random(hd // 2), "F32")
