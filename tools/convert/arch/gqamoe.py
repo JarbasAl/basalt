@@ -18,6 +18,12 @@ SIGMOID = 2
 
 ATTN_TENSORS = ("attn_norm.weight", "attn_q.weight", "attn_k.weight", "attn_v.weight", "attn_q_norm.weight",
                 "attn_k_norm.weight", "attn_gate.weight", "attn_output.weight", "ffn_norm.weight")
+GLOBAL_TENSORS = ("token_embd.weight", "output_norm.weight", "output.weight")
+# the matrices the engine multiplies; BF16 and MXFP8 products take only whole blocks of rows
+PRODUCTS = ("attn_q.weight", "attn_k.weight", "attn_v.weight", "attn_gate.weight", "attn_qkv.weight", "attn_output.weight",
+            "ffn_gate.weight", "ffn_up.weight", "ffn_down.weight", "ffn_gate_shexp.weight", "ffn_up_shexp.weight",
+            "ffn_down_shexp.weight", "output.weight")
+BLOCK_ROWS = {"BF16": 16, "MXFP8": 16}
 DENSE_TENSORS = ("ffn_gate.weight", "ffn_up.weight", "ffn_down.weight")
 MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_shexp.weight", "ffn_up_shexp.weight",
                "ffn_down_shexp.weight")
@@ -51,6 +57,7 @@ class GqaMoe(Arch):
     sampling_kv = {}
     prefix = "step35."
     default_gating = SIGMOID      # a step35 file without the key is sigmoid, as in llama.cpp
+    full_rope = True          # the full layers rotate by the file's llama3 factors
     attn_tensors = ATTN_TENSORS
     dense_tensors = DENSE_TENSORS
     moe_tensors = MOE_TENSORS
@@ -68,6 +75,20 @@ class GqaMoe(Arch):
         n = self.stack(kv)
         for name in [x for x in model.where if x.startswith("blk.") and int(x.split(".")[1]) >= n]:
             del model.where[name]
+        self.present = set(model.where)
+
+    def needed(self, kv: dict) -> list[str]:
+        """Every tensor the engine reads for this GGUF's stack."""
+        need = list(GLOBAL_TENSORS)
+        if self.full_rope and "F" in self.layer_kinds(kv):
+            need.append("rope_freqs.weight")
+        dense = int(kv.get(self.prefix + "leading_dense_block_count", 0))
+        exps = tuple(f"ffn_{r}_exps.weight" for r in self.expert_roles)
+        for l in range(self.stack(kv)):
+            is_dense = l < dense or f"blk.{l}.ffn_up.weight" in self.present
+            layer = self.attn_tensors + (self.dense_tensors if is_dense else self.moe_tensors + exps)
+            need += [f"blk.{l}.{s}" for s in layer]
+        return need
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_up_exps.weight"))
@@ -111,22 +132,23 @@ class GqaMoe(Arch):
             for k in "FS":
                 if len({h for h, c in zip(counts, kinds) if c == k}) > 1:
                     raise ConvertError(f"{P}{key} differs among the {'full' if k == 'F' else 'sliding'} layers")
+        missing = [t for t in self.needed(kv) if t not in self.present]
+        if missing:
+            more = f" and {len(missing) - 8} more" if len(missing) > 8 else ""
+            raise ConvertError(f"the GGUF lacks {', '.join(missing[:8])}{more}")
+
+    def check_tensors(self, tensors):
+        from model_sections import ConvertError
+        for name, t in tensors.items():
+            block = BLOCK_ROWS.get(t.type_name)
+            if block and name.endswith(PRODUCTS) and len(t.shape) == 2 and int(t.shape[1]) % block:
+                raise ConvertError(f"{name} is {t.type_name} with {int(t.shape[1])} rows, and the engine multiplies "
+                                   f"{t.type_name} only in blocks of {block} rows; quantize that tensor to Q8_0")
 
     def meta_extra(self, kv, tensors, own):
-        from model_sections import ConvertError
         P, n = self.prefix, self.stack(kv)
-        names = set(tensors)
         kinds = self.layer_kinds(kv)
-        if "output.weight" not in names or "token_embd.weight" not in names:
-            raise ConvertError("the GGUF has no output.weight and token_embd.weight")
-        for l in range(n):
-            # Step 5's last layer is dense like the leading ones, which no key says
-            need = self.attn_tensors + (self.dense_tensors if f"blk.{l}.ffn_up.weight" in names else self.moe_tensors)
-            for s in need:
-                if f"blk.{l}.{s}" not in names:
-                    raise ConvertError(f"layer {l} has no blk.{l}.{s}")
-        indexed = _indexed_layers(names, kinds)
-        self.check_rope(kinds, names)
+        indexed = _indexed_layers(set(tensors), kinds)
         geometry = {k[len(P):]: (v[:n] if isinstance(v, list) else v) for k, v in kv.items() if k.startswith(P)}
         geometry["block_count"] = n
         geometry["layer_kinds"] = kinds
@@ -136,17 +158,13 @@ class GqaMoe(Arch):
             geometry.update(INDEXER)
         return {"arch": self.name, "geometry": geometry}
 
-    def check_rope(self, kinds: str, names: set) -> None:
-        from model_sections import ConvertError
-        if "F" in kinds and "rope_freqs.weight" not in names:
-            raise ConvertError("the full layers' rope_freqs.weight (the llama3 rope factors) is missing")
-
 
 class Ergo(GqaMoe):
     """Amazon Ergo."""
 
     prefix = "ergo."
     default_gating = 0
+    full_rope = False         # the full layers do not rotate
     expert_roles = ("up", "down")
     attn_tensors = ("attn_norm.weight", "attn_qkv.weight", "attn_q_norm.weight", "attn_k_norm.weight",
                     "attn_output.weight", "post_attention_norm.weight", "attn_resid_scale.weight", "ffn_norm.weight",
@@ -154,9 +172,6 @@ class Ergo(GqaMoe):
     dense_tensors = ("ffn_up.weight", "ffn_down.weight")
     moe_tensors = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_post_exp_norm.weight", "ffn_up_shexp.weight",
                    "ffn_down_shexp.weight", "ffn_post_shexp_norm.weight")
-
-    def check_rope(self, kinds, names):
-        pass                  # the full layers do not rotate
 
 
 register(GqaMoe(), "step35")
