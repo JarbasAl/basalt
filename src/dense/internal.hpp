@@ -161,6 +161,8 @@ struct SplitHand {
     size_t first_tap = 0;          ///< the first of them among the drafter's target layers
 };
 
+class TieredExperts;
+
 class Model {
 public:
     Geometry g;
@@ -210,6 +212,7 @@ public:
     // next window waits for them before it writes those rows again (rec_wait), the commits themselves run side by side
     std::vector<cudaEvent_t> commit_ev;
     size_t commit_n = 0;
+    std::unique_ptr<TieredExperts> tiered;       // routed experts that do not all fit on the card (null: none)
     std::unique_ptr<vision::Mmproj> mmproj;
     std::unique_ptr<vision::CudaEncoder> encoder;
     BlockDrafter bd_dec;                         // the block drafter as decode windows run it (its products in Q8 planes)

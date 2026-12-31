@@ -10,7 +10,9 @@
 #pragma once
 
 #include "basalt/model/batch_rows.hpp"
+#include "basalt/core/expert_tier_spec.hpp"
 #include "basalt/core/kv_floor.hpp"
+#include "basalt/core/loader.hpp"
 #include "basalt/core/model_file.hpp"
 #include "basalt/model/multi_gpu.hpp"
 #include "basalt/kernels/dense_ops.hpp"
@@ -69,6 +71,7 @@ struct Layer {
     const uint16_t* router = nullptr;
     const uint8_t* experts = nullptr;
     const unsigned long long* expert_blobs = nullptr;   ///< device [moe_experts]: each expert's blob address (moe_plan's)
+    int tier_layer = -1;   ///< this layer's routed experts are the expert tier's layer (open_expert_tier), `experts` null
 };
 
 /// The drafter layer a pack may carry (multi-token prediction): fc(concat(norm_e(embed(next)), norm_h(hidden))),
@@ -180,6 +183,11 @@ ModelPtr make_model(const Geometry& g, const Weights& w, const Options& o, std::
 /// (the block drafter's planes and copies).
 bool attach_drafter(Model& m, std::string& err);
 std::unique_ptr<model::ModelSession> make_session(Model& m, std::string& err);
+/// Routed experts that do not all fit on the card (the layers with Layer::tier_layer): the expert tier sized from what the
+/// card has left, after every session is made (one card, no KV pool); its reads join `reads`.
+bool open_expert_tier(Model& m, core::ExpertTierSpec spec, core::LoadPlan& reads, std::string& err);
+/// Once the experts have landed: core::ExpertTier::attach.
+bool attach_expert_tier(Model& m, std::string& err);
 /// With the KV pool, once every session is made: the prompt workspaces placed, then the pool sized from the device memory
 /// left past `reserve` bytes and the spare the batch windows' graphs take; it holds one session of the whole context and the
 /// floor --kv-pool asks for the slots asked (kv_floor_shape) beside their graphs, or fails (core::kv_pool_context_refusal,
