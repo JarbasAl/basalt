@@ -95,7 +95,9 @@ def build(out, ggml_lib, seed=11) -> Path:
         if kind == 0:
             for p in ("q", "k", "v"):
                 matrix(f"{b}attn_{p}.weight", E, d_inner, "Q8_0")
-                matrix(f"{b}ssm_conv1d_{p}.weight", CONV, 1, scale=0.5, n_stack=d_inner)
+                taps = (0.5 * rng.standard_normal((d_inner, CONV))).astype(np.float32)
+                # the release file keeps the fourth dimension
+                g.add_raw(f"{b}ssm_conv1d_{p}.weight", [CONV, 1, d_inner, 1], "F32", taps.tobytes())
             matrix(b + "attn_output.weight", d_inner, E, "Q8_0")
             matrix(b + "ssm_a", 1, HEADS, scale=1.0)
             vector(b + "ssm_dt.bias", d_inner, mean=-3.0, std=1.0)
