@@ -1,6 +1,6 @@
 // tests/models/gqamoe/logits.cpp - the logits a pack gives for token ids, for the comparison with llama.cpp.
 //
-//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--before OTHER.txt]
+//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--before OTHER.txt]
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
@@ -79,15 +79,17 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind|repeat [--context N] [--expert-cache N] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|rewind|repeat [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
-    int expert_cache = 0;
+    int expert_cache = 0, expert_ram = -1, expert_vram = -1;
     std::string before, then;
     for (int i = 5; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--context") context = std::atoll(argv[i + 1]);
         else if (a == "--expert-cache") expert_cache = std::atoi(argv[i + 1]);
+        else if (a == "--expert-ram") expert_ram = std::atoi(argv[i + 1]);
+        else if (a == "--expert-vram") expert_vram = std::atoi(argv[i + 1]);
         else if (a == "--before") before = argv[i + 1];
         else if (a == "--then") then = argv[i + 1];
         else require(false, "unknown option " + a);
@@ -105,6 +107,8 @@ int main(int argc, char** argv) {
     request.max_context = context;
     request.sessions = 1;
     request.expert_cache = expert_cache;
+    request.diag_tier_ram = expert_ram;   // experts a layer holds in RAM, the rest read from the file
+    request.diag_tier_vram = expert_vram;
     request.diag_tier_frozen = expert_cache > 0;
     require(program::parse_gpu_mode("", request.gpus.mode, err), err);
     model::GpuCards::Card card;

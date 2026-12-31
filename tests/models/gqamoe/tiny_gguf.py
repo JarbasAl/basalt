@@ -57,7 +57,7 @@ def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(arch="step35", layers="FSSSFS", dense_layers=2, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
-                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0)
+                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, output="")
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -137,7 +137,7 @@ def write(path, o, quantize=None) -> dict:
 
     dense = o.dense
     put("token_embd.weight", rand((N_VOCAB, n), 1.0), dense)
-    matrix("output.weight", N_VOCAB, n, dense)
+    matrix("output.weight", N_VOCAB, n, o.output or dense)
     norm("output_norm.weight", n)
     if "F" in o.layers and not ergo:
         put("rope_freqs.weight", 1.0 + 3.0 * rng.random(hd // 2), "F32")
