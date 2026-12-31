@@ -16,7 +16,7 @@ Text only: the vision encoder is not ported.
   takes 4, normalized weights scaled by 2.0, and one shared expert (3,072 wide).
 - All MLPs and experts use SwiGLU-OAI: `min(g, 7) sigmoid(1.702 min(g, 7)) (clamp(u, -7, 7) + 1)`.
 
-The KV cache and the indexer keys are FP16 and hold the whole context. Set `--context`: the file states 1,048,576
+The KV cache and the indexer keys are FP16 and hold the whole context. Set `--max-context`: the file states 1,048,576
 positions, and each position uses 135 KB of card memory for the 60 layers (4.5 GB for 32,768 positions).
 
 ## Pack
@@ -32,7 +32,7 @@ The converter keeps the file's tensors as they are. The router and indexer tenso
 ## Running
 
 ```sh
-basalt serve --model MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --context 32768
+basalt serve --model MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --max-context 32768
 ```
 
 - One card (`--gpu-mode` peer and split are refused) and one conversation slot.
