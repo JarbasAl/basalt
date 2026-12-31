@@ -39,6 +39,9 @@ MIXED_WEIGHTS = {"token_embd": "Q4_K", "output": "Q8_0", "attn_k_b": "Q8_0", "in
 BIAS_STD = 0.05                      # of the router's selection bias; 0 and another TOPK_IDX make a parity control
 SPECIALS = ("<_start>", "<_end>", "<_pad>", "<_user>", "<_bot>", "<_system>", "<_sep>", "<_observation>",
             "<think>", "</think>", "<tool_call>", "</tool_call>")
+# the names GLM-5.4's adapter looks up, at the same ids
+LOOP_SPECIALS = ("<sop>", "<|endoftext|>", "[MASK]", "<|user|>", "<|assistant|>", "<|system|>", "<eop>",
+                 "<|observation|>", "<think>", "</think>", "<tool_call>", "</tool_call>")
 BLOCKS = {"Q8_0": (32, 34), "Q4_K": (256, 144), "Q6_K": (256, 210), "IQ1_M": (256, 56), "IQ2_XXS": (256, 66),
           "IQ2_XS": (256, 74), "IQ2_S": (256, 82), "IQ3_XXS": (256, 98), "IQ3_S": (256, 110)}
 
@@ -86,6 +89,7 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
     full = LOOP_FULL if loop else FULL
     n_layers, P = len(full), arch + "."
     q_lora = 256 if loop else Q_LORA          # Q6_K takes rows in blocks of 256
+    nope, v_dim = (192, 256) if loop else (NOPE, V)          # GLM-5.4's query and value widths per head
 
     def matrix(name, n_in, n_out, type_name=None, scale=None, n_stack=None):
         if type_name is None:
@@ -111,20 +115,24 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
                        ("leading_dense_block_count", LEAD), ("vocab_size", VOCAB),
                        ("attention.q_lora_rank", q_lora), ("attention.kv_lora_rank", KV_LORA),
                        ("attention.key_length", KV_LORA + ROPE), ("attention.value_length", KV_LORA),
-                       ("attention.key_length_mla", NOPE + ROPE), ("attention.value_length_mla", V),
+                       ("attention.key_length_mla", nope + ROPE), ("attention.value_length_mla", v_dim),
                        ("rope.dimension_count", ROPE),
-                       ("nextn_predict_layers", 0), ("attention.indexer.head_count", IDX_HEADS),
+                       ("attention.indexer.head_count", IDX_HEADS),
                        ("attention.indexer.key_length", IDX_DIM), ("attention.indexer.top_k", TOPK_IDX)):
         g.add(P + key, value, "u32")
     for key, value in (("attention.layer_norm_rms_epsilon", 1e-5), ("expert_weights_scale", 2.5),
                        ("attention.layer_norm_epsilon", 1e-6)):
         g.add(P + key, value, "f32")
-    if loop:
+    if loop:          # as GLM-5.4's file has them: no nextn_predict_layers, and MRope sections that nothing reads
+        g.add(P + "rope.dimension_sections", [8, 12, 12, 0])
+        for key in ("expert_group_count", "expert_group_used_count"):
+            g.add(P + key, 1, "u32")
         g.add(P + "rope.freq_base", 8000000.0, "f32")
         for key, value in (("loop.start", LOOP_START), ("loop.end", LOOP_END), ("loop.count", 2),
                            ("attention.sliding_window", WINDOW)):
             g.add(P + key, value, "u32")
     else:
+        g.add(P + "nextn_predict_layers", 0, "u32")
         for key, value in (("rope.freq_base", 100000.0), ("rope.scaling.factor", 32.0),
                            ("rope.scaling.yarn_beta_fast", 32.0), ("rope.scaling.yarn_beta_slow", 1.0),
                            ("rope.scaling.yarn_log_multiplier", 0.1)):
@@ -135,8 +143,9 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
     g.add(P + "attention.indexer.types", full)
 
     byte_chars = bytes_to_unicode()
-    tokens = [byte_chars[b] for b in range(256)] + list(SPECIALS)
-    types = [1] * 256 + [3] * len(SPECIALS)
+    specials = LOOP_SPECIALS if loop else SPECIALS
+    tokens = [byte_chars[b] for b in range(256)] + list(specials)
+    types = [1] * 256 + [3] * len(specials)
     tokens += [f"<unused{i}>" for i in range(VOCAB - len(tokens))]
     types += [5] * (VOCAB - len(types))
     g.add("tokenizer.ggml.model", "gpt2")
@@ -162,11 +171,11 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
         for name, n in (("attn_norm", E), ("attn_q_a_norm", q_lora), ("attn_kv_a_norm", KV_LORA), ("ffn_norm", E)):
             vector(b + name + ".weight", n)
         matrix(b + "attn_q_a.weight", E, q_lora)
-        matrix(b + "attn_q_b.weight", q_lora, HEADS * (NOPE + ROPE))
+        matrix(b + "attn_q_b.weight", q_lora, HEADS * (nope + ROPE))
         matrix(b + "attn_kv_a_mqa.weight", E, KV_LORA + ROPE)
-        matrix(b + "attn_k_b.weight", NOPE, KV_LORA, n_stack=HEADS)
-        matrix(b + "attn_v_b.weight", KV_LORA, V, n_stack=HEADS)
-        matrix(b + "attn_output.weight", HEADS * V, E)
+        matrix(b + "attn_k_b.weight", nope, KV_LORA, n_stack=HEADS)
+        matrix(b + "attn_v_b.weight", KV_LORA, v_dim, n_stack=HEADS)
+        matrix(b + "attn_output.weight", HEADS * v_dim, E)
         if full[l]:
             vector(b + "indexer.k_norm.weight", IDX_DIM)
             vector(b + "indexer.k_norm.bias", IDX_DIM, mean=0.0)

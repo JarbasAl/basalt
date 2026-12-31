@@ -83,3 +83,25 @@ The default context is 32,768 tokens (4 GiB).
 
 The limits are those of [Xing4.1 Flash](xing41.md#limits). The prompt path is necessary: the card multiplies the Q6_K
 per-head matrices (`attn_v_b`) with the same products.
+
+## Parity
+
+`tools/convert/mladsa_tiny_gguf.py --arch glm-loop` makes a small random model with the loop: 10 layers, width 512,
+the query and value widths of GLM-5.4, a loop of layers 4 to 7, a window of 16, 32 experts. The engine was compared
+with llama.cpp (CPU, fp32 caches) on it. The differences of layer outputs are relative, for 100 tokens.
+
+| Compared | Result |
+| --- | --- |
+| F32 matrices, expert outputs zero: the output of each of the 14 layer visits, windows and prompt path | at most 4e-4 |
+| The same file: log-probabilities of the top 8, mean and largest difference | 1.5e-4, 7e-4 |
+| 700 tokens, expert outputs zero, the indexer selects every cell, windows and prompt path | mean 9e-5, largest 7e-4 |
+| Control: llama.cpp with a window that holds the whole context | mean 0.042, largest 0.42 |
+| The first MoE layer with IQ1_M, IQ2_XXS, IQ2_S, IQ3_XXS or IQ3_S experts, on the card and in RAM | 1e-2 |
+| The tensor types of the `IQ2_M` file, each layer against llama.cpp on the same weights in F32 | median 1e-2 at layer 0 for both; at each layer the median of the engine is at most that of llama.cpp |
+
+The activations are rounded differently in the quantized products, and the difference grows with the layers of a
+random model. A token also takes another selected cell or expert where two scores are almost equal. With the
+experts of the real types, the final log-probabilities of such a model do not agree, in the engine or in llama.cpp.
+No real weights were run.
+
+The `mladsa_parity` test compares the loop's kernels with a CPU reference.
