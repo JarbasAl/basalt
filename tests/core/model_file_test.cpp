@@ -257,6 +257,12 @@ int main() {
               "filter only top-level keys after unescaping, keeping the last duplicate");
         const std::string bad = R"({"end":2,"skip":[1,]})";
         check(!parse_json(bad.data(), bad.size(), j, jerr, keep), "filtered values still validate");
+        std::string layers = "{\"types\":[";
+        for (int l = 0; l < 200; ++l) layers += l ? ",false" : "true";
+        layers += "]}";
+        check(parse_json(layers.data(), layers.size(), j, jerr) && j.get("types")->count == 200 &&
+                  j.get("types")->items.size() == 200,
+              "a per-layer array is kept whole: " + jerr);
         const std::string jtxt =
             R"({"u64_max":18446744073709551615,"u64_over":18446744073709551616,)"
             R"("i64_min":-9223372036854775808,"i64_under":-9223372036854775809,"neg_zero":-0})";
