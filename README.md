@@ -19,6 +19,25 @@ Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakY
 
 Installing a release for the first time? Follow the [step-by-step installation guide](docs/install.md).
 
+## What changed in this fork
+
+This repository is TigreGotico's fork of [jesdga95/basalt](https://github.com/jesdga95/basalt). It runs more models than the original
+and follows the original's `main`. The original project does not support this fork: report a problem that you see here in
+[this repository's issues](https://github.com/TigreGotico/my-basalt/issues).
+
+| Change | What it does | Origin |
+|---|---|---|
+| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs on several cards, or on one card with 2-bit or 3-bit experts from a GGUF | blublub, operantboog and Aurélien Amsellem ([#4503](https://github.com/jesdga95/basalt/pull/4503)); one-card support by this fork |
+| [Flint 1.1](docs/models/flint.md) | Runs the model from an NVFP4 GGUF, with experts on the card or in RAM | this fork |
+| [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
+| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads on prompts of more than about 2,000 tokens | this fork ([#5](https://github.com/TigreGotico/my-basalt/pull/5)) |
+
+Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
+[Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
+
+The releases and the commands below that name `jesdga95/basalt` give the original, without these changes. For this fork,
+[build from source](#build-from-source) from `https://github.com/TigreGotico/my-basalt`, branch `dev`.
+
 ## Requirements
 
 - Linux x86-64 with AVX2, or Windows 10 1903+ x64, with an NVIDIA Blackwell GPU (compute capability 12.0) ([platforms](docs/platforms.md)).
