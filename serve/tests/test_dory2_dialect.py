@@ -1,5 +1,6 @@
 """The Dory 2.0 dialect: the release's ChatML template rendered with the server's effort switches, the shared Qwen
 parser reading its calls, and the architecture's place in the registry. Text only: no engine, no pack."""
+import sys
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,9 @@ from serve.models import dialect_for
 from serve.models.dory2 import Dory2
 from serve.models.qwen import Qwen
 from serve.util.text import IM_END
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import tokenizer  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TEMPLATE = (FIXTURES / "dory2_chat_template.jinja").read_text(encoding="utf-8")
@@ -93,3 +97,11 @@ class Parser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_server_tokenizer_splits_as_the_release_does():
+    """The server encodes with tools/tokenizer.py: one digit a piece and no contraction suffix, not the Qwen3.5 split."""
+    vocab = ["a", "1", "2", "3", "12", "123"]
+    tok = tokenizer.Tokenizer(vocab, ["1 2", "12 3"], pre="dory2")
+    assert tok._split("HeLLo 12") == ["He", "LLo", " ", "1", "2"]
+    assert tok.ignore_merges
