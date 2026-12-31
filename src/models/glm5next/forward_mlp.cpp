@@ -212,8 +212,13 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
         const auto gpu_share = [&](ExpertPlan& pl, int ngroups, int nentries, void* dev_plan) {
             put_words(&pl, dev_plan, kPlanWords, session_.stream());
             const ExpertPlan* dp = (const ExpertPlan*) dev_plan;
-            kernels::native_expert_grouped_clamped(L, clamp_exp, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok, ngroups,
-                                                   nentries, x_q8_, ex_scr_, ex_rows_, session_.stream());
+            // the clamped launcher takes 0 as a limit of 0: an unclamped layer (bailingmoe3's lower ones) has its own
+            if (clamp_exp > 0.f)
+                kernels::native_expert_grouped_clamped(L, clamp_exp, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok, ngroups,
+                                                       nentries, x_q8_, ex_scr_, ex_rows_, session_.stream());
+            else
+                kernels::native_expert_grouped(L, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok, ngroups, nentries, x_q8_,
+                                               ex_scr_, ex_rows_, session_.stream());
         };
         ExpertPlan held{}, fetched{};
         int ngh = 0, neh = 0, ngf = 0, nef = 0;
