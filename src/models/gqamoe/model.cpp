@@ -1,5 +1,6 @@
 // src/models/gqamoe/model.cpp - loads a gqamoe pack onto the GPU and opens the expert tier, then makes one session.
 #include "basalt/kernels/cpu/exl3_cpu.hpp"
+#include "basalt/prefill/expert_prompt.hpp"
 #include "models/gqamoe/model.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name
@@ -269,6 +270,7 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
     s.peer_reserve_mib = req_.peer_reserve_mib;
     s.expert_cache = req_.expert_cache;
     s.resident_budget = req_.resident_budget;
+    s.file_stage_places = prefill::kPromptStageExperts;
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;

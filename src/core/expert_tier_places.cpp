@@ -1,5 +1,6 @@
 // src/core/expert_tier_places.cpp - the places of a layer's RAM experts: where each one is, and the free ones that the homes
 // leaving a card go to.
+#include "basalt/core/expert_file_stage.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/ram_classes.hpp"
 #include "basalt/log.hpp"
@@ -263,6 +264,18 @@ uint64_t ExpertTier::blob_bytes_at(int layer, int e) const {
     if (!lay.expert_bytes.empty() && lay.n_layers == n_layers_ && lay.has_per_expert(layer))
         return lay.blob_size(layer, e);
     return el.blob_bytes;
+}
+
+uint64_t ExpertTier::max_blob_bytes() const {
+    uint64_t most = 0;
+    for (int l = 0; l < n_layers_; ++l)
+        if (s_.layers[(size_t) l].blob_bytes)
+            for (int e = 0; e < n_expert_; ++e) most = std::max(most, blob_bytes_at(l, e));
+    return most;
+}
+
+uint64_t ExpertTier::stage_ram() const {
+    return s_.file_stage_places ? ExpertFileStage::bytes(max_blob_bytes(), s_.file_stage_places) : 0;
 }
 
 uint64_t ExpertTier::blob_rel_off_at(int layer, int e) const {

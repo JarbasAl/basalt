@@ -128,27 +128,38 @@ bool ExpertPrompt::init(int tokens, std::string& err) {
     return cudaDeviceSynchronize() == cudaSuccess;
 }
 
-bool ExpertPrompt::stage_expert(core::ExpertTier& tier, int layer, int e, Stage& s, int q, std::string& err) {
+bool ExpertPrompt::stage_set(core::ExpertTier& tier, int layer, const int* experts, int nb, Stage& s, std::string& err) {
     const Layer& el = s_.layers[(size_t) layer];
     const kernels::NativeExpertLayout& L = el.layout;
-    uint8_t* dst = s.blobs + stride_ * (size_t) q;
-    const core::ExpertTier::Source src = tier.locate(layer, e);
-    cudaError_t ce;
-    if (src.dev) {
-        ce = cudaMemcpyAsync(dst, src.dev, el.blob_bytes, cudaMemcpyDeviceToDevice, copy_);
-    } else if (src.pinned) {
-        ce = cudaMemcpyAsync(dst, src.pinned, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
-    } else if (const uint8_t* hb = tier.host_blob(layer, e)) {
-        ce = cudaMemcpyAsync(dst, hb, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
-    } else {
-        err = std::string(s_.area) + " prompt: expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " has no copy";
-        return false;
+    cudaError_t ce = cudaSuccess;
+    std::vector<std::pair<int, uint8_t*>> from_file;
+    for (int q = 0; q < nb && ce == cudaSuccess; ++q) {
+        const int e = experts[q];
+        uint8_t* dst = s.blobs + stride_ * (size_t) q;
+        const core::ExpertTier::Source src = tier.locate(layer, e);
+        if (src.dev) {
+            ce = cudaMemcpyAsync(dst, src.dev, el.blob_bytes, cudaMemcpyDeviceToDevice, copy_);
+        } else if (src.pinned) {
+            ce = cudaMemcpyAsync(dst, src.pinned, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
+        } else if (tier.file_only(layer, e)) {
+            from_file.emplace_back(e, dst);
+        } else if (const uint8_t* hb = tier.host_blob(layer, e)) {
+            ce = cudaMemcpyAsync(dst, hb, el.blob_bytes, cudaMemcpyHostToDevice, copy_);
+        } else {
+            err = std::string(s_.area) + " prompt: expert " + std::to_string(e) + " of layer " + std::to_string(layer) +
+                  " has no copy";
+            return false;
+        }
     }
+    if (ce == cudaSuccess && !files_.copy(tier, layer, from_file, kPromptStageExperts, copy_, err)) return false;
     const size_t down_end = L.down_off + (size_t) L.n_embd * L.d_row;
-    if (ce == cudaSuccess && el.gu_type == kNvfp4)
-        ce = cudaMemcpyAsync(s.tails + 4 * q, dst + L.bytes - kernels::cpu::kNvfp4Tail, kernels::cpu::kNvfp4Tail,
-                             cudaMemcpyDeviceToDevice, copy_);
-    if (ce == cudaSuccess) ce = cudaMemsetAsync(dst + down_end, 0, stride_ - down_end, copy_);
+    for (int q = 0; q < nb && ce == cudaSuccess; ++q) {
+        uint8_t* dst = s.blobs + stride_ * (size_t) q;
+        if (el.gu_type == kNvfp4)
+            ce = cudaMemcpyAsync(s.tails + 4 * q, dst + L.bytes - kernels::cpu::kNvfp4Tail, kernels::cpu::kNvfp4Tail,
+                                 cudaMemcpyDeviceToDevice, copy_);
+        if (ce == cudaSuccess) ce = cudaMemsetAsync(dst + down_end, 0, stride_ - down_end, copy_);
+    }
     if (ce != cudaSuccess) {
         err = std::string(s_.area) + " prompt: staging an expert: " + cudaGetErrorString(ce);
         return false;
@@ -259,8 +270,7 @@ bool ExpertPrompt::routed(core::ExpertTier& tier, int layer, int T, const float*
         }
         Stage& s = stage_[launch_++ % kPromptStages];
         cudaEventSynchronize(s.done);   // its blobs, tails and pinned bounds are free
-        for (int q = 0; q < nb; ++q)
-            if (!stage_expert(tier, layer, experts[b0 + (size_t) q], s, q, err)) return false;
+        if (!stage_set(tier, layer, experts.data() + b0, nb, s, err)) return false;
         cudaEventRecord(s.copied, copy_);
         s.host[0] = 0;
         for (int q = 0; q < nb; ++q) s.host[q + 1] = s.host[q] + (int32_t) n_rows(experts[b0 + (size_t) q]);

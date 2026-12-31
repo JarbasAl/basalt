@@ -279,6 +279,13 @@ public:
     const uint8_t* pinned_blob(int layer, int e) const;
     /// The expert's bytes in the RAM tier, page-locked or not; null when it is not there (the mapped file's are not).
     const uint8_t* ram_blob(int layer, int e) const;
+    /// For core::ExpertFileStage: whether only the pack file holds (layer, e) on the host side, where it is in the file
+    /// and its exact bytes, the largest blob, and a reader of that file.
+    bool file_only(int layer, int e) const { return !ram_blob(layer, e) && host_blob(layer, e); }
+    uint64_t blob_off_at(int layer, int e) const;
+    uint64_t blob_bytes_at(int layer, int e) const;
+    uint64_t max_blob_bytes() const;
+    bool open_file_reads(core::FileReads& reads, std::string& err) const { return reads.open(s_.path, s_.fd, err); }
     /// The first second card (null without any): for "is there a second card" questions; per-layer work takes peer_for.
     core::PeerExperts* peer() const { return peers_.empty() ? nullptr : peers_[0].get(); }
     /// The second card that holds `layer`'s second-card homes (each card owns a block of layers), or null.
@@ -518,10 +525,10 @@ private:
     bool has_per_expert(int layer) const;
     /// The layer's exact expert bytes: the sum of a v8 layer's per-expert sizes, else the slot size times the count.
     uint64_t layer_bytes(int layer) const;
-    /// The blob's exact bytes, relative offset inside the layer, and absolute offset in the pack file.
-    uint64_t blob_bytes_at(int layer, int e) const;
+    /// The blob's relative offset inside the layer.
     uint64_t blob_rel_off_at(int layer, int e) const;
-    uint64_t blob_off_at(int layer, int e) const;
+    /// The page-locked bytes of the spec's file stage (0 without one).
+    uint64_t stage_ram() const;
     /// RAM place `place` of `layer`, and the place of pinned expert `e`.
     uint8_t* place_ptr(int layer, int place) const;
     uint8_t* ram_ptr(int layer, int e) const { return place_ptr(layer, ram_idx_[(size_t) layer * n_expert_ + e]); }
