@@ -1,11 +1,11 @@
 # src/models/gqamoe/gqamoe.cmake - ordinary attention with many routed experts (Step 3.7 Flash): the model library, its
 # kernels and unit tests. Included from cmake/model_libs.cmake under `if(BASALT_MODEL_GQAMOE)`.
 add_library(model_gqamoe STATIC src/models/gqamoe/adapter.cpp src/models/gqamoe/pack.cpp src/models/gqamoe/model.cpp
-                                src/models/gqamoe/session.cpp src/models/gqamoe/session_head.cpp
+                                src/models/gqamoe/session.cpp src/models/gqamoe/session_head.cpp src/models/gqamoe/indexer.cpp
                                 src/models/gqamoe/session_ergo.cpp
-                                src/models/gqamoe/kernels/ops.cu)
+                                src/models/gqamoe/kernels/ops.cu src/models/gqamoe/kernels/indexer.cu)
 target_include_directories(model_gqamoe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
-target_link_libraries(model_gqamoe PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
+target_link_libraries(model_gqamoe PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq window_gemm ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the model's own kernels and the given-frequency rotation against references (GPU)
   add_executable(gqamoe_ops_parity tests/models/gqamoe/ops_parity.cpp)

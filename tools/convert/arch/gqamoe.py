@@ -4,7 +4,8 @@ Every layer has grouped-query attention with a head gate and RMS-normed query an
 context, the sliding ones the last `sliding_window` positions. The first `leading_dense_block_count` layers have a dense
 SwiGLU MLP, the others gated experts with a sigmoid router and one shared expert. Tensors keep the GGUF's types; the routed
 experts go to `experts` as [gate | up | down] blobs. The multi-token-prediction blocks after the stack are left out, and
-`meta.geometry.dropped_mtp_layers` records how many.
+`meta.geometry.dropped_mtp_layers` records how many. Step 5 Preview is `step35` too: a sparse indexer in its full layers
+and a dense last layer.
 
 Ergo has no head gate (one combined `attn_qkv` weight), a norm and a residual scale after each sublayer, squared-ReLU
 MLPs without a gate and a norm after each expert and after the shared one; its experts are [up | down] blobs.
@@ -20,15 +21,36 @@ ATTN_TENSORS = ("attn_norm.weight", "attn_q.weight", "attn_k.weight", "attn_v.we
 DENSE_TENSORS = ("ffn_gate.weight", "ffn_up.weight", "ffn_down.weight")
 MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_shexp.weight", "ffn_up_shexp.weight",
                "ffn_down_shexp.weight")
+# The sparse indexer of the full layers (Step 5): the GGUF carries no key for its numbers, which are StepFun's config.
+# proj is F32 and the other projections BF16; attn_ssmax_s is at its initial value and the released code does not use it.
+INDEXER_TENSORS = ("indexer.q_proj.weight", "indexer.k_proj.weight", "indexer.z_proj.weight", "indexer.proj.weight",
+                   "indexer.q_norm.weight", "indexer.k_norm.weight", "indexer.k_norm.bias")
+INDEXER = {"indexer.head_count": 16, "indexer.key_length": 256, "indexer.rope_dimension_count": 32,
+           "indexer.block_size": 8, "indexer.top_k": 512}
+
+
+def _indexed_layers(names, kinds: str) -> list[int]:
+    """The full layers that carry a sparse indexer: all of them or none."""
+    from model_sections import ConvertError
+    full = [l for l, k in enumerate(kinds) if k == "F"]
+    have = [l for l in full if any(f"blk.{l}.{s}" in names for s in INDEXER_TENSORS)]
+    if have and have != full:
+        raise ConvertError(f"the sparse indexer is on {len(have)} of the {len(full)} full layers")
+    for l in have:
+        for s in INDEXER_TENSORS:
+            if f"blk.{l}.{s}" not in names:
+                raise ConvertError(f"layer {l} has no blk.{l}.{s}")
+    return have
 
 
 class GqaMoe(Arch):
-    """Step 3.7 Flash."""
+    """Step 3.7 Flash and Step 5 Preview."""
 
     name = "gqamoe"
     side_sections = False     # no hc8 and no drafter; vision is not ported
     sampling_kv = {}
     prefix = "step35."
+    default_gating = SIGMOID      # a step35 file without the key is sigmoid, as in llama.cpp
     attn_tensors = ATTN_TENSORS
     dense_tensors = DENSE_TENSORS
     moe_tensors = MOE_TENSORS
@@ -80,7 +102,7 @@ class GqaMoe(Arch):
         pattern = kv.get(P + "attention.sliding_window_pattern")
         if not isinstance(pattern, list) or len(pattern) < n:
             raise ConvertError(f"{P}attention.sliding_window_pattern is not a list of the {n} layers")
-        if int(kv.get(P + "expert_gating_func", 0)) != SIGMOID:
+        if int(kv.get(P + "expert_gating_func", self.default_gating)) != SIGMOID:
             raise ConvertError(f"{P}expert_gating_func is not sigmoid ({SIGMOID})")
         if not kv.get(P + "expert_weights_norm"):
             raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
@@ -95,22 +117,24 @@ class GqaMoe(Arch):
         P, n = self.prefix, self.stack(kv)
         names = set(tensors)
         kinds = self.layer_kinds(kv)
-        dense = int(kv.get(P + "leading_dense_block_count", 0))
         if "output.weight" not in names or "token_embd.weight" not in names:
             raise ConvertError("the GGUF has no output.weight and token_embd.weight")
         for l in range(n):
-            need = self.attn_tensors + (self.dense_tensors if l < dense else self.moe_tensors)
+            # Step 5's last layer is dense like the leading ones, which no key says
+            need = self.attn_tensors + (self.dense_tensors if f"blk.{l}.ffn_up.weight" in names else self.moe_tensors)
             for s in need:
                 if f"blk.{l}.{s}" not in names:
                     raise ConvertError(f"layer {l} has no blk.{l}.{s}")
+        indexed = _indexed_layers(names, kinds)
         self.check_rope(kinds, names)
         geometry = {k[len(P):]: (v[:n] if isinstance(v, list) else v) for k, v in kv.items() if k.startswith(P)}
         geometry["block_count"] = n
         geometry["layer_kinds"] = kinds
         geometry["vocab_size"] = int(tensors["output.weight"].shape[1])
         geometry["dropped_mtp_layers"] = int(kv.get(P + "nextn_predict_layers", 0) or 0)
+        if indexed:
+            geometry.update(INDEXER)
         return {"arch": self.name, "geometry": geometry}
-
 
     def check_rope(self, kinds: str, names: set) -> None:
         from model_sections import ConvertError
@@ -122,6 +146,7 @@ class Ergo(GqaMoe):
     """Amazon Ergo."""
 
     prefix = "ergo."
+    default_gating = 0
     expert_roles = ("up", "down")
     attn_tensors = ("attn_norm.weight", "attn_qkv.weight", "attn_q_norm.weight", "attn_k_norm.weight",
                     "attn_output.weight", "post_attention_norm.weight", "attn_resid_scale.weight", "ffn_norm.weight",
