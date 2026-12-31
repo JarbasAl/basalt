@@ -60,6 +60,7 @@ using kernels::kBlockTokens;
 using kernels::kMaxExpertsPerToken;
 using kernels::kMaxSumRows;
 using kernels::kPlanWords;
+using kernels::load_weighted_sum_block;
 using kernels::put_words;
 using kernels::relu2_rows;
 using kernels::RowPtrs;
