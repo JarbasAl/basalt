@@ -34,6 +34,7 @@ and follows the original's `main`. The original project does not support this fo
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/my-basalt/pull/9)) |
 | [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/my-basalt/pull/9)) |
 | [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The JSON reader now keeps arrays of more than 64 items | this fork |
+| [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
