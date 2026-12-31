@@ -100,6 +100,18 @@ int main(int argc, char** argv) {
 #else
     expect("gemma4", false);
 #endif
+#ifdef BASALT_MODEL_NEMOTRONH
+    expect("nemotronh", true);
+    // and under the architectures a pack keeps from the GGUF it was converted from (the MoE and the dense spelling)
+    check(model::find_adapter("nemotron_h_moe") != nullptr, "nemotronh also answers to nemotron_h_moe");
+    check(model::find_adapter("nemotron_h") != nullptr, "nemotronh also answers to nemotron_h");
+    for (const char* name : {"nemotron_h_moe", "nemotron_h"})
+        check(model::find_adapter(name) != nullptr && model::find_flag("--spec", model::find_adapter(name)->arch()) != nullptr,
+              "a pack that keeps the GGUF's architecture takes --spec");
+    built += 2;
+#else
+    expect("nemotronh", false);
+#endif
 #ifdef BASALT_MODEL_GLM5NEXT
     expect("glm5next", true);
     // and under the architecture a pack converted from the release's GGUF keeps in its gguf_kv

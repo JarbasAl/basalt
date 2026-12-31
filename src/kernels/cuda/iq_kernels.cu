@@ -263,6 +263,7 @@ NativeExpertLayout native_expert_layout(int gu_type, int d_type, int64_t n_embd,
 }
 
 void native_expert_gateless(NativeExpertLayout& L, float cap) {
+    L.relu2 = true;
     L.relu2_cap = cap;
     L.up_off = 0;
     L.down_off = (size_t) L.n_ff * L.up_row;
@@ -375,7 +376,7 @@ __global__ void __launch_bounds__(256) gelu_q8_1_entries_kernel(const float* __r
 
 // A gateless expert's squared ReLU, then the q8_1 blocks: entry e's up rows [0, n_ff / 2) are in gate, the rest in up
 // (each [entries][n_ff / 2], the gate/up kernels run over the rows as two halves); h = relu(cap tanh(u / cap))^2 in fp32
-// (u <= 0 skips the tanh: its h is +0 either way). MASK: also act_mask[i / 32], bit i % 32 set where value i's code is
+// (relu(u)^2 for cap 0; u <= 0 skips the tanh: its h is +0 either way). MASK: also act_mask[i / 32], bit i % 32 set where value i's code is
 // not zero - the words the column-major sparse down reads (n_ff a multiple of 32 and the call's entries from a whole
 // block, so a warp is one q8_1 block).
 template<bool PDL, bool MASK = false>
@@ -393,7 +394,7 @@ __global__ void __launch_bounds__(256) relu2_q8_1_entries_kernel(const float* __
         const long long e = i / n_ff;
         const int c = (int) (i - e * n_ff);
         const float u = c < half ? gate[e * half + c] : up[e * half + c - half];
-        const float r = u <= 0.0f ? 0.0f : fmaxf(cap * tanhf(u / cap), 0.0f);
+        const float r = u <= 0.0f ? 0.0f : cap > 0.0f ? fmaxf(cap * tanhf(u / cap), 0.0f) : u;
         if constexpr (MASK) {
             const int8_t q = q8_1_store_code(__fmul_rn(r, r), hq, i);
             const uint32_t b = __ballot_sync(0xffffffffu, q != 0);
@@ -634,7 +635,7 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
                            int64_t cap_entries, const void* x_q8_1, void* scratch, float* out, void* stream,
                            int64_t grid_groups) {
     if (exl3_family(L.gu_type)) {   // x_q8_1 holds the tokens' float rows (native_expert_act_rows)
-        if (L.gelu || L.gate_softcap > 0.0f || L.up_softcap > 0.0f || L.relu2_cap > 0.0f) {
+        if (L.gelu || L.relu2 || L.gate_softcap > 0.0f || L.up_softcap > 0.0f) {
             basalt::log::error("basalt", "native_expert_grouped: EXL3 type %d has no GELU gate, softcap or gateless form",
                                L.gu_type);
             std::exit(1);
@@ -643,7 +644,7 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
                             (const float*) x_q8_1, scratch, out, stream, grid_groups, L.swiglu_limit);
         return;
     }
-    if (L.relu2_cap > 0.0f)
+    if (L.relu2)
         grouped_impl<Act::Relu2>(L, grp_ptr, grp_start, n_groups, ent_dst, ent_tok, cap_groups, cap_entries, x_q8_1,
                                  scratch, out, stream, grid_groups, 0.0f);
     else if (L.gelu)
@@ -679,7 +680,7 @@ void iq_files::load_experts() { cuda_launch::load_module<swiglu_q8_1_entries_pdl
 void native_expert_load() { iq_files::load_modules(); }
 
 const float* native_expert_hidden(const NativeExpertLayout& L, void* scratch, int64_t cap_entries, void* stream) {
-    if (exl3_family(L.gu_type) || L.gelu || L.gate_softcap > 0.0f || L.up_softcap > 0.0f || L.swiglu_limit > 0.0f || L.relu2_cap > 0.0f)
+    if (exl3_family(L.gu_type) || L.gelu || L.gate_softcap > 0.0f || L.up_softcap > 0.0f || L.swiglu_limit > 0.0f || L.relu2)
         return nullptr;
     iq_files::load_modules();
     const long long n = (long long) cap_entries * L.n_ff;

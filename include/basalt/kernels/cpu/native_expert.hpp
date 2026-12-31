@@ -48,7 +48,8 @@ struct NativeFmt {
     float gate_softcap = 0.f, up_softcap = 0.f;   ///< > 0: the softcapped SwiGLU (swiglu.hpp); the caller sets them
     bool gelu = false;                  ///< the GELU gate (swiglu.hpp); the caller sets it
     bool down_sectors = false;          ///< resident MXFP4 down plane, after checked placement
-    float relu2_cap = 0.f;              ///< > 0: no gate rows, h = relu(c tanh(u / c))^2 (native_fmt_gateless)
+    bool relu2 = false;                 ///< no gate rows (native_fmt_gateless): [up | down], h = relu(u)^2
+    float relu2_cap = 0.f;              ///< > 0 (with relu2): h = relu(c tanh(u / c))^2
     /// true: the down rows are MXFP4 in the column-major layout (mxfp4_permute_down_colmajor), for
     /// mxfp4_512_sparse_down_rows from the FP32 h and not native_down_rows (which reads block rows); set by the owner of
     /// the blobs after permuting them (AVX-512 only).
@@ -61,7 +62,7 @@ bool native_fmt(int gu_type, int d_type, int64_t n_embd, int64_t n_ff, NativeFmt
                 float swiglu_limit = 0.f, int up_type = -1);
 
 /// `f` (from native_fmt) as a gateless expert: n_ff up rows at the blob's start, then the down rows; h = relu(cap tanh(u /
-/// cap))^2.
+/// cap))^2, or relu(u)^2 for cap 0 (NVFP4: the tail {s_up, s_up, s_down, 0}).
 void native_fmt_gateless(NativeFmt& f, float cap);
 
 /// The bytes between two tokens' activations where the loaded expert layout (expert_layout.hpp) decides them: kNativeActBytes,

@@ -253,7 +253,8 @@ namespace {
 bool same_kernels(const basalt::kernels::NativeExpertLayout& a, const basalt::kernels::NativeExpertLayout& b) {
     return a.gu_type == b.gu_type && a.up_type == b.up_type && a.d_type == b.d_type && a.n_embd == b.n_embd &&
            a.n_ff == b.n_ff && (a.swiglu_limit > 0.0f) == (b.swiglu_limit > 0.0f) &&
-           (a.gate_softcap > 0.0f) == (b.gate_softcap > 0.0f) && a.gelu == b.gelu && (a.relu2_cap > 0.0f) == (b.relu2_cap > 0.0f);
+           (a.gate_softcap > 0.0f) == (b.gate_softcap > 0.0f) && a.gelu == b.gelu && a.relu2 == b.relu2 &&
+           (a.relu2_cap > 0.0f) == (b.relu2_cap > 0.0f);
 }
 
 }  // namespace
@@ -274,7 +275,7 @@ bool PeerExperts::preload_kernels(std::string& err) {
         L.gate_softcap = f.gate_softcap;
         L.up_softcap = f.up_softcap;
         L.gelu = f.gelu;
-        if (f.relu2_cap > 0.f) basalt::kernels::native_expert_gateless(L, f.relu2_cap);
+        if (f.relu2) basalt::kernels::native_expert_gateless(L, f.relu2_cap);
         if (is_exl3_family(f.gu_type)) continue;   // the v8 launcher loads its own images on its first launch; native_expert_grouped would warm the non-v8 ones
         bool seen = false;
         for (const auto& o : preloaded) seen = seen || same_kernels(o, L);
