@@ -19,6 +19,34 @@ Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakY
 
 Installing a release for the first time? Follow the [step-by-step installation guide](docs/install.md).
 
+## What changed in this fork
+
+This repository is TigreGotico's fork of [jesdga95/basalt](https://github.com/jesdga95/basalt). It runs more models than the original
+and follows the original's `main`. The original project does not support this fork: report a problem that you see here in
+[this repository's issues](https://github.com/TigreGotico/my-basalt/issues).
+
+| Change | What it does | Origin |
+|---|---|---|
+| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/my-basalt/pull/2)) |
+| [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
+| [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
+| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one | this fork ([#5](https://github.com/TigreGotico/my-basalt/pull/5)) |
+| [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/my-basalt/pull/9)) |
+| [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/my-basalt/pull/9)) |
+| [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The JSON reader now keeps arrays of more than 64 items | this fork |
+
+Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
+[Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
+
+The releases, the installation guide and the `git clone` commands that name `jesdga95/basalt` give the original, without these
+changes. To build this fork from source:
+
+```sh
+git clone -b dev https://github.com/TigreGotico/my-basalt
+cd my-basalt
+cmake --workflow --preset release
+```
+
 ## Requirements
 
 - Linux x86-64 with AVX2, or Windows 10 1903+ x64, with an NVIDIA Blackwell GPU (compute capability 12.0) ([platforms](docs/platforms.md)).
