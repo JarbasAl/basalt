@@ -196,9 +196,9 @@ class PreTokenizer(unittest.TestCase):
     """The pre-tokenizer a pack names is the one it gets: the wrong regex splits a prompt differently from the
     reference engine, and a round trip of the pieces back to text cannot show that."""
 
-    def make(self, pre):
+    def make(self, pre, arch=None):
         tokens, merges, types = synthetic(CORPUS)
-        return T.Tokenizer(tokens, merges, types, pre=pre)
+        return T.Tokenizer(tokens, merges, types, pre=pre, arch=arch)
 
     def test_deepseek_names_split_as_joyai(self):
         for pre in ("deepseek3", "deepseek-v3"):
@@ -229,7 +229,7 @@ class PreTokenizer(unittest.TestCase):
         self.assertIn("CHATGLM4", cfg["pre_pattern_source"])
 
     def test_tekken_matches_mistral5(self):
-        m5, tk = self.make("mistral5"), self.make("tekken")
+        m5, tk = self.make("mistral5"), self.make("tekken", arch="mistral5")
         self.assertTrue(tk.ignore_merges)
         for text in (*CORPUS, "100.86.208.53", "2026-12-19", "1234567890", "it's here", "  blank  "):
             self.assertEqual(m5._split(text), tk._split(text), text[:20])
@@ -239,12 +239,29 @@ class PreTokenizer(unittest.TestCase):
     def test_tekken_extract_metadata(self):
         tokens, merges, types = synthetic(CORPUS)
         md = {"tokenizer.ggml.model": "gpt2", "tokenizer.ggml.tokens": tokens, "tokenizer.ggml.merges": merges,
-              "tokenizer.ggml.token_type": types, "tokenizer.ggml.pre": "tekken"}
+              "tokenizer.ggml.token_type": types, "tokenizer.ggml.pre": "tekken", "general.architecture": "mistral5"}
         with tempfile.TemporaryDirectory() as d:
             cfg = T.extract_metadata(md, d)
         self.assertEqual(cfg["pre"], "tekken")
         self.assertEqual(cfg["pre_patterns"], T.MISTRAL5_PATTERNS)
         self.assertIn("TEKKEN", cfg["pre_pattern_source"])
+
+    def test_nemotron_tekken_is_one_digit(self):
+        for arch in ("nemotron_h_moe", "nemotron_h", "nemotronh", None):
+            tk = self.make("tekken", arch=arch)
+            self.assertEqual(tk._split("In 12345 days"), self.make("pixtral")._split("In 12345 days"), arch)
+            self.assertEqual(tk._split("2026"), ["2", "0", "2", "6"], arch)
+        # a vocabulary that joins digits, where the two splits give different ids (Nemotron's own have none)
+        vocab = [T.BYTE_TO_UNICODE[b] for b in range(256)] + ["12"]
+        one, num3 = (T.Tokenizer(vocab, ["1 2"], pre="tekken", arch=a) for a in ("nemotron_h_moe", "mistral5"))
+        self.assertEqual(one.encode("12"), [ord("1"), ord("2")])
+        self.assertEqual(num3.encode("12"), [256])
+        md_tokens, merges, types = synthetic(CORPUS)
+        md = {"tokenizer.ggml.model": "gpt2", "tokenizer.ggml.tokens": md_tokens, "tokenizer.ggml.merges": merges,
+              "tokenizer.ggml.token_type": types, "tokenizer.ggml.pre": "tekken", "general.architecture": "nemotron_h_moe"}
+        with tempfile.TemporaryDirectory() as d:
+            cfg = T.extract_metadata(md, d)
+        self.assertEqual((cfg["pre"], cfg["pre_patterns"]), ("tekken", T.TEKKEN_PATTERNS))
 
     def test_gpt4o_matches_inkling2(self):
         ink, g4o = self.make("inkling2"), self.make("gpt-4o")
