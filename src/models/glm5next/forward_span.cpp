@@ -131,7 +131,7 @@ bool GlmForward::run_span(const int32_t* tokens, int T, int64_t pos, const std::
                 merge(s->ffn_out, off, n);
                 continue;
             }
-            if (!route(il, s->normed, n, err) || !shared_rows(il, s->normed, n, clamp_shexp, err) ||
+            if (!route(il, s->normed, n, err) ||
                 !ck(cudaMemcpyAsync(s->span_normed + (size_t) off * E, s->normed, (size_t) n * E * sizeof(float),
                                     cudaMemcpyDeviceToDevice, stream), "span rows", err) ||
                 !ck(cudaMemcpyAsync(s->span_ids + (size_t) off * K, s->rids, (size_t) n * K * sizeof(int32_t),
@@ -139,14 +139,6 @@ bool GlmForward::run_span(const int32_t* tokens, int T, int64_t pos, const std::
                 !ck(cudaMemcpyAsync(s->span_w + (size_t) off * K, s->rweights, (size_t) n * K * sizeof(float),
                                     cudaMemcpyDeviceToDevice, stream), "span router weights", err))
                 return false;
-            if (geo_.shared_ffn() * geo_.n_shared > 0) {
-                if (!ck(cudaMemcpyAsync(s->span_shared + (size_t) off * E, s->g_d, (size_t) n * E * sizeof(float),
-                                        cudaMemcpyDeviceToDevice, stream), "span shared experts", err))
-                    return false;
-            } else if (!ck(cudaMemsetAsync(s->span_shared + (size_t) off * E, 0, (size_t) n * E * sizeof(float), stream),
-                           "span shared experts", err)) {
-                return false;
-            }
         }
         if (mla) ++mla_layer;
         else ++kda_layer;
@@ -158,8 +150,14 @@ bool GlmForward::run_span(const int32_t* tokens, int T, int64_t pos, const std::
         if (!prompt_->start_ids(s->span_ids, h_span_ids_, T, err) || !prompt_->wait_ids(err) ||
             !prompt_->routed(il, T, s->span_normed, h_span_ids_, s->span_w, clamp_exp, s->ffn_out, err))
             return false;
-        kernels::add_scaled(s->ffn_out, s->span_shared, nullptr, (int64_t) T * E, stream);
-        for (int off = 0; off < T; off += C) merge(s->ffn_out + (size_t) off * E, off, std::min(C, T - off));
+        // the shared experts read a chunk's rows again, so their sum waits nowhere
+        for (int off = 0; off < T; off += C) {
+            const int n = std::min(C, T - off);
+            float* out = s->ffn_out + (size_t) off * E;
+            if (!shared_rows(il, s->span_normed + (size_t) off * E, n, clamp_shexp, err)) return false;
+            if (geo_.shared_ffn() * geo_.n_shared > 0) kernels::add_scaled(out, s->g_d, nullptr, (int64_t) n * E, stream);
+            merge(out, off, n);
+        }
     }
 
     float* last = x + (size_t) (T - 1) * XE;
