@@ -8,6 +8,7 @@ routed experts go to `experts` as [gate | up | down] blobs.
 from __future__ import annotations
 
 from . import Arch, gguf_stem, register
+from .gqamoe import GLOBAL_TENSORS, GqaMoe
 
 P = "minimax-m3."
 SIGMOID = 2
@@ -29,6 +30,10 @@ class MiniMaxM3(Arch):
     name = "gqamoe"
     side_sections = False     # vision is not ported
     sampling_kv = {}
+    check_tensors = GqaMoe.check_tensors
+
+    def split_source(self, model, kv):
+        self.present = set(model.where)
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_up_exps.weight"))
@@ -59,13 +64,17 @@ class MiniMaxM3(Arch):
         n = int(kv[P + "block_count"])
         names = set(tensors)
         dense = int(kv.get(P + "leading_dense_block_count", 0))
-        if "output.weight" not in names or "token_embd.weight" not in names:
-            raise ConvertError("the GGUF has no output.weight and token_embd.weight")
+        for s in GLOBAL_TENSORS:
+            if s not in names:
+                raise ConvertError(f"the GGUF lacks {s}")
         for l in range(n):
             need = ATTN_TENSORS + (DENSE_TENSORS if l < dense else MOE_TENSORS)
             for s in need:
                 if f"blk.{l}.{s}" not in names:
                     raise ConvertError(f"layer {l} has no blk.{l}.{s}")
+            for r in ("gate", "up", "down") if l >= dense else ():   # the routed experts are not among `tensors`
+                if f"blk.{l}.ffn_{r}_exps.weight" not in self.present:
+                    raise ConvertError(f"layer {l} has no blk.{l}.ffn_{r}_exps.weight")
         geometry = {k[len(P):]: v for k, v in kv.items() if k.startswith(P)}
         for key in ("attention.head_count", "attention.head_count_kv"):
             v = kv[P + key]

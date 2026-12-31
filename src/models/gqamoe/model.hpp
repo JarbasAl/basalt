@@ -53,6 +53,7 @@ public:
 private:
     bool load(const std::string& path, core::LoadPlan& reads, std::string& err);
     bool load_rope(std::string& err);
+    bool check_products(std::string& err) const;
     bool check_expert_layouts(std::string& err);
     /// Ergo's combined QKV weights as the three projections' views.
     bool split_qkv(std::string& err);
