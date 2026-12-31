@@ -39,6 +39,7 @@ constexpr int kMaxTok = 8;          // tokens per logits launch
 constexpr int kLogitThreads = 256;  // one block per gate row
 constexpr int kMaxVec = 8;          // float4 per thread: n_embd <= 4 * kMaxVec * kLogitThreads
 constexpr int kMaxExpert = 512;
+constexpr int kMaxPick = 32;   // the most experts a token picks: one warp lane each in the warp kernels
 constexpr int kRowsMinTok = 64;     // tokens from which a launch takes several gate rows a block
 constexpr int kWideTok = 32;        // tokens from which a 2304-wide launch takes 8 gate rows a block (a batch window)
 constexpr int kXregWindowTok = 17;  // tokens from which a BF16 gate's batch window takes the register-cached path
@@ -496,7 +497,7 @@ int xreg_blocks(int nt, int group, int n_expert, bool xreg3) {
 template <typename W>
 void router_logits_impl(const float* x, const W* gate, int n_tokens, const RouterArgs& a, float* logits, int blocks_force, void* stream) {
     if (n_tokens <= 0) return;
-    if (a.n_expert < 1 || a.n_expert > kMaxExpert || a.n_embd % 128 || a.n_embd > 4 * kMaxVec * kLogitThreads || a.k < 1 || a.k > 16 || a.k > a.n_expert)
+    if (a.n_expert < 1 || a.n_expert > kMaxExpert || a.n_embd % 128 || a.n_embd > 4 * kMaxVec * kLogitThreads || a.k < 1 || a.k > kMaxPick || a.k > a.n_expert)
         basalt::throw_invalid("router: unsupported geometry");
     cudaStream_t st = (cudaStream_t) stream;
     constexpr int kLaunchTok = kMaxTok * 65535;   // grid.y limit
@@ -705,7 +706,7 @@ bool router_select_latent_rows(int rows) {
 void router_select(const float* logits, const float* bias, int n_tokens, const RouterArgs& a, int32_t* ids, float* weights,
                    void* stream) {
     if (n_tokens <= 0) return;
-    if (a.n_expert < 1 || a.n_expert > kMaxExpert || a.k < 1 || a.k > 16 || a.k > a.n_expert)
+    if (a.n_expert < 1 || a.n_expert > kMaxExpert || a.k < 1 || a.k > kMaxPick || a.k > a.n_expert)
         basalt::throw_invalid("router_select: unsupported geometry");
     cudaStream_t st = (cudaStream_t) stream;
     const int n_thread = (a.n_expert + 31) & ~31;   // whole warps; the generic kernel pads the experts past n_expert

@@ -84,6 +84,17 @@ GLM4_PATTERNS = [
     r"|\s+(?!\S)"
     r"|\s+",
 ]
+# `pixtral` (Nemotron 3 and 3.5): o200k's case-aware split without the contractions and with one digit a piece, the one
+# regex of the checkpoint's tokenizer.json (llama.cpp's PIXTRAL pre-type).
+TEKKEN_PATTERNS = [
+    r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+"
+    r"|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*"
+    r"|\p{N}"
+    r"| ?[^\s\p{L}\p{N}]+[\r\n/]*"
+    r"|\s*[\r\n]+"
+    r"|\s+(?!\S)"
+    r"|\s+",
+]
 # `mistral5` (Tekken v15, tekken.json's own pattern): the GPT-4o letter classes, digits in right-aligned runs of three,
 # applied by tiktoken (a piece that is an entry is that token)
 MISTRAL5_PATTERNS = [
@@ -96,16 +107,17 @@ MISTRAL5_PATTERNS = [
     r"|\s+(?!\S)"
     r"|\s+",
 ]
-PRE_PATTERNS = {"joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS,
+PRE_PATTERNS = {"joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": TEKKEN_PATTERNS, "hy_v4": JOYAI_PATTERNS,
                 "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
+                "pixtral": TEKKEN_PATTERNS,
                 # GGUF packs of DeepSeek name the joyai-llm split `deepseek-v3` or `deepseek3`
                 "deepseek-v3": JOYAI_PATTERNS, "deepseek3": JOYAI_PATTERNS}
-PRE_SOURCES = {"joyai-llm": "JOYAI_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
-               "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O",
+PRE_SOURCES = {"joyai-llm": "JOYAI_LLM", "mistral5": "TEKKEN_NUM3", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
+               "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL",
                "deepseek-v3": "DEEPSEEK3_LLM", "deepseek3": "DEEPSEEK3_LLM"}
 # pre-tokenizers whose checkpoint sets Hugging Face BPE's ignore_merges: a piece that is a vocabulary entry is that token
 # (llama.cpp sets ignore_merges for the same pre-types)
-IGNORE_MERGES = {"inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tekken", "museglimmer"}   # qwen4: the qwen35 split, tiktoken-encoded
+IGNORE_MERGES = {"inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tekken", "museglimmer", "pixtral"}   # qwen4: the qwen35 split, tiktoken-encoded
 # SentencePiece-style BPE (its normalizer turns a space into U+2581, with byte fallback), as the engine's tokenizer runs it
 # for these models: a span between special tokens is one piece; a piece starts from its characters, each a one-character
 # entry or else its bytes' fallback tokens (<0xNN>, GGUF type 6), U+2581 read as a space; then the merges by rank
@@ -134,9 +146,15 @@ def _one_character(spelled: str) -> bool:
         return False
 
 
+def split_name(pre: str, arch: str | None) -> str:
+    """The split a file's `tokenizer.ggml.pre` names. `tekken` is llama.cpp's name for the one-digit split (`pixtral`),
+    which Nemotron-H files carry; a Mistral 5 pack that carries it means its own split, digits in runs of three."""
+    return "mistral5" if pre == "tekken" and arch == "mistral5" else pre
+
+
 class Tokenizer:
     def __init__(self, tokens: list[str], merges: list[str], token_types: list[int] | None = None,
-                 pre: str = "qwen35", special_ids: dict[str, int] | None = None):
+                 pre: str = "qwen35", special_ids: dict[str, int] | None = None, arch: str | None = None):
         self.tokens = tokens
         self.pre = pre
         self.token_types = token_types
@@ -157,9 +175,10 @@ class Tokenizer:
         if pre not in PRE_PATTERNS and pre not in QWEN_PRES:
             print("tokenizer: unknown tokenizer.ggml.pre %r, splitting text as Qwen3.5 does; token ids may differ "
                   "from the model's" % pre, file=sys.stderr)
-        self._res = [regex.compile(p) for p in PRE_PATTERNS.get(pre, [QWEN35_PATTERN])]
-        self.ignore_merges = pre in IGNORE_MERGES
-        self.sentencepiece = pre in SENTENCEPIECE
+        self.split = split_name(pre, arch)
+        self._res = [regex.compile(p) for p in PRE_PATTERNS.get(self.split, [QWEN35_PATTERN])]
+        self.ignore_merges = self.split in IGNORE_MERGES
+        self.sentencepiece = self.split in SENTENCEPIECE
         if self.sentencepiece:
             types = token_types or []
             self.byte_tokens = {}    # byte -> its fallback token
@@ -211,7 +230,7 @@ class Tokenizer:
                    if k.startswith("tokenizer.ggml.") and k.endswith("_token_id")}
         return cls(list(md["tokenizer.ggml.tokens"]), list(md["tokenizer.ggml.merges"]),
                    list(md.get("tokenizer.ggml.token_type") or []) or None,
-                   md.get("tokenizer.ggml.pre", "qwen35"), special)
+                   md.get("tokenizer.ggml.pre", "qwen35"), special, arch=md.get("general.architecture"))
 
     # -------------------------------------------------------------- the algorithm
     def _bpe(self, word: str) -> list[str]:
@@ -435,12 +454,12 @@ def extract_metadata(md: dict, out_dir) -> dict:
         "add_bos_token": False,
         # shipped rather than re-derived by readers, so a port cannot lose the `\p{M}` classes
     }
-    if tk.pre in PRE_PATTERNS:
-        cfg["pre_patterns"] = PRE_PATTERNS[tk.pre]
-        if tk.pre in SENTENCEPIECE:
+    if tk.split in PRE_PATTERNS:
+        cfg["pre_patterns"] = PRE_PATTERNS[tk.split]
+        if tk.split in SENTENCEPIECE:
             cfg["pre_pattern_source"] = "the checkpoint's tokenizer.json: SentencePiece-style BPE, a span between special tokens one piece"
-        elif tk.pre in PRE_SOURCES:
-            cfg["pre_pattern_source"] = "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_%s), applied in order" % PRE_SOURCES[tk.pre]
+        elif tk.split in PRE_SOURCES:
+            cfg["pre_pattern_source"] = "llama.cpp src/llama-vocab.cpp (LLAMA_VOCAB_PRE_TYPE_%s), applied in order" % PRE_SOURCES[tk.split]
         else:
             cfg["pre_pattern_source"] = "the checkpoint's tokenizer.json (%s), applied in order" % tk.pre
     else:
