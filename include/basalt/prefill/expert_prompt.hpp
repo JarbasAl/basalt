@@ -7,6 +7,7 @@
 // experts in order.
 #pragma once
 
+#include "basalt/core/expert_file_stage.hpp"
 #include "basalt/kernels/expert_sum.hpp"
 #include "basalt/kernels/iq_kernels.hpp"   // NativeExpertLayout
 #include "basalt/prefill/moe_mmq.hpp"
@@ -77,7 +78,8 @@ private:
         cudaEvent_t copied = nullptr, done = nullptr;
     };
 
-    bool stage_expert(core::ExpertTier& tier, int layer, int e, Stage& s, int q, std::string& err);
+    /// Stages a set's experts, then their tails and the zeros behind them, on the copy stream.
+    bool stage_set(core::ExpertTier& tier, int layer, const int* experts, int nb, Stage& s, std::string& err);
     void products(int layer, int T, const Stage& s, int nb, int64_t pos, int64_t rows, int64_t max_rows);
 
     const ExpertPromptSpec s_;
@@ -103,6 +105,7 @@ private:
     int32_t* pair_pin_ = nullptr;
     // the grouping of the last span
     std::vector<int32_t> start_, fill_, pairs_;
+    core::ExpertFileStage files_;
 };
 
 }  // namespace basalt::prefill

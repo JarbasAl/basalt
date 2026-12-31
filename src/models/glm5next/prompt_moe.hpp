@@ -10,14 +10,13 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <cuda_runtime.h>
 
-#include "basalt/core/file_reads.hpp"
+#include "basalt/core/expert_file_stage.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "models/glm5next/pack.hpp"
 
@@ -115,9 +114,6 @@ private:
     void group_pairs(int T, const int32_t* ids);
     /// Queues the copy of (il, e) to `dst` on the copy stream, from wherever the tier keeps it.
     bool copy_expert(int il, int e, uint8_t* dst, std::string& err);
-    /// Queues the copies of layer `il`'s file experts, each to its ring place: the pack is read in parallel around the
-    /// mapping, whose page faults on this one thread read the SSD at a fraction of its speed.
-    bool copy_from_file(int il, const std::vector<std::pair<int, uint8_t*>>& want, std::string& err);
     /// One launch's products over the main card's rows [pos, pos + rows). When `w_gu` and `w_d` are non-null, reads
     /// per-expert device pointers directly (zero-copy VRAM experts + staged non-VRAM experts); otherwise strided `blobs`.
     void products(int il, int T, const uint8_t* blobs, const void* const* w_gu, const void* const* w_d,
@@ -169,11 +165,7 @@ private:
     std::vector<const uint8_t*> ring_ptr_[2];     // [slot][expert] device blob pointer (src.dev or ring_ slot)
     std::vector<uint8_t> ring_away_[2];           // [slot][expert] the second card computes it
     cudaEvent_t ring_copied_[2] = {}, ring_done_[2] = {};
-    std::unique_ptr<core::FileReads> reads_;      // made at the first file expert the ring meets
-    uint8_t* file_pin_ = nullptr;                 // page-locked: two halves of kPromptFileBatch places
-    size_t file_place_ = 0;
-    cudaEvent_t file_sent_[2] = {};               // a half's copies to the card have left it
-    int file_half_ = 0;
+    core::ExpertFileStage files_;
     int32_t* rb_dev_[2] = {};                     // a ring layer's launch bounds, uploaded once a layer
     int32_t* rb_pin_[2] = {};
     const void** rb_w_gu_dev_[2] = {};            // a ring layer's per-expert gate/up pointers (zero-copy path)
