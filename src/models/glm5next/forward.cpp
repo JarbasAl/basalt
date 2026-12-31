@@ -340,6 +340,7 @@ GlmForward::~GlmForward() {
     delete prompt_;
     if (h_ids_) cudaFreeHost(h_ids_);
     if (h_x_) cudaFreeHost(h_x_);
+    if (h_span_ids_) cudaFreeHost(h_span_ids_);
     delete s_;
 }
 
@@ -348,6 +349,7 @@ void GlmForward::free_scratch() {
     scratch_blocks_.clear();
     scratch_units_ = 0;
     cap_ = 0;
+    span_ = 0;
     pool_table_n_ = -1;   // the cell tables lived in the blocks just freed
     tail_pos_ = -1;
     tail_T_ = -1;
@@ -380,7 +382,7 @@ void GlmForward::release_wide_window() {
 
 /// (Re)allocate the window scratch. Every block is one cudaMalloc in scratch_blocks_, so a resize frees the old set
 /// exactly; the packed KDA weights are not in that list and outlive every resize.
-bool GlmForward::grow(int max_tokens, std::string& err) {
+bool GlmForward::grow(int max_tokens, std::string& err, int span) {
     const int E = geo_.n_embd, nH = geo_.n_head, HD = geo_.kda_head_dim, D = nH * HD, KV = geo_.kv_lora;
     const int T = max_tokens, KP = geo_.kpool, IDD = geo_.idx_dim;
     const uint64_t n_pool_max = session_.caches().context() / (uint64_t) KP;
@@ -408,14 +410,15 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
         return true;
     };
     const size_t TE = (size_t) T * E, TD = (size_t) T * D;
+    const size_t S = (size_t) std::max(T, span), SE = S * E;   // what a span keeps of every token
     bool good = true;
     // without hyper-connections the residual is one stream, updated in place
-    good &= alloc(&s->streams[0], TE * (geo_.hc_count ? kHcMult : 1), "streams");
-    good &= alloc(&s->streams[1], geo_.hc_count ? TE * kHcMult : 0, "streams");
+    good &= alloc(&s->streams[0], SE * (geo_.hc_count ? kHcMult : 1), "streams");
+    good &= alloc(&s->streams[1], geo_.hc_count ? SE * kHcMult : 0, "streams");
     good &= alloc(&s->cur, TE, "collapsed streams");
     good &= alloc(&s->normed, TE, "normed streams");
     good &= alloc(&s->coef_a, (size_t) T * kHcCoef, "mHC coefficients");
-    good &= alloc(&s->coef_f, (size_t) T * kHcCoef, "mHC coefficients");
+    good &= alloc(&s->coef_f, S * kHcCoef, "mHC coefficients");
     good &= alloc(&s->hc_ws, kernels::hc_mixes_workspace_floats(T), "mHC workspace");
     good &= alloc(&s->hc_head, (size_t) T * kHcMult, "the head collapse");
     good &= alloc(&s->hsum, TE, "head collapse");
@@ -454,7 +457,13 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
     good &= alloc(&s->stage_g, ((size_t) T / KP + 2) * KP * IDD, "pool staging");
     good &= alloc(&s->mla_ws, mla_sparse_workspace_floats(std::min(T, prefillp::kMlaRows), nH, n_sel_max), "MLA workspace");
     good &= alloc(&s->attn_out, TE, "attention output");
-    good &= alloc(&s->ffn_out, TE, "FFN output");
+    good &= alloc(&s->ffn_out, SE, "FFN output");
+    if (span) {
+        good &= alloc(&s->span_normed, SE, "span rows");
+        good &= alloc(&s->span_shared, SE, "span shared experts");
+        good &= alloc(&s->span_w, S * geo_.n_used, "span router weights");
+        good &= alloc_i(&s->span_ids, S * geo_.n_used, "span expert ids");
+    }
     if (drafts_) {
         good &= alloc(&s->mtp_e, TE, "drafter embeddings");
         good &= alloc(&s->mtp_cat, TE * 2, "drafter merge rows");
@@ -477,8 +486,8 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
     good &= alloc_i(&s->pool_idxs, (size_t) KP * n_pool_max, "pool members");
     good &= alloc_i(&s->tail_idxs, (size_t) std::max(1, KP - 1) * T, "tail cells");
     // a prompt chunk's routed experts, batched per expert: a decode window never takes that path
-    if (good && prompt_ && T > kExpertRows)
-        good = prompt_->size(T, [&](void** p, uint64_t units) { return alloc(reinterpret_cast<float**>(p), units, "prompt experts"); });
+    if (good && prompt_ && (int) S > kExpertRows)
+        good = prompt_->size((int) S, [&](void** p, uint64_t units) { return alloc(reinterpret_cast<float**>(p), units, "prompt experts"); });
     if (!good) { free_scratch(); return false; }
 
     // The head takes the unweighted mean of the four streams: the pack carries no head mix of its own because there is
@@ -490,6 +499,7 @@ bool GlmForward::grow(int max_tokens, std::string& err) {
             err)) { free_scratch(); return false; }
     if (mmq_ && !grow_mmq(T, err)) { free_scratch(); return false; }
     cap_ = T;
+    span_ = span;
     return true;
 }
 

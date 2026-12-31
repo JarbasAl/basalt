@@ -12,6 +12,7 @@
 #include "basalt/core/tier_reports.hpp"
 #include "basalt/program/expert_spill.hpp"
 #include "basalt/core/window_sync.hpp"
+#include "basalt/core/progress.hpp"
 #include "basalt/core/device_copy.hpp"          // device_copy, a parked conversation's cells
 #include "basalt/core/cell_copy.hpp"
 #include "basalt/core/gpu_mem_info.hpp"         // gpu_mem_info, the card room a window is sized from
@@ -643,11 +644,12 @@ model::Result GlmSession::prefill_chunk(const model::PrefillRequest& r) {
     if (!f) return {model::Status::Error, err};
     open_ring(f, std::max(r.total_tokens, r.n_tokens));
     const int cap = window_cap();
+    const int span = cap > 0 ? span_for(f, r.n_tokens, cap) : 0;
     if (cap <= 0)
         return {model::Status::Refused,
                 "glm5next: the free device memory does not carry even one prompt token's window; the glm5next session "
                 "log says what the card has left and what the pass needs of it"};
-    if (r.n_tokens > cap)
+    if (r.n_tokens > cap && !span)
         basalt::log::info("basalt glm5next session", "a %d-token prompt part reads in chunks of %d tokens%s", r.n_tokens, cap,
                           f->prompt_moe() && f->prompt_moe()->ring_on() ? ", its experts through the ring" : "");
     // A prompt starting at position 0 is a new conversation, and the engine keeps this session across them with no
@@ -659,6 +661,7 @@ model::Result GlmSession::prefill_chunk(const model::PrefillRequest& r) {
         // a new conversation may change the topic: the counts that pick the card's victims start again
         if (core::ExpertTier* t = model_.tier()) t->forget_use();
     }
+    if (span) return prefill_spans(f, r, span);
     for (int done = 0; done < r.n_tokens; done += cap) {
         const int piece = std::min(cap, r.n_tokens - done);
         cells_valid_ = std::min(cells_valid_, r.pos + done);
@@ -683,8 +686,11 @@ void GlmSession::open_ring(GlmForward* f, int total) {
     core::ExpertTier* t = model_.tier();
     if (t && t->partial_lend()) {
         // the longest chunk the prompt can use whose room the tier can give, halving down to the ring's shortest
-        for (int want = std::min(total, prefillp::kMaxChunk); want >= kRingTokens; want /= 2) {
-            const uint64_t need = pm->ring_bytes() + window_cost(g, context_, want) + own + prefillp::kMargin;
+        const bool spans = file_heavy(f);
+        for (int want = std::min(total, spans ? prefillp::kMaxSpan : prefillp::kMaxChunk); want >= kRingTokens; want /= 2) {
+            const uint64_t window = spans ? window_cost(g, context_, prefillp::kSpanChunk) + prefillp::span_bytes(g, want)
+                                          : window_cost(g, context_, want);
+            const uint64_t need = pm->ring_bytes() + window + own + prefillp::kMargin;
             const int64_t had = t->slots();
             if (t->lend(need > scratch ? need - scratch : 0)) {
                 lent_ = lent_ || t->slots() < had;
@@ -695,6 +701,85 @@ void GlmSession::open_ring(GlmForward* f, int total) {
     if (!pm->open_ring())
         basalt::log::info("basalt glm5next session", "no room for the expert ring (%.2f GiB): the prompt stages its experts per launch",
                           pm->ring_bytes() / 1073741824.0);
+}
+
+bool GlmSession::file_heavy(const GlmForward* f) const {
+    const core::ExpertTier* t = model_.tier();
+    if (!t || !f->prompt_moe() || f->drafts()) return false;
+    const program::ExpertSpill spill = t->spill();
+    return spill.experts * 10 >= spill.total && spill.experts > 0;
+}
+
+int GlmSession::span_for(GlmForward* f, int tokens, int cap) {
+    if (tokens <= cap || tokens < kRingTokens || !file_heavy(f)) return 0;
+    const Geometry& g = model_.geo();
+    size_t free_now = 0, total_bytes = 0;
+    if (basalt::core::gpu_mem_info(&free_now, &total_bytes) != cudaSuccess) return 0;
+    const uint64_t scratch = f->scratch_units() * 4ull;
+    const uint64_t own = outside_window(g, model_.footprint_bytes(), f->held_bytes());
+    const uint64_t room = (uint64_t) free_now + scratch;
+    const uint64_t window = window_cost(g, context_, prefillp::kSpanChunk) + own + prefillp::kMargin;
+    // the longest span that fits, in steps of a chunk; no longer than a window's, it saves no pass
+    int span = std::min(tokens, prefillp::kMaxSpan);
+    while (span > cap && window + prefillp::span_bytes(g, span) > room) span -= prefillp::kSpanChunk;
+    return span > cap && span > prefillp::kSpanChunk ? span : 0;
+}
+
+model::Result GlmSession::prefill_spans(GlmForward* f, const model::PrefillRequest& r, int span) {
+    // what no later write at its position replaces: the KDA states and conv windows and the indexer's pending pool
+    std::vector<float> saved;
+    const auto blocks = caches_.running_blocks(0);
+    size_t values = 0;
+    for (const auto& b : blocks) values += b.second;
+    saved.resize(values);
+    std::string err;
+    if (!f->settle_at(r.pos, err)) {
+        if (r.pos > 0) return {model::Status::Error, err};
+        err.clear();   // a new conversation, its caches reset
+    }
+    const auto copy_state = [&](bool save) {
+        float* at = saved.data();
+        bool ok = true;
+        for (const auto& b : blocks) {
+            float* to = save ? at : b.first;
+            const float* from = save ? b.first : at;
+            ok = ok && cudaMemcpyAsync(to, from, b.second * sizeof(float),
+                                       save ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice, stream_) == cudaSuccess;
+            at += b.second;
+        }
+        return cudaStreamSynchronize(stream_) == cudaSuccess && ok;
+    };
+    if (!copy_state(true)) return {model::Status::Error, "glm5next: saving the recurrent state before a prompt span failed"};
+    const int layers = model_.geo().n_model_layers();
+    for (int done = 0; done < r.n_tokens;) {
+        int piece = std::min(span, r.n_tokens - done);
+        if (r.n_tokens - done - piece > 0 && r.n_tokens - done - piece <= prefillp::kSpanChunk)
+            piece -= prefillp::kSpanChunk;   // the last span is longer than a chunk
+        basalt::log::info("basalt glm5next session", "a prompt span of %d tokens, a layer at a time", piece);
+        cells_valid_ = std::min(cells_valid_, r.pos + done);
+        bool cancelled = false;
+        const auto go = [&](int layer) {
+            basalt::core::progress_beat();
+            if (r.live) r.live(done + (int) ((int64_t) piece * layer / layers));
+            return !(r.stop && r.stop());
+        };
+        if (piece > prefillp::kSpanChunk) {
+            if (!f->run_span(r.tokens + done, piece, r.pos + done, go, cancelled, err)) return {model::Status::Error, err};
+        } else if (!f->run(0, r.tokens + done, piece, r.pos + done, err)) {
+            return {model::Status::Error, err};
+        }
+        if (cancelled) {
+            cells_valid_ = copy_state(false) && f->restored(r.pos, nullptr, err) ? r.pos : 0;
+            basalt::log::info("basalt glm5next session", "the prompt span stops; the session is at position %lld again",
+                              (long long) cells_valid_);
+            return {model::Status::Ok, ""};
+        }
+        done += piece;
+        cells_valid_ = r.pos + done;
+        if (r.progress) r.progress(done);
+        if (done < r.n_tokens && r.stop && r.stop()) return {model::Status::Ok, ""};
+    }
+    return {model::Status::Ok, ""};
 }
 
 void GlmSession::end_prompt() {

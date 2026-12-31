@@ -347,6 +347,8 @@ core::ExpertTierSpec GlmModel::tier_spec() const {
     s.expert_cache = req_.expert_cache;
     s.resident_budget = req_.resident_budget;
     s.file_stage_places = kPromptFileBatch;
+    const CacheDims state = cache_dims(pack_.geo);
+    s.prompt_host_bytes = (state.kda_state_elems + state.kda_conv_elems + state.idx_pending_elems) * sizeof(float);
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;

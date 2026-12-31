@@ -20,6 +20,8 @@
 namespace basalt::models::glm5next::prefillp {
 
 constexpr int kMaxChunk = 8192;            // past this, a chunk is limited by the memory bound anyway
+constexpr int kMaxSpan = 16384;            // the longest prompt span read a layer at a time (GlmForward::run_span)
+constexpr int kSpanChunk = 512;            // ... and the dense sublayers' rows at a time within one
 constexpr int kMlaRows = 64;               // the rows one sparse-attention read covers: its workspace is a few MB a
                                            // row, so a window reads its attention this many rows at a time
 constexpr int kKdaRows = 256;              // the tokens one KDA run gathers and scans in a launch
@@ -112,6 +114,17 @@ inline uint64_t kda_units(const Geometry& g, int tokens) {
 /// The device bytes a window of `tokens` costs.
 inline uint64_t window_bytes(const Geometry& g, uint64_t context, int tokens) {
     return window_units(g, context, tokens) * 4ull;
+}
+
+/// The device bytes a span of `tokens` keeps beside a window of kSpanChunk: what waits between a layer's dense chunks and
+/// its one expert pass (the streams, the router's rows, ids and weights, the shared and routed sums, the FFN mixes) and
+/// the prompt path's per-token rows.
+inline uint64_t span_bytes(const Geometry& g, int tokens) {
+    auto pad512 = [](uint64_t c) { return (c + 511) / 512 * 512; };
+    const uint64_t E = (uint64_t) g.n_embd, K = (uint64_t) g.n_used, F = (uint64_t) g.n_ff_exp;
+    const uint64_t per_token = (g.hc_count ? 2ull * 4 : 1ull) * E + 3 * E + 24 + 2 * K   // the waiting states
+                             + K * E + 3 * K + 3 * F + (2 * pad512(E) + pad512(F)) * 9 / 32 + 2;   // the experts' rows
+    return ((uint64_t) tokens * per_token + (1ull << 16)) * 4ull;
 }
 
 /// The longest window the free device memory can carry, `kMargin` of it left behind. The three caches are allocated

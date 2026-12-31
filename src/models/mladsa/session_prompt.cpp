@@ -1,6 +1,10 @@
 // src/models/mladsa/session_prompt.cpp - the prompt path: a span of tokens read a layer at a time. The attention and the
 // dense parts run in chunks of kPromptChunk rows through the MMQ products, the routed experts once over the whole span
 // (prefill/expert_prompt.hpp). The caches, the selection and the kernels are the decode window's.
+#include "basalt/core/expert_tier.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/core/progress.hpp"
+#include "basalt/program/expert_spill.hpp"
 #include "models/mladsa/session.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"
@@ -90,7 +94,18 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
     if (!alloc_scratch(ws_, kPromptChunk, err)) return false;
     mmq_ = std::make_unique<mmq::Context>();
     pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
-    const size_t S = kPromptSpan, K = (size_t) g.n_used, C = kPromptChunk;
+    // With a tenth or more of the experts only in the file a span reads them once, so it takes twice the tokens where
+    // the card has the room of its buffers and a GiB beside them.
+    if (core::ExpertTier* tier = model_.tier()) {
+        const program::ExpertSpill spill = tier->spill();
+        const uint64_t token = 4ull * (3ull * E + 3ull * g.n_used + (uint64_t) n_sel_bufs_ * sel_cap_ +
+                                       (uint64_t) g.n_used * E);
+        size_t free_now = 0, total = 0;
+        if (spill.experts > 0 && spill.experts * 10 >= spill.total &&
+            core::gpu_mem_info(&free_now, &total) == cudaSuccess && free_now > kFileSpan * token + (1ull << 30))
+            span_ = kFileSpan;
+    }
+    const size_t S = (size_t) span_, K = (size_t) g.n_used, C = kPromptChunk;
     const size_t xq = std::max(mmq::q8_bytes(C, (int64_t) widest),
                                mmq::q8_bytes((int64_t) C * H, std::max(g.nope, kLatent)));
     auto dev = [&](auto*& q, size_t n) {
@@ -119,7 +134,7 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
     }
     if (!err.empty()) return false;
     if (!ck(cudaHostAlloc(reinterpret_cast<void**>(&h_sids_), S * K * sizeof(int32_t), cudaHostAllocDefault), "the span's pinned picks", err) ||
-        !pmoe_->init(kPromptSpan, err))
+        !pmoe_->init(span_, err))
         return false;
     mmq::iota(wids_, (int) C + 512, stream_);
     // every tile a chunk's projections take, readied now: their modules then count before the expert tier is sized
@@ -223,13 +238,14 @@ bool MlaDsaSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
     cur_ = &ws_;
     bool ok = embed(tokens, T, sx_, err);
     for (const Visit& v : visits_) {
+        basalt::core::progress_beat();   // a span of a long read outlasts the stall watchdog
         const int l = v.layer;
         const DevTensor *an = need(l, "attn_norm.weight", err), *fn = need(l, "ffn_norm.weight", err);
         ok = ok && an && fn && err.empty() && (v.cycle < 0 || gate_start(v.cycle, sx_, scin_, sbeta_, T, err));
         for (int off = 0; ok && off < T; off += kPromptChunk) {
             const int n = std::min(kPromptChunk, T - off);
             float* x = sx_ + (size_t) off * E;
-            sel_ = ssel_ + ((size_t) v.sel * kPromptSpan + off) * sel_cap_;
+            sel_ = ssel_ + ((size_t) v.sel * span_ + off) * sel_cap_;
             kernels::rms_norm_rows(x, (const float*) an->ptr, ws_.normed, n, E, g.rms_eps, stream_);
             ok = attention(v, n, pos + off, err);
             if (!ok) break;

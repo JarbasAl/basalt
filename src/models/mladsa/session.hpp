@@ -40,7 +40,7 @@ struct Visit {
 /// The widest window the pass runs: the packed products take that many columns.
 constexpr int kMaxWindow = 8;
 /// The prompt path: a span's tokens, its chunk of dense rows, the rows one attention launch takes, the shortest span.
-constexpr int kPromptSpan = 4096, kPromptChunk = 256, kAttendRows = 32, kPromptMin = 64;
+constexpr int kPromptSpan = 4096, kFileSpan = 8192, kPromptChunk = 256, kAttendRows = 32, kPromptMin = 64;
 
 class MlaDsaSession final : public model::ModelSession {
 public:
@@ -119,6 +119,7 @@ private:
     std::vector<Visit> visits_;
     int n_sel_bufs_ = 1;
     Scratch s_{}, ws_{};             // a window's, a prompt chunk's
+    int span_ = kPromptSpan;         // a prompt span's tokens: kFileSpan where the file holds many experts
     Scratch* cur_ = nullptr;
     void* dq8_ = nullptr;            // q8_1 columns of a product's input
     void* x_q8_ = nullptr;           // the experts' q8_1 activations

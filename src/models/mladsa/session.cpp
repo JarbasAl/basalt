@@ -682,7 +682,7 @@ model::Result MlaDsaSession::prefill_chunk(const model::PrefillRequest& r) {
     for (int done = 0; done < r.n_tokens;) {
         const int left = r.n_tokens - done;
         const bool span = pmoe_ && left >= kPromptMin;
-        const int piece = std::min(span ? kPromptSpan : kMaxWindow, left);
+        const int piece = std::min(span ? span_ : kMaxWindow, left);
         const bool ok = span ? run_span(r.tokens + done, piece, r.pos + done, err) : run(r.tokens + done, piece, r.pos + done, 1, err);
         if (!ok) return {model::Status::Error, err};
         done += piece;

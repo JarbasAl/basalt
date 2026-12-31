@@ -111,7 +111,7 @@ bool PromptMoe::init(std::string& err) {
     const Geometry& g = m_.geo();
     stride_ = prompt_stage_stride(p);
     const size_t past = read_past(p);
-    const size_t pairs = (size_t) prefillp::kMaxChunk * g.n_used;
+    const size_t pairs = (size_t) prefillp::kMaxSpan * g.n_used;
     const size_t ptr_bytes = (size_t) kPromptStageExperts * sizeof(void*);
     bool ok = cudaStreamCreateWithFlags(&copy_, cudaStreamNonBlocking) == cudaSuccess &&
               cudaStreamCreateWithFlags(&ids_stream_, cudaStreamNonBlocking) == cudaSuccess &&

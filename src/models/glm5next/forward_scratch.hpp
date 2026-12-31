@@ -75,6 +75,12 @@ struct GlmForward::Scratch {
     float *rweights = nullptr;   // [T][n_used]
     int32_t *rids = nullptr;     // [T][n_used]
 
+    // a span's rows between its dense chunks and its one expert pass
+    float *span_normed = nullptr;    // [S][E]
+    float *span_shared = nullptr;    // [S][E]
+    float *span_w = nullptr;         // [S][n_used]
+    int32_t *span_ids = nullptr;     // [S][n_used]
+
     float *scores = nullptr;     // [T][n_pool]
     int32_t *sel_pools = nullptr;  // [T][n_top_pool] the pools the indexer chose
     int32_t *ids = nullptr;      // [T][n_sel] the cells mla_sparse attends
