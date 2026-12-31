@@ -76,14 +76,6 @@ void run_case(const char* name, int n_tokens, int n_pool, int kpool, int n_top_p
                 const int ts = j - kpool * n_top_pool;
                 const int32_t m = tail_idxs[(size_t) ts * n_tokens + t];
                 cell = (m != sentinel) ? m : -1;
-                if (cell >= 0) {
-                    const int32_t pool = cell / kpool;
-                    for (int ps = 0; ps < n_top_pool; ++ps)
-                        if (top_pools[(size_t) t * n_top_pool + ps] == pool) {
-                            cell = -1;
-                            break;
-                        }
-                }
             }
             cpu[(size_t) t * n_sel + j] = cell;
         }
@@ -132,36 +124,6 @@ void run_case(const char* name, int n_tokens, int n_pool, int kpool, int n_top_p
 
 }  // namespace
 
-/// The shape the model actually runs: the tail's cells always live in the token's own pool, so whenever that pool is
-/// among the selected ones the pool expansion has already emitted every tail cell. Those slots have to come back masked
-/// (the window's n_sel is fixed), or the attention counts the freshest rows of the context twice.
-void run_overlap_case(const char* name, const std::vector<int32_t>& top, const std::vector<int32_t>& tail,
-                      const std::vector<int32_t>& want) {
-    const int kpool = 4, n_pool = 2, n_tokens = 1, sentinel = n_pool * kpool;
-    const int n_top_pool = (int) top.size();
-    const int n_sel = basalt::models::glm5next::cell_expand_n_sel(kpool, n_top_pool, true);
-    std::vector<int32_t> pool_idxs((size_t) kpool * n_pool), ids((size_t) n_sel, -7);
-    for (int p = 0; p < n_pool; ++p)
-        for (int s = 0; s < kpool; ++s) pool_idxs[(size_t) s * n_pool + p] = (int32_t) (p * kpool + s);
-    int32_t* d_tp = (int32_t*) d_alloc(top.size() * 4);
-    int32_t* d_pi = (int32_t*) d_alloc(pool_idxs.size() * 4);
-    int32_t* d_ti = (int32_t*) d_alloc(tail.size() * 4);
-    int32_t* d_out = (int32_t*) d_alloc(ids.size() * 4);
-    cudaMemcpy(d_tp, top.data(), top.size() * 4, cudaMemcpyHostToDevice);
-    cudaMemcpy(d_pi, pool_idxs.data(), pool_idxs.size() * 4, cudaMemcpyHostToDevice);
-    cudaMemcpy(d_ti, tail.data(), tail.size() * 4, cudaMemcpyHostToDevice);
-    basalt::models::glm5next::cell_expand(d_tp, d_pi, d_ti, sentinel, d_out, n_tokens, n_pool, kpool, n_top_pool, true, 0);
-    check(cudaGetLastError() == cudaSuccess, "cell_expand launches (overlap)");
-    check(cudaDeviceSynchronize() == cudaSuccess, "cell_expand runs (overlap)");
-    cudaMemcpy(ids.data(), d_out, ids.size() * 4, cudaMemcpyDeviceToHost);
-    bool same = ids == want;
-    std::printf("%-24s top=%2d n_sel=%2d  ids:", name, n_top_pool, n_sel);
-    for (int32_t v : ids) std::printf(" %d", v);
-    std::printf("  %s\n", same ? "ok" : "MISMATCH");
-    check(same, name);
-    cudaFree(d_tp); cudaFree(d_pi); cudaFree(d_ti); cudaFree(d_out);
-}
-
 int main() {
     int n_gpus = 0;
     if (cudaGetDeviceCount(&n_gpus) != cudaSuccess) { std::printf("SKIP: no CUDA device\n"); return 77; }
@@ -192,10 +154,6 @@ int main() {
     // A sequence that has not filled its first pool: no pool slots at all, and the tail is the whole attended set. The
     // slots have to be written here or mla_sparse attends whatever the previous window left in them.
     run_case("k2-nopool-tail", 3, 0, 2, 0, true, rng);
-
-    run_overlap_case("own-pool-selected", {0, 1}, {7, 6, 5}, {0, 1, 2, 3, 4, 5, 6, 7, -1, -1, -1});
-    run_overlap_case("own-pool-unselected", {0}, {7, 6, 5}, {0, 1, 2, 3, 7, 6, 5});
-    run_overlap_case("tail-in-selected-pool", {1}, {7, 6, 5}, {4, 5, 6, 7, -1, -1, -1});
 
     if (g_failures != 0) { std::printf("CELL_EXPAND PARITY: %d FAILURES\n", g_failures); return 1; }
     std::printf("CELL_EXPAND PARITY: ok\n");

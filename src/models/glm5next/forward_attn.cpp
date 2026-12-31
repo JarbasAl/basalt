@@ -153,8 +153,7 @@ bool GlmForward::kda_attention(int layer, int kda_layer, float* normed, int T, s
 /// slot of position g is g % kpool.
 ///
 /// The tail is the cells of a token's pool while that pool is incomplete. A token that completes a pool has none, and
-/// attends pooled cells only: the pool it completed is one of those the indexer may pick. cell_expand masks a tail cell
-/// whose pool is picked, because the pool's expansion emitted it.
+/// attends pooled cells only: the pool it completed is one of those the indexer may pick.
 bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_sel, std::string& err) {
     const int IDD = geo_.idx_dim, KP = geo_.kpool;
     Scratch* s = s_;
