@@ -67,7 +67,6 @@ class MoePlan(Q.Plan):
     ARCH = ARCH
     TEXT_TYPE = "qwen3_5_moe_text"
     RULES = MOE_RULES
-    V_HEADS = 32
     DENSE = False
 
     def keys(self, ck):
@@ -77,6 +76,9 @@ class MoePlan(Q.Plan):
 
     def __init__(self, ck, head=None):
         tc = ck.text
+        self.V_HEADS = int(tc.get("linear_num_value_heads", 0))
+        if self.V_HEADS not in (32, 64):
+            raise S.ConvertError(f"config.json: linear_num_value_heads {self.V_HEADS}: a qwen35moe checkpoint has 32 or 64")
         self.experts = {}      # layer id (block_count for the next-token block) -> (gate_up_proj, down_proj) tensor
                                # names, or the layer's prefix when its experts are stored one by one
         self.n_expert, self.ff, self.hidden = int(tc["num_experts"]), int(tc["moe_intermediate_size"]), int(tc["hidden_size"])
