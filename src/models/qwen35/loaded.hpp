@@ -40,6 +40,13 @@ namespace basalt::models::qwen35 {
 /// The dry run of a start (memory_plan.hpp), from the pack's tensor table.
 void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p);
 bool block_meta(const GgufFile& gg, dense::BlockDrafter& d, int H, int n_layers, std::string& err);
+/// A one-card start, sized from the pack's tensor table (memory_plan.cpp); `tiered`: the routed experts off the card.
+void plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Options& o, const dense::BlockDrafter& bd,
+                   const model::LoadRequest& req, const model::CardRoom& card, bool tiered, model::MemoryPlan& p);
+/// The flags that keep routed experts off the card even where they fit: a number of card slots, a RAM budget.
+inline bool experts_forced(const model::LoadRequest& req) {
+    return req.expert_cache > 0 || req.resident_budget > 0 || req.diag_tier_ram >= 0 || req.diag_tier_vram >= 0;
+}
 
 class Loaded final : public model::LoadedModel, private model::PeerHooks, private model::SplitHooks {
 public:
@@ -71,6 +78,7 @@ private:
     bool layer(const GgufFile& gg, const dense::Geometry& g, int il, dense::Layer& L, std::string& err);
     bool moe_ffn(const GgufFile& gg, const dense::Geometry& g, const std::string& p, int il, dense::Layer& L, std::string& err);
     bool plan_experts(const std::string& path, const dense::Geometry& g, bool mtp, std::string& err);
+    bool open_tier(const model::LoadRequest& req, core::LoadPlan& reads, std::string& err);
     bool block_drafter(const GgufFile& gg, dense::BlockDrafter& d, int H, int n_layers, std::string& err);
     const uint16_t* bf16_concat(const GgufFile& gg, const std::string& a, int64_t ea, const std::string& b, int64_t eb,
                                 std::string& err);
@@ -104,6 +112,9 @@ private:
     bool moe_ = false;                   // the pack is qwen35moe: routed-expert layers
     uint8_t* experts_dev_ = nullptr;     // every layer's routed experts (the drafter layer's after them)
     uint64_t layer_bytes_ = 0;           // one layer's
+    bool tiered_ = false;                // the layers' experts do not all fit: the expert tier holds them (the drafter's
+                                         // layer's stay on the card)
+    dense::Geometry tier_geo_;           // tiered_: the model's, for the tier's spec
     core::LoadPlan plan_;                // the model's reads, for the start's one pass
     core::LoadPlan stage_plan_;          // the prompt split's, joined once its stage's memory is held
     core::LoadPlan* queue_to_ = &plan_;
