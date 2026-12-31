@@ -83,6 +83,18 @@ class MlaDsaGgufTest(unittest.TestCase):
             self.convert(path)
         self.assertIn("blk.4.indexer.attn_k.weight", str(cm.exception))
 
+    def test_a_truncated_gguf_is_refused(self):
+        real = GGUFWriter.add_raw, GGUFWriter.add_f32
+        for name in ("blk.5.ffn_gate_exps.weight", "blk.5.ffn_up_exps.weight", "blk.2.ffn_gate_inp.weight", "output.weight"):
+            GGUFWriter.add_raw = lambda s, n, *a: None if n == name else real[0](s, n, *a)
+            GGUFWriter.add_f32 = lambda s, n, *a: None if n == name else real[1](s, n, *a)
+            try:
+                path = tiny.build(self.t / "short.gguf")
+            finally:
+                GGUFWriter.add_raw, GGUFWriter.add_f32 = real
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]")):
+                self.convert(path, "short.basalt")
+
 
 if __name__ == "__main__":
     unittest.main()
