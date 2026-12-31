@@ -780,6 +780,7 @@ bool NemotronSession::mtp_span(const int32_t* tokens, int T, int64_t pos, std::s
         cudaMemcpy2DAsync(mcat_ + E, 2 * E * sizeof(float), me_, E * sizeof(float), E * sizeof(float), n, cudaMemcpyDeviceToDevice, stream_);
         if (!wide_proj(eh, mcat_, sx2_ + (size_t) off * E, n, E, 2 * E, err)) return false;
     }
+    if (Tm > 0) mtp_clear_to(cell0);
     if (Tm > 0 && (!span_mixer(L0, '*', mtp_attn_, sx2_, Tm, cell0, err) || !span_moe(L1, sx2_, Tm, err))) return false;
     mtp_next_ = pos + T - 1;
     return true;
@@ -842,7 +843,7 @@ void NemotronSession::drop_draft(int64_t pos) {
 model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "nemotronh: an empty decode window"};
     if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::NotImplemented, "nemotronh: repetition penalties need the window's token history, which this session does not keep"};
+        return {model::Status::Refused, "nemotronh: repetition penalties need the window's token history, which this session does not keep"};
     const int rows = r.row_tokens ? r.n_tokens : 1;
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "nemotronh: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
