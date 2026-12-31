@@ -19,7 +19,7 @@ from model_file import ModelFile  # noqa: E402
 from test_convert_glm5next import Glm5NextTest  # noqa: E402
 
 
-def build(out: str, quant_dense: bool = False, embed_type: str = "F32") -> Path:
+def build(out: str, quant_dense: bool = False, embed_type: str = "F32", **gguf_args) -> Path:
     out = Path(out)
     tmp = Path(tempfile.mkdtemp())
     # runnable=True: the geometry-shaped form, so a session test can run a real forward on it. The converter's own
@@ -29,7 +29,7 @@ def build(out: str, quant_dense: bool = False, embed_type: str = "F32") -> Path:
     # its tensors and is the only way the mmvq product gets exercised. --embed-type Q8_0 does the same to the token
     # embedding, which the release pack keeps in the file and the forward pass dequantizes a row at a time.
     gguf = Glm5NextTest("gguf").gguf(tmp / "GLM-5.3-Flash-UD-IQ1_S.gguf", runnable=True, quant_dense=quant_dense,
-                                     embed_type=embed_type)
+                                     embed_type=embed_type, **gguf_args)
 
     def tokenizer_files(first, out_dir):
         d = Path(out_dir) / "tokenizer"
@@ -58,8 +58,13 @@ def main(argv):
         if embed_type not in ("F32", "Q8_0"):
             raise SystemExit("--embed-type takes F32 or Q8_0")
         del args[i:i + 2]
+    gguf_args = {}
+    if "--dense-clamp-exp" in args:   # the dense lead layer's swiglu_clamp_exp, which nothing should read
+        i = args.index("--dense-clamp-exp")
+        gguf_args["dense_clamp_exp"] = float(args[i + 1])
+        del args[i:i + 2]
     rest = [a for a in args if not a.startswith("--")]
-    out = build(rest[0] if rest else "/tmp/glm5next_tiny.basalt", quant_dense, embed_type)
+    out = build(rest[0] if rest else "/tmp/glm5next_tiny.basalt", quant_dense, embed_type, **gguf_args)
     m = ModelFile(str(out))
     g = json.loads(m.read("meta"))["geometry"]
     print(f"tiny GLM pack -> {out}  ({out.stat().st_size} bytes), routed experts IQ2_XXS/IQ3_XXS"

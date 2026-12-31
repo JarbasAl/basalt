@@ -244,6 +244,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     if (!clamp_array(*gj, "swiglu_clamp_exp", g.n_layers, g.clamp_exp, err) ||
         !clamp_array(*gj, "swiglu_clamp_shexp", g.n_layers, g.clamp_shexp, err))
         return false;
+    if (g.clamp_shexp.empty()) g.clamp_shexp = g.clamp_exp;
     if (const Json* gk = meta.get("gguf_kv"))
         if (const Json* t = gk->get("tokenizer.ggml.tokens"); t && (int) t->count != g.n_vocab) {
             err = path + ": geometry vocab_size " + std::to_string(g.n_vocab) +
