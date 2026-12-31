@@ -2,7 +2,7 @@
 
 STATISTICAL: a pass means no run differed, not that none can. Each run is its own process (only a process's first
 decoded token can hit a wrong start-up state), which reads one prompt and decodes six tokens while the CPU pool computes
-the experts that miss the card. With the join word left unzeroed, a few runs in a hundred gave other logits.
+the experts that miss the card. With the join word left unzeroed, more than one run in ten gave other logits.
 
 Run it on a CUDA 13 Blackwell card, from the source tree, with numpy installed (it builds its own tiny pack):
 
@@ -35,8 +35,8 @@ def main() -> int:
     env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/tools:{ROOT}/tools/convert")
     with tempfile.TemporaryDirectory(dir=program.parent) as d:
         pack, prompt, then, out = (Path(d, n) for n in ("glm.basalt", "prompt.ids", "next.ids", "out.f32"))
-        subprocess.run([sys.executable, str(ROOT / "tools/convert/glm5next_tiny_pack.py"), str(pack)], check=True,
-                       env=env, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, str(ROOT / "tools/convert/glm5next_tiny_pack.py"), "--kpool", "4", "--top-k", "8",
+                        str(pack)], check=True, env=env, stdout=subprocess.DEVNULL)
         rng = random.Random(5)
         prompt.write_text(" ".join(str(rng.randrange(3)) for _ in range(2100)))
         then.write_text("1 2 0 1 2 2")
