@@ -108,17 +108,18 @@ MISTRAL5_PATTERNS = [
     r"|\s+(?!\S)"
     r"|\s+",
 ]
-PRE_PATTERNS = {"joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS,
+# `llama-bpe` (Xing4.1): llama.cpp's LLAMA3 pre-type is the same expression as CHATGLM4, also with `ignore_merges`
+PRE_PATTERNS = {"llama-bpe": GLM4_PATTERNS, "joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS,
                 "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "minimax-m2": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
                 "pixtral": TEKKEN_PATTERNS,
                 # GGUF packs of DeepSeek name the joyai-llm split `deepseek-v3` or `deepseek3`
                 "deepseek-v3": JOYAI_PATTERNS, "deepseek3": JOYAI_PATTERNS}
-PRE_SOURCES = {"joyai-llm": "JOYAI_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O", "minimax-m2": "MINIMAX_M2",
+PRE_SOURCES = {"llama-bpe": "LLAMA3", "joyai-llm": "JOYAI_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O", "minimax-m2": "MINIMAX_M2",
                "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL",
                "deepseek-v3": "DEEPSEEK3_LLM", "deepseek3": "DEEPSEEK3_LLM"}
 # pre-tokenizers whose checkpoint sets Hugging Face BPE's ignore_merges: a piece that is a vocabulary entry is that token
 # (llama.cpp sets ignore_merges for the same pre-types)
-IGNORE_MERGES = {"inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tekken", "museglimmer", "pixtral"}   # qwen4: the qwen35 split, tiktoken-encoded
+IGNORE_MERGES = {"llama-bpe", "inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tekken", "museglimmer", "pixtral"}   # qwen4: the qwen35 split, tiktoken-encoded
 # SentencePiece-style BPE (its normalizer turns a space into U+2581, with byte fallback), as the engine's tokenizer runs it
 # for these models: a span between special tokens is one piece; a piece starts from its characters, each a one-character
 # entry or else its bytes' fallback tokens (<0xNN>, GGUF type 6), U+2581 read as a space; then the merges by rank

@@ -16,6 +16,7 @@ from serve.models.gqamoe import GqaMoe
 from serve.models.minimaxm3 import CALL, CALL_END, NS, MiniMaxM3
 from serve.models.minimaxm3 import INVOKE_END as MINIMAX_INVOKE_END
 from serve.models.mistral5 import Mistral5
+from serve.models.mladsa import MlaDsa
 from serve.models.museglimmer import MuseGlimmer
 from serve.models.nemotronh import NemotronH
 from serve.models.qwen import Qwen
@@ -48,6 +49,7 @@ def whole_calls():
         (hy4flash, t.calls + t.call + "write" + params(t.key + "{k}" + t.key_end + t.value + "{v}" + t.value_end)
                    + t.call_end + t.calls_end),
         (Glm5Next(), "<tool_call>write" + params("<arg_key>{k}</arg_key><arg_value>{v}</arg_value>") + "</tool_call>"),
+        (MlaDsa(), "<tool_call>write" + params("<param_key>{k}</param_key><param_value>{v}</param_value>") + "</tool_call>"),
         (Flint(), "<tool_call>write" + params("<arg_key>{k}</arg_key><arg_value>{v}</arg_value>") + "</tool_call>"),
         (Gemma4(), '<|tool_call>call:write{path:<|"|>a.txt<|"|>,text:<|"|>one "two"\nthree<|"|>,mode:420,'
                    'tags:[<|"|>x<|"|>,{y:null}]}<tool_call|>'),
