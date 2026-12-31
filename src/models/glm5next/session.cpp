@@ -123,6 +123,12 @@ int fit_window(const Geometry& g, uint64_t context, uint64_t avail) {
 uint64_t window_cost(const Geometry& g, uint64_t context, int tokens) {
     return prefillp::window_bytes(g, context, tokens) + 4ull * fixed_units(g, context, tokens);
 }
+
+/// What the pass takes on the card outside a window. bailingmoe3's layout (Ling 3.3 Flash) adds 512 MiB: a window takes
+/// all the free memory but prefillp::kMargin, and its long prompts then allocate past that, down to a few MiB free.
+uint64_t outside_window(const Geometry& g, uint64_t footprint, uint64_t held) {
+    return (footprint > held ? footprint - held : 0) + (g.rope ? 512ull << 20 : 0);
+}
 }  // namespace
 
 /// A window the free device memory cannot carry is refused with the number that would fit, rather than failing inside
@@ -135,7 +141,7 @@ uint64_t window_cost(const Geometry& g, uint64_t context, int tokens) {
 int GlmSession::window_cap() {
     const Geometry& g = model_.geo();
     const uint64_t held = forward_ ? forward_->held_bytes() : 0, own_all = model_.footprint_bytes();
-    const uint64_t own = own_all > held ? own_all - held : 0;
+    const uint64_t own = outside_window(g, own_all, held);
     const uint64_t scratch = forward_ ? forward_->scratch_units() * 4ull : 0;
     // One token's worth of window, the plan's own cost plus the attention's workspace, and the margin the plan leaves.
     const uint64_t one = window_cost(g, context_, 1);
@@ -673,7 +679,7 @@ void GlmSession::open_ring(GlmForward* f, int total) {
     // stage their experts per launch.
     const Geometry& g = model_.geo();
     const uint64_t held = f->held_bytes(), own_all = model_.footprint_bytes();
-    const uint64_t own = own_all > held ? own_all - held : 0, scratch = f->scratch_units() * 4ull;
+    const uint64_t own = outside_window(g, own_all, held), scratch = f->scratch_units() * 4ull;
     core::ExpertTier* t = model_.tier();
     if (t && t->partial_lend()) {
         // the longest chunk the prompt can use whose room the tier can give, halving down to the ring's shortest

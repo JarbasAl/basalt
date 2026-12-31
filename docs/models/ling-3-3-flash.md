@@ -35,6 +35,7 @@ of this architecture for a comparison with llama.cpp.
 - One card, or two with `--gpu-mode peer`, and one conversation slot.
 - The routed experts live in the expert tier: in RAM, with the copies the card has room for. The dense layers, the
   caches and the window scratch stay on the card.
+- A prompt window leaves 512 MiB of device memory free beside its plan.
 - No drafter.
 
 ## Chat
