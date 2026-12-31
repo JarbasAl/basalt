@@ -108,12 +108,16 @@ MISTRAL5_PATTERNS = [
     r"|\s+(?!\S)"
     r"|\s+",
 ]
+# `bailingmoe2` (Ling 3.3): the checkpoint's tokenizer.json regex, the glm4 one with one digit a piece and without
+# ignore_merges (llama.cpp's BAILINGMOE pre-type)
+BAILING_PATTERNS = [GLM4_PATTERNS[0].replace(r"\p{N}{1,3}", r"\p{N}")]
 # `llama-bpe` (Xing4.1): llama.cpp's LLAMA3 pre-type is the same expression as CHATGLM4, also with `ignore_merges`
 PRE_PATTERNS = {"llama-bpe": GLM4_PATTERNS, "joyai-llm": JOYAI_PATTERNS, "ernie55": ERNIE55_PATTERNS, "mistral5": MISTRAL5_PATTERNS, "tekken": MISTRAL5_PATTERNS, "hy_v4": JOYAI_PATTERNS, "deepseek-v3": JOYAI_PATTERNS,
                 "inkling2": INKLING2_PATTERNS, "gpt-4o": INKLING2_PATTERNS, "glm4": GLM4_PATTERNS, "glm5": GLM4_PATTERNS, "museglimmer": INKLING2_PATTERNS,
-                "pixtral": TEKKEN_PATTERNS}
+                "pixtral": TEKKEN_PATTERNS, "bailingmoe2": BAILING_PATTERNS}
 PRE_SOURCES = {"llama-bpe": "LLAMA3", "joyai-llm": "JOYAI_LLM", "deepseek-v3": "DEEPSEEK3_LLM", "mistral5": "TEKKEN", "tekken": "TEKKEN", "hy_v4": "HY_V4", "inkling2": "GPT4O",
-               "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL"}
+               "gpt-4o": "GPT4O", "glm4": "CHATGLM4", "glm5": "CHATGLM4", "museglimmer": "GPT4O", "pixtral": "PIXTRAL",
+               "bailingmoe2": "BAILINGMOE"}
 # pre-tokenizers whose checkpoint sets Hugging Face BPE's ignore_merges: a piece that is a vocabulary entry is that token
 # (llama.cpp sets ignore_merges for the same pre-types)
 IGNORE_MERGES = {"llama-bpe", "inkling2", "gpt-4o", "glm4", "glm5", "qwen4", "mistral5", "tekken", "museglimmer", "pixtral"}   # qwen4: the qwen35 split, tiktoken-encoded
