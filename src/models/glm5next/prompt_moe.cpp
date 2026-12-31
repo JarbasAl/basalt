@@ -8,6 +8,7 @@
 #include "models/glm5next/prompt_moe.hpp"
 
 #include "basalt/core/expert_tier.hpp"
+#include "basalt/log.hpp"
 #include "basalt/core/on_device.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/kernels/cpu/native_expert.hpp"
@@ -79,6 +80,10 @@ uint64_t prompt_moe_fixed_bytes(const Pack& p) {
 PromptMoe::~PromptMoe() {
     close_ring();
     if (copy_) cudaStreamSynchronize(copy_);
+    reads_.reset();
+    if (file_pin_) cudaFreeHost(file_pin_);
+    for (cudaEvent_t e : file_sent_)
+        if (e) cudaEventDestroy(e);
     if (ids_stream_) cudaStreamSynchronize(ids_stream_);
     for (Stage& b : stage_) {
         if (b.blobs) cudaFree(b.blobs);
@@ -636,10 +641,11 @@ void PromptMoe::ring_start(int il, int T) {
     std::string err;
     int p = 0;
     bool waited = false;
+    std::vector<std::pair<int, uint8_t*>> from_file;
     for (int e = 0; e < NE; ++e) {
         if (ring_away_[slot][(size_t) e]) continue;
+        const core::ExpertTier::Source src = tier->locate(il, e);
         if (zero_copy) {
-            const core::ExpertTier::Source src = tier->locate(il, e);
             if (src.dev) {
                 ptr[(size_t) e] = src.dev;
                 continue;
@@ -651,13 +657,61 @@ void PromptMoe::ring_start(int il, int T) {
             waited = true;
         }
         uint8_t* dst = base + stride_ * (size_t) p;
-        if (!copy_expert(il, e, dst, err)) break;
+        if (!src.dev && !src.pinned && !src.peer && tier->host_blob(il, e))
+            from_file.emplace_back(e, dst);
+        else if (!copy_expert(il, e, dst, err))
+            break;
         pos[(size_t) e] = p++;
         ptr[(size_t) e] = dst;
+    }
+    if (!from_file.empty() && !copy_from_file(il, from_file, err)) {
+        basalt::log::warn("basalt glm5next", "%s", err.c_str());
+        for (const auto& [e, dst] : from_file) ptr[(size_t) e] = nullptr;   // the layer is refused if it routes to one
     }
     ring_has_copy_[slot] = waited;
     if (waited) cudaEventRecord(ring_copied_[slot], copy_);
     ring_layer_[slot] = il;
+}
+
+bool PromptMoe::copy_from_file(int il, const std::vector<std::pair<int, uint8_t*>>& want, std::string& err) {
+    constexpr size_t kPage = 4096;
+    const Pack& p = m_.pack();
+    const ExpertLayer& el = p.experts[(size_t) il];
+    if (!reads_) {
+        // a place takes a blob at the file offset's own misalignment, so that its whole pages land without a second copy
+        file_place_ = (stride_ / kPage + 2) * kPage;
+        auto reads = std::make_unique<core::FileReads>();
+        if (!reads->open(m_.path(), m_.read_fd(), err)) return false;
+        if (cudaHostAlloc((void**) &file_pin_, 2 * kPromptFileBatch * file_place_, cudaHostAllocDefault) != cudaSuccess ||
+            cudaEventCreateWithFlags(&file_sent_[0], cudaEventDisableTiming) != cudaSuccess ||
+            cudaEventCreateWithFlags(&file_sent_[1], cudaEventDisableTiming) != cudaSuccess) {
+            cudaGetLastError();
+            err = "glm5next prompt: cannot allocate the file experts' staging";
+            return false;
+        }
+        reads_ = std::move(reads);
+    }
+    std::vector<core::FileReads::Blob> blobs;
+    for (size_t at = 0; at < want.size(); at += kPromptFileBatch) {
+        const size_t n = std::min(want.size() - at, (size_t) kPromptFileBatch);
+        const int half = file_half_++ & 1;
+        cudaEventSynchronize(file_sent_[half]);
+        blobs.clear();
+        for (size_t i = 0; i < n; ++i) {
+            const uint64_t off = p.experts_range.offset + el.offset + (uint64_t) want[at + i].first * el.blob_bytes;
+            uint8_t* stage = file_pin_ + ((size_t) half * kPromptFileBatch + i) * file_place_ + off % kPage;
+            blobs.push_back({off, el.blob_bytes, stage});
+        }
+        reads_->start(blobs);
+        if (!reads_->wait(err)) return false;
+        for (size_t i = 0; i < n; ++i)
+            if (cudaMemcpyAsync(want[at + i].second, blobs[i].dst, el.blob_bytes, cudaMemcpyHostToDevice, copy_) != cudaSuccess) {
+                err = "glm5next prompt: staging a file expert";
+                return false;
+            }
+        cudaEventRecord(file_sent_[half], copy_);
+    }
+    return true;
 }
 
 bool PromptMoe::routed_ring(int il, int T, const float* x, const int32_t* ids, const float* w, float clamp, float* out,
