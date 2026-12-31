@@ -172,7 +172,8 @@ bool MlaDsaModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
     // the session (its caches, the window scratch, the prompt path and its MMQ tiles) is on the card already: the tier
     // plans around what is left, beside the kernel modules still to load
     const program::VramReserve reserve = program::resolve_vram_reserve(req_.vram_reserve_given, req_.vram_reserve_mib,
-                                                                       models::kMladsaReserve.mib, kScratchReserveMib);
+                                                                       (geo().loop_width() ? models::kMladsaLoopReserve : models::kMladsaReserve).mib,
+                                                                       kScratchReserveMib);
     program::log_vram_reserve("basalt mladsa", reserve);
     req_.vram_reserve_mib = reserve.mib;
     const int W = geo().n_embd;
