@@ -63,6 +63,11 @@ def main(argv):
         i = args.index("--dense-clamp-exp")
         gguf_args["dense_clamp_exp"] = float(args[i + 1])
         del args[i:i + 2]
+    for flag in ("--kpool", "--top-k"):   # the sparse indexer's pooled tokens and how many of them a query keeps
+        if flag in args:
+            i = args.index(flag)
+            gguf_args[flag[2:].replace("-", "_")] = int(args[i + 1])
+            del args[i:i + 2]
     rest = [a for a in args if not a.startswith("--")]
     out = build(rest[0] if rest else "/tmp/glm5next_tiny.basalt", quant_dense, embed_type, **gguf_args)
     m = ModelFile(str(out))
