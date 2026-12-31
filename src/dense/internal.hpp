@@ -229,6 +229,7 @@ public:
     int split_dev = -1;
     int dev = 0;                                 // the CUDA device this card's weights live on
     int home = 0;                                // the device of the card that holds layer 0; later cards' products plan as it
+    Model();   // out of line, as the destructor: TieredExperts is incomplete here
     ~Model();
     bool ensure_chunk(std::string& err, bool is_stage = false);
     /// llama.cpp's MMQ readied for every product of the model (its kernels loaded for each format and height).

@@ -267,6 +267,8 @@ model::SplitSpec split_spec(const Geometry& g, const Options& o, const BlockDraf
     return s;
 }
 
+Model::Model() = default;
+
 Model::~Model() {
     tiered.reset();
     if (pre_stream) cudaStreamDestroy(pre_stream);
