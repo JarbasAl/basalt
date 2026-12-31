@@ -5,6 +5,7 @@ import json
 import unittest
 
 from serve.models.deepseek41 import CALLS_END, CALLS_START, INVOKE_END, INVOKE_START, PARAM_END, PARAM_START, DeepSeek41
+from serve.models.ergo import Ergo
 from serve.models.ernie55 import Ernie55
 from serve.models.flint import Flint
 from serve.models.gemma4 import Gemma4
@@ -55,6 +56,7 @@ def whole_calls():
         (Qwen(), qwen),
         (NemotronH(), qwen),
         (GqaMoe(), qwen),
+        (Ergo(), "<ctrl3>" + json.dumps({"name": "write", "arguments": ARGS}) + "<ctrl4>"),
         (Qwen4(), qwen),
     ):
         for tag in dialect.marked_controls:         # the control tokens its parser reads by id

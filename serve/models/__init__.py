@@ -140,6 +140,9 @@ def dialect_for(arch: str | None, template: str | None = None, protocol: str | N
     if arch in ("gqamoe", "step35"):
         from serve.models.gqamoe import GqaMoe
         return GqaMoe()
+    if arch == "ergo":
+        from serve.models.ergo import Ergo
+        return Ergo()
     if arch == "gemma4":
         from serve.models.gemma4 import Gemma4
         return Gemma4()

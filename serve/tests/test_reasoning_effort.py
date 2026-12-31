@@ -13,6 +13,7 @@ from serve.engine.mock import MockEngine
 from serve.frontend import EFFORT_TIERS, ChatTemplate, anthropic_to_messages, effort_kwargs, openai_to_messages
 from serve.handler import serve
 from serve.models.deepseek41 import DeepSeek41, DeepseekTemplate
+from serve.models.ergo import Ergo
 from serve.models.ernie55 import Ernie55
 from serve.models.flint import Flint
 from serve.models.mistral5 import Mistral5
@@ -146,7 +147,8 @@ def dialect_services(effort=None):
         ("flint", Flint(), fixture("flint_chat_template.jinja")),
         ("museglimmer", MuseGlimmer(), fixture("museglimmer_chat_template.jinja")),
         ("nemotronh", NemotronH(), fixture("nemotronh_chat_template.jinja")),
-        ("gqamoe", GqaMoe(), fixture("gqamoe_chat_template.jinja")))]
+        ("gqamoe", GqaMoe(), fixture("gqamoe_chat_template.jinja")),
+        ("ergo", Ergo(), fixture("ergo_chat_template.jinja")))]
 
 
 def concrete_dialects():
