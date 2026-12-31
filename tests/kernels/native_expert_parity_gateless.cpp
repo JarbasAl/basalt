@@ -11,6 +11,109 @@
 
 namespace native_expert_parity_test {
 
+// Ergo's shape: [IQ up | IQ down], h = relu(u)^2 without a cap, the CPU tier and the GPU's grouped kernel against the
+// float reference over ggml's dequantized rows.
+int check_gateless_iq(cudaStream_t s) {
+    constexpr int64_t GH = 8192, GF = 4096;
+    constexpr int N = 3;
+    int failures = 0;
+    for (const int up : {(int) GGML_TYPE_IQ1_M, (int) GGML_TYPE_IQ2_XXS}) {
+        const int dn = GGML_TYPE_IQ2_XXS;
+        cpu::NativeFmt f, gated;
+        std::string err;
+        if (!cpu::native_fmt(up, dn, GH, GF, gated, err)) {
+            std::printf("gateless iq: %s\n", err.c_str());
+            return failures + 1;
+        }
+        f = gated;
+        cpu::native_fmt_gateless(f, 0.f);
+        auto L = basalt::kernels::native_expert_layout(up, dn, GH, GF);
+        basalt::kernels::native_expert_gateless(L, 0.f);
+        // a gated blob's up and down rows are this layout's two regions
+        const std::vector<uint8_t> g = synthetic_blob(gated, 7);
+        std::vector<uint8_t> blob(g.begin() + (ptrdiff_t) gated.up_off, g.end());
+        if (L.bytes != f.bytes || L.down_off != f.down_off || blob.size() != f.bytes) {
+            std::printf("gateless iq: layouts disagree (GPU %zu, CPU %zu, blob %zu)\n", L.bytes, f.bytes, blob.size());
+            return failures + 1;
+        }
+        std::vector<float> U((size_t) GF * GH), D((size_t) GH * GF);
+        const auto* tu = ggml_get_type_traits((ggml_type) up);
+        const auto* td = ggml_get_type_traits((ggml_type) dn);
+        for (int64_t r = 0; r < GF; ++r) tu->to_float(blob.data() + r * f.up_row, U.data() + r * GH, GH);
+        for (int64_t r = 0; r < GH; ++r) td->to_float(blob.data() + f.down_off + r * f.d_row, D.data() + r * GF, GF);
+        std::mt19937 rng(11);
+        std::normal_distribution<float> xd(0.f, 1.f);
+        std::vector<float> x((size_t) N * GH), ref((size_t) N * GH), got_c(ref.size()), got_g(ref.size()), h((size_t) GF);
+        for (auto& v : x) v = xd(rng);
+        for (int k = 0; k < N; ++k) {
+            for (int64_t r = 0; r < GF; ++r) {
+                double u = 0;
+                for (int64_t i = 0; i < GH; ++i) u += (double) U[r * GH + i] * x[k * GH + i];
+                h[r] = (float) (std::max(u, 0.0) * std::max(u, 0.0));
+            }
+            for (int64_t r = 0; r < GH; ++r) {
+                double o = 0;
+                for (int64_t i = 0; i < GF; ++i) o += (double) D[r * GF + i] * h[i];
+                ref[k * GH + r] = (float) o;
+            }
+        }
+        std::vector<std::vector<uint8_t>> act(N, std::vector<uint8_t>(cpu::kNativeActBytes)),
+            hq(N, std::vector<uint8_t>(cpu::kNativeHBytes));
+        std::vector<std::vector<float>> ff(N, std::vector<float>(GF));
+        const void* a[N];
+        const void* hp[N];
+        float* fp[N];
+        float* op[N];
+        for (int k = 0; k < N; ++k) {
+            cpu::native_quant_act(f, x.data() + k * GH, act[k].data());
+            a[k] = act[k].data();
+            fp[k] = ff[k].data();
+        }
+        cpu::native_gu_rows(f, blob.data(), a, N, fp, 0, (int) GF);
+        for (int k = 0; k < N; ++k) {
+            cpu::native_quant_h(f, ff[k].data(), hq[k].data());
+            hp[k] = hq[k].data();
+            op[k] = got_c.data() + k * GH;
+        }
+        cpu::native_down_rows(f, blob.data(), hp, N, op, 0, (int) GH);
+
+        void *dblob, *dx, *dxq, *dscr;
+        float* dout;
+        unsigned long long* dptr;
+        int32_t *dstart, *dn_, *didx;
+        cudaMalloc(&dblob, blob.size());
+        cudaMalloc(&dx, x.size() * 4);
+        cudaMalloc(&dxq, (size_t) N * GH / 32 * 36);
+        cudaMalloc(&dscr, basalt::kernels::native_expert_scratch_bytes(N, GF));
+        cudaMalloc((void**) &dout, got_g.size() * 4);
+        cudaMalloc((void**) &dptr, 8);
+        cudaMalloc((void**) &dstart, 8);
+        cudaMalloc((void**) &dn_, 4);
+        cudaMalloc((void**) &didx, N * 4);
+        const unsigned long long p = (unsigned long long) dblob;
+        const int32_t st[2] = {0, N}, one = 1, idx[N] = {0, 1, 2};
+        cudaMemcpy(dblob, blob.data(), blob.size(), cudaMemcpyHostToDevice);
+        cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice);
+        cudaMemcpy(dptr, &p, 8, cudaMemcpyHostToDevice);
+        cudaMemcpy(dstart, st, 8, cudaMemcpyHostToDevice);
+        cudaMemcpy(dn_, &one, 4, cudaMemcpyHostToDevice);
+        cudaMemcpy(didx, idx, N * 4, cudaMemcpyHostToDevice);
+        basalt::kernels::quantize_q8_1_rows((const float*) dx, N, GH, dxq, s);
+        basalt::kernels::native_expert_grouped(L, dptr, dstart, dn_, didx, didx, 1, N, dxq, dscr, dout, s);
+        if (cudaStreamSynchronize(s) != cudaSuccess ||
+            cudaMemcpy(got_g.data(), dout, got_g.size() * 4, cudaMemcpyDeviceToHost) != cudaSuccess) ++failures;
+        for (void* q : {dblob, dx, dxq, dscr, (void*) dout, (void*) dptr, (void*) dstart, (void*) dn_, (void*) didx}) cudaFree(q);
+
+        const double ec = rel(got_c, ref), eg = rel(got_g, ref);
+        const bool ok = ec < 3e-2 && eg < 3e-2;
+        std::printf("gateless %s/%s H %ld FF %ld: cpu rel %.2e, gpu rel %.2e vs float  %s\n",
+                    ggml_type_name((ggml_type) up), ggml_type_name((ggml_type) dn), (long) GH, (long) GF, ec, eg,
+                    ok ? "ok" : "FAIL");
+        failures += ok ? 0 : 1;
+    }
+    return failures;
+}
+
 int check_gateless(cudaStream_t s) {
     constexpr int64_t GH = 768, GF = 4096;
     constexpr float cap = 16.f;
