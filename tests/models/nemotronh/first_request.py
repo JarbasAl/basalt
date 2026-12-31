@@ -13,7 +13,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-import tiny_gguf
+try:
+    import tiny_gguf
+except ImportError as e:
+    print(f"skipped: {e}")
+    sys.exit(77)
 
 ROOT = Path(__file__).resolve().parents[3]
 CASES = {"RAM and file": ["--diag-tier-ram", "48"], "RAM": ["--diag-tier-ram", "96"]}
