@@ -168,6 +168,7 @@ struct ExpertTierSpec {
     /// Above 0, the model's prompt path reads file experts through a core::ExpertFileStage of this many places, whose
     /// page-locked bytes the RAM tier leaves free.
     int file_stage_places = 0;
+    uint64_t prompt_host_bytes = 0;   ///< what else a prompt takes of host RAM while it runs, left free likewise
 };
 
 }  // namespace basalt::core

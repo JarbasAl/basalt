@@ -895,6 +895,48 @@ int main() {
         }
     }
 
+    // --- a prompt span read a layer at a time, dense parts in chunks, against the same tokens in one window
+    {
+        std::vector<int32_t> stoks(1200);
+        for (size_t i = 0; i < stoks.size(); ++i) stoks[i] = (int32_t) ((i * 7919 + i / 5) % 3);
+        auto read_with = [&](bool spans, int stop_at, std::vector<float>& out, bool& cancelled) {
+            basalt::models::glm5next::GlmModel pm;
+            basalt::core::LoadPlan pplan;
+            std::vector<std::unique_ptr<basalt::model::ModelSession>> pss;
+            basalt::model::LoadRequest lr;
+            lr.paths = {path};
+            std::string perr;
+            if (!pm.plan(lr, pplan, pss).ok() || !basalt::core::Loader{}.run(pplan, perr) || !pm.attach(lr, pss).ok() ||
+                pss.empty())
+                return false;
+            auto* pf = static_cast<basalt::models::glm5next::GlmSession*>(pss[0].get())->forward(perr);
+            if (!pf) return false;
+            const bool ran = spans ? pf->run_span(stoks.data(), (int) stoks.size(), 0,
+                                                  [&](int layer) { return layer != stop_at; }, cancelled, perr)
+                                   : pf->run(0, stoks.data(), (int) stoks.size(), 0, perr);
+            if (!ran) {
+                std::printf("span: %s\n", perr.c_str());
+                return false;
+            }
+            out.assign((size_t) vocab, 0.f);
+            return cancelled || pf->copy_logits(out.data(), perr);
+        };
+        std::vector<float> window, span, unused;
+        bool c0 = false, c1 = false, c2 = false;
+        check(read_with(false, -1, window, c0), "1200 tokens in one window");
+        check(read_with(true, -1, span, c1) && !c1, "1200 tokens as a span");
+        check(read_with(true, 2, unused, c2) && c2, "a span stops before the layer it is told to");
+        if (window.size() == span.size() && !window.empty()) {
+            double sd = 0.0, sq = 0.0;
+            for (size_t i = 0; i < window.size(); ++i) {
+                sd += ((double) window[i] - span[i]) * ((double) window[i] - span[i]);
+                sq += (double) window[i] * window[i];
+            }
+            std::printf("span vs window: rel %.3g\n", std::sqrt(sd / std::max(sq, 1e-30)));
+            check(all_finite(span) && sd <= 1e-6 * sq, "a span reads the logits one window reads");
+        }
+    }
+
     // The public start currently owns one slot; a second same-model session exercises the copy contract directly.
     {
         std::string ce;

@@ -107,6 +107,12 @@ private:
     model::Result check_fits(int n_tokens);
     /// A prompt of `total` tokens opens the prompt path's expert ring, the room for it and its chunk lent from the tier.
     void open_ring(GlmForward* f, int total);
+    /// Whether a long prompt is read a layer at a time: a tenth or more of the routed experts are only in the file.
+    bool file_heavy(const GlmForward* f) const;
+    /// The span the card carries now for a part of `tokens` tokens, `cap` being its window: 0 for the windows' path.
+    int span_for(GlmForward* f, int tokens, int cap);
+    /// Reads r's tokens in spans of up to `span`. A stop puts the recurrent state back where the read began.
+    model::Result prefill_spans(GlmForward* f, const model::PrefillRequest& r, int span);
     static constexpr int kRingTokens = 1024;   ///< the shortest prompt that reads its experts through the ring
 
     GlmModel& model_;

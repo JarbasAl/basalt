@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,12 @@ public:
     /// what a drafted window needs, one pick per row.
     bool run(int seq, const int32_t* tokens, int n_tokens, int64_t pos, std::string& err, int logit_rows = 1);
 
+    /// A prompt span of `T` tokens (kSpanChunk < T <= kMaxSpan) read a layer at a time: the dense sublayers in chunks,
+    /// the routed experts once over the whole span, so that the file is read once a layer rather than once a chunk. The
+    /// last row's logits. `go(layer)` runs before each layer; false stops there with `cancelled` set, and the caller
+    /// puts the recurrent state back.
+    bool run_span(const int32_t* tokens, int T, int64_t pos, const std::function<bool(int)>& go, bool& cancelled,
+                  std::string& err);
     /// The session's device logits into host `out` (n_vocab floats).
     bool copy_logits(float* out, std::string& err);
     /// The window's last `logit_rows()` rows' logits, oldest first, `logit_rows() * n_vocab` floats into host `out`.
@@ -105,7 +112,11 @@ public:
 private:
     struct Scratch;
 
-    bool grow(int max_tokens, std::string& err);
+    /// The scratch for a window of `max_tokens`, or with `span` for a span of that many tokens in such windows.
+    bool grow(int max_tokens, std::string& err, int span = 0);
+    bool set_positions(int64_t pos, int n, std::string& err);
+    /// The router over `T` rows, into the scratch's ids and weights.
+    bool route(int layer, const float* normed, int T, std::string& err);
     void free_scratch();
 
     /// y[T][N] = x[T][K] . w[N][K]. `w` is a pack tensor, checked against the geometry's widths before it is read.
@@ -204,6 +215,8 @@ private:
     int head_wide_ = 0;                ///< the widest per-head MLA product the scratch stages a head of
     uint64_t scratch_units_ = 0;       ///< the 4-byte units grow() allocated for it
     Scratch* s_ = nullptr;             ///< owned; null until the first window sizes it
+    int span_ = 0;                     ///< the tokens the scratch's span buffers hold, 0 without them
+    int32_t* h_span_ids_ = nullptr;    ///< pinned: a span's routed ids
     std::vector<void*> scratch_blocks_;  ///< the window scratch, freed together whenever it is resized
     float* neg_ssm_a_ = nullptr;      ///< bailingmoe3: per KDA layer, -ssm_a [n_head]
     float* conv_pack_ = nullptr;       ///< per KDA layer: the three conv tap streams as kda_front wants [3][conv][D]

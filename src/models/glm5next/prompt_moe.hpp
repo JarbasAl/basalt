@@ -152,8 +152,8 @@ private:
     void* xq_tok_ = nullptr;    // the chunk's T activations in q8_1, quantized once per layer
     void* xq1_ = nullptr;       // a launch's activations in q8_1, gathered from xq_tok_
     void* xq2_ = nullptr;       // ... and its SwiGLU, for the down product
-    int32_t* tok_pin_ = nullptr;  // pinned [kMaxChunk * K]: the main card's row tokens of a layer, uploaded once
-    int32_t* map_pin_ = nullptr;  // pinned [kMaxChunk * K]: the layer's pair -> row map
+    int32_t* tok_pin_ = nullptr;  // pinned [kMaxSpan * K]: the main card's row tokens of a layer, uploaded once
+    int32_t* map_pin_ = nullptr;  // pinned [kMaxSpan * K]: the layer's pair -> row map
     std::vector<int32_t> start_, fill_, pairs_;   // the layer's pairs grouped by expert
     std::vector<std::vector<int32_t>> peer_tok_;  // the second card's experts' row tokens
     // the ring

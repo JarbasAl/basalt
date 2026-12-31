@@ -275,7 +275,7 @@ uint64_t ExpertTier::max_blob_bytes() const {
 }
 
 uint64_t ExpertTier::stage_ram() const {
-    return s_.file_stage_places ? ExpertFileStage::bytes(max_blob_bytes(), s_.file_stage_places) : 0;
+    return s_.prompt_host_bytes + (s_.file_stage_places ? ExpertFileStage::bytes(max_blob_bytes(), s_.file_stage_places) : 0);
 }
 
 uint64_t ExpertTier::blob_rel_off_at(int layer, int e) const {

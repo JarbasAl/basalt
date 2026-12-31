@@ -53,6 +53,31 @@ struct PeerArm {
     }
 };
 
+bool GlmForward::route(int layer, const float* normed, int T, std::string& err) {
+    Scratch* s = s_;
+    const int E = geo_.n_embd, K = geo_.n_used;
+    const float* gate = weight(layer, "ffn_gate_inp.weight", err);
+    const float* bias = weight(layer, "exp_probs_b.bias", err);
+    if (!gate || !bias) return false;
+    kernels::RouterArgs ra;
+    ra.n_expert = geo_.n_expert;
+    ra.n_embd = E;
+    ra.k = K;
+    ra.weight_scale = geo_.expert_scale;
+    // The pack's own gate (expert_gating_func); open_pack refuses a pack that states any other, so this is the only
+    // one a glm5next pack can reach. DeepSeek 4.1, which shares this router, leaves the default sqrt-softplus because
+    // that is its model's gate.
+    ra.gate = kernels::RouterGate::Sigmoid;
+    if (geo_.groups > 1) {
+        kernels::router_logits(normed, gate, T, ra, s->rlogits, session_.stream());
+        group_route(s->rlogits, bias, T, geo_.n_expert, geo_.groups, geo_.groups_used, K, geo_.expert_scale, s->rids,
+                    s->rweights, session_.stream());
+    } else {
+        kernels::router(normed, gate, bias, T, ra, s->rlogits, s->rids, s->rweights, session_.stream());
+    }
+    return true;
+}
+
 /// The MLP of one layer: the dense lead layers' SwiGLU, the rest the router over the resident experts plus the shared
 /// ones added on top. The result lands in `ffn_out`.
 bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
@@ -86,25 +111,7 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
     const int K = geo_.n_used;
     const kernels::NativeExpertLayout& L =
         layer == mtp_layer() ? model_.draft_expert_layout() : model_.expert_layout(layer);
-    const float* gate = weight(layer, "ffn_gate_inp.weight", err);
-    const float* bias = weight(layer, "exp_probs_b.bias", err);
-    if (!gate || !bias) return false;
-    kernels::RouterArgs ra;
-    ra.n_expert = geo_.n_expert;
-    ra.n_embd = E;
-    ra.k = K;
-    ra.weight_scale = geo_.expert_scale;
-    // The pack's own gate (expert_gating_func); open_pack refuses a pack that states any other, so this is the only
-    // one a glm5next pack can reach. DeepSeek 4.1, which shares this router, leaves the default sqrt-softplus because
-    // that is its model's gate.
-    ra.gate = kernels::RouterGate::Sigmoid;
-    if (geo_.groups > 1) {
-        kernels::router_logits(normed, gate, T, ra, s->rlogits, session_.stream());
-        group_route(s->rlogits, bias, T, geo_.n_expert, geo_.groups, geo_.groups_used, K, geo_.expert_scale, s->rids,
-                    s->rweights, session_.stream());
-    } else {
-        kernels::router(normed, gate, bias, T, ra, s->rlogits, s->rids, s->rweights, session_.stream());
-    }
+    if (!route(layer, normed, T, err)) return false;
     // A prompt chunk: the experts batched per expert on the cards (prompt_moe.hpp), the ids read on the host on a
     // non-blocking stream while the shared expert runs on the main stream; the weights stay on the card for the sum.
     if (prompt_ && T > kExpertRows && layer != mtp_layer()) {
