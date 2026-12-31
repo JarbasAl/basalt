@@ -288,7 +288,7 @@ if(BUILD_TESTING)
   set_tests_properties(native_expert_parity_glm5next PROPERTIES TIMEOUT 300)
   # GLM-5.4's expert geometry: activations of 6144 values, wider than the CPU pool's smaller buffers
   basalt_gpu_test(NAME native_expert_parity_glm54 COMMAND native_expert_parity --synthetic
-                  "iq2_s/iq3_s@6144:2048,iq3_s/iq3_xxs@6144:2048,iq1_m/iq1_m@6144:2048")
+                  "iq2_s/iq3_s@6144:2048,iq3_s/iq3_xxs@6144:2048,iq1_m/iq1_m@6144:2048,iq1_m/iq2_s@6144:2048")
   set_tests_properties(native_expert_parity_glm54 PROPERTIES TIMEOUT 300)
   foreach(_pair q6_K/q8_0 q2_K/q8_0 q3_K/q8_0)
     string(REPLACE "/" "_" _name "${_pair}")
