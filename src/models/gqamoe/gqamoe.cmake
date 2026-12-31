@@ -16,4 +16,15 @@ if(BUILD_TESTING)
   add_executable(gqamoe_logits tests/models/gqamoe/logits.cpp)
   target_link_libraries(gqamoe_logits PRIVATE models ${_gpu_runtime_target} warnings)
   basalt_embed_manifest(gqamoe_logits)
+  # the engine over tiny packs the tests make (GPU; needs numpy, else skipped)
+  find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    basalt_gpu_test(NAME gqamoe_first_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/first_request.py
+                            $<TARGET_FILE:gqamoe_logits>)
+    basalt_gpu_test(NAME gqamoe_penalty_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/penalty_request.py
+                            $<TARGET_FILE:basalt>)
+    set_tests_properties(gqamoe_first_request gqamoe_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+  endif()
 endif()
