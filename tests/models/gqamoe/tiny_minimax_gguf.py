@@ -30,7 +30,7 @@ def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(layers=4, dense_layers=1, n_embd=512, heads=8, kv_heads=2, ff=768, experts_n=8,
                            experts_used=4, ff_expert=256, shared_count=1, experts="Q8_0", experts_down="",
                            dense="F32", context=4096, seed=7, block=32, top_k=4, local=1, rope=10000000.0, rot=64,
-                           bias=0.2, gate=1.0, down_types="", last_type="", drop=())
+                           bias=0.2, gate=1.0, output="", down_types="", last_type="", drop=())
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -103,7 +103,7 @@ def write(path, o, quantize=None) -> dict:
 
     dense = o.dense
     put("token_embd.weight", rand((T.N_VOCAB, n), 1.0), dense)
-    matrix("output.weight", T.N_VOCAB, n, dense)
+    matrix("output.weight", T.N_VOCAB, n, o.output or dense)
     norm("output_norm.weight", n)
     ups, downs = o.experts.split(","), (o.experts_down or o.experts).split(",")
     for l in range(o.layers):
