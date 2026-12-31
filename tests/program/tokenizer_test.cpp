@@ -16,20 +16,13 @@
 #include "unicode_flags.hpp"
 
 // The Qwen pre-tokenizer is shared (the tokenizer library); the others belong to the models this build contains.
-#ifdef BASALT_MODEL_DEEPSEEK41
-#include "models/deepseek41/adapter.hpp"
-#endif
 namespace basalt::program::tokenizer { void pretok_qwen35(const char* text, size_t size, std::vector<size_t>& ends); }
 
 using basalt::program::Tokenizer;
 
 namespace {
 using PreTok = void (*)(const char*, size_t, std::vector<size_t>&);
-#ifdef BASALT_MODEL_DEEPSEEK41
-constexpr PreTok kJoyai = basalt::models::deepseek41::pretok_joyai;
-#else
-constexpr PreTok kJoyai = nullptr;
-#endif
+constexpr PreTok kJoyai = basalt::program::tokenizer::pretok_joyai;
 constexpr PreTok kQwen35 = basalt::program::tokenizer::pretok_qwen35;
 constexpr PreTok kGlm4 = basalt::program::tokenizer::pretok_glm4;
 void pretok_pixtral(const char* text, size_t size, std::vector<size_t>& ends) {
@@ -594,6 +587,7 @@ int parity(const std::string& dir, const std::string& golden) {
     // the rule the pack names
     const std::string cfg = read_all(dir + "/tokenizer.json");
     const PreTok pre = cfg.find("\"pre\": \"joyai-llm\"") != std::string::npos   ? kJoyai
+                       : cfg.find("\"pre\": \"deepseek-v3\"") != std::string::npos ? kJoyai
                        : cfg.find("\"pre\": \"hy_v4\"") != std::string::npos      ? kJoyai
                        : cfg.find("\"pre\": \"glm4\"") != std::string::npos       ? kGlm4
                        : cfg.find("\"pre\": \"glm5\"") != std::string::npos       ? kGlm4

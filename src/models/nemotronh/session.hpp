@@ -11,9 +11,9 @@
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/model/adapter.hpp"
 #include "basalt/core/expert_tier.hpp"
+#include "basalt/prefill/expert_prompt.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "models/nemotronh/pack.hpp"
-#include "models/nemotronh/prompt_moe.hpp"
 
 #include <cuda_runtime.h>
 
@@ -115,7 +115,7 @@ private:
     bool wide_ = false;              // the pass is a prompt chunk: its products are MMQ
     // the prompt path (open when the pack's formats have MMQ products)
     std::unique_ptr<Scratch> ws_;
-    std::unique_ptr<PromptMoe> pmoe_;
+    std::unique_ptr<prefill::ExpertPrompt> pmoe_;
     std::unique_ptr<prefill::mmq::Context> mmq_;
     void* wxq_ = nullptr;            // a chunk's activations quantized for MMQ
     int32_t* wbounds_ = nullptr;     // {0, T}

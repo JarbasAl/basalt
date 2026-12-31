@@ -61,6 +61,8 @@ int main(int argc, char** argv) {
         failures += check_down_colmajor(gpu());
         for (int i = 2; i < argc; ++i)
             if (std::string(argv[i]) == "--down-sparse") failures += bench_down_sparse(gpu());
+    } else if (mode == "--gateless-iq") {
+        failures += check_gateless_iq(gpu());
     } else if (mode == "--down-sparse") {
         failures += bench_down_sparse(gpu());
     } else if (mode == "--gu") {

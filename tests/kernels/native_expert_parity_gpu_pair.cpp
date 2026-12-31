@@ -450,7 +450,7 @@ int type_of(std::string name) {
 // ggml_quantize_chunk leaves an iq destination untouched; random code bytes with a finite block scale decode to ordinary
 // weights there, and the reference below dequantizes the very same bytes.  Random bytes would not do for the K formats:
 // their second fp16 (dmin, or d at the block's end) lands on a NaN or infinity in a few percent of the blocks.  IQ1_M's
-// scale is packed in with its codes, so nothing is stamped over its block.
+// scale is packed in with its codes, so it is stamped there.
 std::vector<uint8_t> synthetic_blob(const cpu::NativeFmt& f, int seed) {
     std::vector<uint8_t> blob(f.bytes);
     std::mt19937 rng(seed);
@@ -477,9 +477,19 @@ std::vector<uint8_t> synthetic_blob(const cpu::NativeFmt& f, int seed) {
             return;
         }
         for (size_t o = 0; o < bytes; ++o) dst[o] = (uint8_t) byte(rng);
-        if (type == GGML_TYPE_IQ1_M) return;   // its scale is packed in with its codes, not an fp16 at the head
         const size_t bs = ggml_type_size((ggml_type) type);
-        for (size_t o = 0; o + bs <= bytes; o += bs) std::memcpy(dst + o, &scale_bits, 2);   // the block's fp16 scale
+        for (size_t o = 0; o + bs <= bytes; o += bs) {
+            if (type != GGML_TYPE_IQ1_M) {
+                std::memcpy(dst + o, &scale_bits, 2);   // the block's fp16 scale
+                continue;
+            }
+            for (int i = 0; i < 4; ++i) {   // IQ1_M's: in the top nibbles of the block's last four int16
+                uint16_t sc;
+                std::memcpy(&sc, dst + o + bs - 8 + 2 * i, 2);
+                sc = (uint16_t) ((sc & 0x0FFF) | (((scale_bits >> (4 * i)) & 0xF) << 12));
+                std::memcpy(dst + o + bs - 8 + 2 * i, &sc, 2);
+            }
+        }
     };
     fill(blob.data(), f.up_off, f.gu_type, FF, H, f.gu_row, (uint16_t) 0x2C00);
     fill(blob.data() + f.up_off, f.down_off - f.up_off, f.gu_type, FF, H, f.gu_row, (uint16_t) 0x2A00);
