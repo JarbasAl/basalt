@@ -2,7 +2,7 @@
 counts, partial RoPE with llama3 factors in the full layers, the head gate, dense layers, sigmoid-routed gated experts
 with a bias and a shared expert, SwiGLU clamps on the last layers. `--indexer 1` adds Step 5's sparse indexer to the
 full layers (16 query heads a KV head); it draws from its own generator, so every other tensor is that of the file
-without it.
+without it. `--sharp` scales the full layers' query norms: a peaked attention, where a dropped block shows.
 
     python3 tiny_gguf.py OUT.gguf [--experts IQ2_XXS] [--dense Q6_K] [--lib libggml-base.so] [--layers N] ...
 
@@ -56,7 +56,7 @@ def options(**over) -> argparse.Namespace:
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
                            seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
-                           rope_dims=0, indexer=0)
+                           rope_dims=0, indexer=0, sharp=1.0)
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -155,7 +155,7 @@ def write(path, o, quantize=None) -> dict:
         matrix(p + "attn_q.weight", h * hd, n, dense)
         matrix(p + "attn_k.weight", o.kv_heads * hd, n, dense)
         matrix(p + "attn_v.weight", o.kv_heads * hd, n, dense)
-        norm(p + "attn_q_norm.weight", hd)
+        put(p + "attn_q_norm.weight", (o.sharp if kind == "F" else 1.0) * (1.0 + rand(hd, 0.1)), "F32")
         norm(p + "attn_k_norm.weight", hd)
         matrix(p + "attn_gate.weight", h, n, dense)
         matrix(p + "attn_output.weight", n, h * hd, dense)
