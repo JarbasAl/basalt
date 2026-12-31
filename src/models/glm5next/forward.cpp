@@ -199,6 +199,12 @@ GlmForward::GlmForward(GlmSession& session, std::string& err)
     if (!ck(cudaMalloc(reinterpret_cast<void**>(&conv_pack_),
                        (size_t) n_kda * 3 * geo_.conv * D * sizeof(float)), "packed KDA conv", err)) return;
     held_bytes_ += (uint64_t) n_kda * 3 * geo_.conv * D * sizeof(float);
+    // bailingmoe3's `ssm_a` is exp(A_log) where glm5-next's is its negative, which is what kda_front reads.
+    if (geo_.hc_count == 0) {
+        if (!ck(cudaMalloc(reinterpret_cast<void**>(&neg_ssm_a_), (size_t) n_kda * geo_.n_head * sizeof(float)),
+                "KDA decay rates", err)) return;
+        held_bytes_ += (uint64_t) n_kda * geo_.n_head * sizeof(float);
+    }
     std::vector<float> host, trans;
     int kl = 0;
     // err doubles as the stop flag: the first failure ends the pass, and the pack is rejected as a whole rather than
@@ -236,6 +242,14 @@ GlmForward::GlmForward(GlmSession& session, std::string& err)
                               trans.size() * sizeof(float), cudaMemcpyHostToDevice), "packed KDA conv", err)) break;
         }
         if (!err.empty()) break;
+        if (neg_ssm_a_) {
+            const float* a = weight(l, "ssm_a", err);
+            std::vector<float> v((size_t) geo_.n_head);
+            if (!a || !ck(cudaMemcpy(v.data(), a, v.size() * sizeof(float), cudaMemcpyDeviceToHost), "ssm_a", err)) break;
+            for (float& x : v) x = -x;
+            if (!ck(cudaMemcpy(neg_ssm_a_ + (size_t) kl * geo_.n_head, v.data(), v.size() * sizeof(float),
+                               cudaMemcpyHostToDevice), "ssm_a", err)) break;
+        }
         ++kl;
     }
     if (err.empty() && kl != n_kda) err = "glm5next forward: the pack has " + std::to_string(kl) +
@@ -279,6 +293,8 @@ GlmForward::GlmForward(GlmSession& session, std::string& err)
         kda_first_ = nullptr;
         cudaFree(conv_pack_);
         conv_pack_ = nullptr;
+        cudaFree(neg_ssm_a_);
+        neg_ssm_a_ = nullptr;
         cudaFree(mtp_prev_h_);
         cudaFree(mtp_prev_ids_);
         cudaFree(mtp_logits_);
@@ -300,6 +316,7 @@ GlmForward::~GlmForward() {
     for (float* p : fp32_val_)
         if (p) cudaFree(p);
     if (conv_pack_) cudaFree(conv_pack_);
+    if (neg_ssm_a_) cudaFree(neg_ssm_a_);
     if (x_q8_) cudaFree(x_q8_);
     if (dq8_) cudaFree(dq8_);
     if (hq8_) cudaFree(hq8_);

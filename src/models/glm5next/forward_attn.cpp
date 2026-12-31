@@ -59,7 +59,7 @@ bool GlmForward::kda_attention(int layer, int kda_layer, float* normed, int T, s
     float* vout = qn + 2 * D;
     float* gdec = qn + 3 * D;
     float* beta = qn + 4 * D;
-    const float* ssm_a = weight(layer, "ssm_a", err);
+    const float* ssm_a = neg_ssm_a_ ? neg_ssm_a_ + (size_t) kda_layer * nH : weight(layer, "ssm_a", err);
     const float* dt = weight(layer, "ssm_dt.bias", err);
     const float* wnorm = weight(layer, "ssm_norm.weight", err);
     if (!ssm_a || !dt || !wnorm) return false;
