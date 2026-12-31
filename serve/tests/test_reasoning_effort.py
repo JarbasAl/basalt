@@ -24,7 +24,6 @@ from serve.models.gqamoe import GqaMoe
 from serve.models.inkling2 import Inkling2
 from serve.models.museglimmer import MuseGlimmer
 from serve.models.minimaxm3 import MiniMaxM3
-from serve.models.minimaxm3 import MiniMaxM3
 from serve.models.mladsa import MlaDsa
 from serve.models.nemotronh import NemotronH
 from serve.models.qwen import Qwen
