@@ -75,4 +75,4 @@ The server renders the pack's chat template. The turn and tool call forms are th
 
 - A clamped routed expert computes `silu(min(g, L))`, and StepFun's code computes `min(silu(g), L)`. With `L = 7` they
   differ by less than 0.1 % of a value.
-- llama.cpp has no sparse indexer: past 4,104 tokens its result differs from this engine's.
+- Upstream llama.cpp has no sparse indexer: past 4,104 tokens its result differs from this engine's.
