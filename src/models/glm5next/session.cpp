@@ -356,7 +356,7 @@ model::Result GlmSession::copy_logits(int row, float* out) {
 model::Result GlmSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "glm5next: an empty decode window"};
     if (r.sampling && r.sampling->penalty_last_n > 0) {
-        return {model::Status::NotImplemented,
+        return {model::Status::Refused,
                 "glm5next: repetition penalties need the window's token history, which this session does not keep"};
     }
     // One pick per row needs the rows' logits, so their rows all go through the output projection. kExpertRows is the
