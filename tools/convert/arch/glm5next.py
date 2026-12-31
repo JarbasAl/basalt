@@ -173,6 +173,18 @@ class Ling(Glm5Next):
     def mtp_layers(self, kv):
         return []
 
+    def split_source(self, model, kv):
+        # the experts and the router are read before `meta_extra`, and an absent layer of experts is a shorter list
+        from model_sections import ConvertError
+        need = ["token_embd.weight", "output_norm.weight", "output.weight"]
+        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
+        for l in range(int(kv.get(self.P + "block_count", 0))):
+            need += [f"blk.{l}.{t}.weight" for t in (("ffn_gate", "ffn_up", "ffn_down") if l < dense else
+                                                     ("ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"))]
+        for name in need:
+            if name not in model.where:
+                raise ConvertError(f"the GGUF has no {name}")
+
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_gate_exps.weight"))
 
