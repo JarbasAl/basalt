@@ -59,6 +59,8 @@ struct GlmForward::Scratch {
     float *stage_g = nullptr;
     float *mla_ws = nullptr;
 
+    float *q_nope = nullptr;     // [T][n_head][qk - rope] a rotary pack's query dims that the key matrix absorbs
+    float *head_gate = nullptr;  // [T][n_head] the MLA output gate's logits
     float *attn_out = nullptr;   // [T][E]
     float *ffn_out = nullptr;    // [T][E]
     float *mtp_e = nullptr;      // [T][E] the drafter's block: the embedding of the token after each row
