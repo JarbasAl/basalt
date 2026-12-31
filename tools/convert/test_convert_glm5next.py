@@ -114,7 +114,7 @@ P = "glm5-next."
 
 class Glm5NextTest(unittest.TestCase):
     def gguf(self, path, kinds=KINDS, kinds_meta=None, nextn=1, drop=(), runnable=False, quant_dense=False,
-             embed_type="F32"):
+             embed_type="F32", dense_clamp_exp=CLAMP_EXP):
         rng = np.random.default_rng(3)
         g = GGUFWriter()
         self.raw = {}
@@ -165,7 +165,7 @@ class Glm5NextTest(unittest.TestCase):
         g.add(P + "expert_shared_count", N_SHARED, "u32")
         g.add(P + "expert_feed_forward_length", N_FF_EXP, "u32")
         g.add(P + "expert_shared_feed_forward_length", N_FF_SHEXP, "u32")
-        g.add(P + "swiglu_clamp_exp", [CLAMP_EXP] * len(kinds))
+        g.add(P + "swiglu_clamp_exp", [dense_clamp_exp] * DENSE_LAYERS + [CLAMP_EXP] * (len(kinds) - DENSE_LAYERS))
         g.add(P + "swiglu_clamp_shexp", [CLAMP_SHEXP] * len(kinds))
         g.add(P + "expert_gating_func", 2, "u32")
         g.add(P + "expert_weights_scale", 2.5, "f32")
