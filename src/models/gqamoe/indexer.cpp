@@ -120,25 +120,30 @@ bool Indexer::init(GqaMoeModel& model, const Geometry& g, int64_t context, int m
     return true;
 }
 
-// The head weights in BF16 (ties to even). The loader fills the weights after the session is made, so the first pass does it.
-bool Indexer::round_proj(Layer& L) {
+// The head weights of every full layer in BF16 (ties to even). The loader fills the weights after the session is made, so
+// the first call does it: at the first full layer of the first pass, before any layer leaves the stream waiting on the host
+// (a later call must not synchronize).
+bool Indexer::round_proj() {
     std::vector<float> host((size_t) g_.idx_heads * g_.n_embd);
     std::vector<uint16_t> half(host.size());
-    if (cudaStreamSynchronize(stream_) != cudaSuccess ||
-        cudaMemcpy(host.data(), L.proj, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-        return false;
-    for (size_t i = 0; i < host.size(); ++i) {
-        uint32_t b;
-        std::memcpy(&b, &host[i], 4);
-        half[i] = (uint16_t) ((b + 0x7fffu + ((b >> 16) & 1u)) >> 16);
+    if (cudaStreamSynchronize(stream_) != cudaSuccess) return false;
+    for (Layer& L : layers_) {
+        if (!L.proj) continue;
+        if (cudaMemcpy(host.data(), L.proj, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess) return false;
+        for (size_t i = 0; i < host.size(); ++i) {
+            uint32_t b;
+            std::memcpy(&b, &host[i], 4);
+            half[i] = (uint16_t) ((b + 0x7fffu + ((b >> 16) & 1u)) >> 16);
+        }
+        if (cudaMemcpy(L.ww, half.data(), half.size() * sizeof(uint16_t), cudaMemcpyHostToDevice) != cudaSuccess) return false;
     }
-    L.ready = cudaMemcpy(L.ww, half.data(), half.size() * sizeof(uint16_t), cudaMemcpyHostToDevice) == cudaSuccess;
-    return L.ready;
+    rounded_ = true;
+    return true;
 }
 
 bool Indexer::index(int layer, const float* normed, int64_t pos, int T, int q_first) {
     Layer& L = layers_[(size_t) layer];
-    if (!L.ready && !round_proj(L)) return false;
+    if (!rounded_ && !round_proj()) return false;
     const int H = g_.idx_heads, D = g_.idx_dim, E = g_.n_embd, B = g_.idx_block;
     wg::pack(normed, E, E, T, act_, stream_);
     wg::Call keys = bf16_call(E);

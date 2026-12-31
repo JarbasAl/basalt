@@ -39,12 +39,12 @@ private:
         const float *q_norm = nullptr, *k_norm = nullptr, *k_bias = nullptr;
         const void *wq = nullptr, *wk = nullptr, *wz = nullptr;
         const void* proj = nullptr; // F32
-        uint16_t* ww = nullptr;     // proj as BF16, made at the first pass
+        uint16_t* ww = nullptr;     // proj as BF16
         float* ring = nullptr;      // [cells][512]: k and z of the last rows
         uint16_t* sum = nullptr;    // [blocks][256]
-        bool ready = false;         // ww is made
     };
-    bool round_proj(Layer& L);
+    bool round_proj();
+    bool rounded_ = false;        // every layer's ww is made
     Geometry g_;
     std::vector<Layer> layers_;   // by layer; empty for a sliding one
     cudaStream_t stream_ = nullptr;

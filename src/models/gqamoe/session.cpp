@@ -118,6 +118,7 @@ GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(mode
     }
     pend_ = std::make_unique<PendingCpu>();
     std::memset(h_join_, 0, 64);
+    kernels::load_weighted_sum_block();   // moe() queues it behind the join word
     std::string why;
     if (!open_prompt_path(why)) {
         basalt::log::warn("basalt gqamoe session", "prompt path off (%s): prompts are read %d tokens a window", why.c_str(), kMaxWindow);
@@ -525,7 +526,7 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
             kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
         }
         weighted_sum_block(rp, s->rweights + (size_t) t0 * K, nt, K, E, s->esum + (size_t) t0 * E, stream_);
-        if (cpu && !reading && T <= kBlockTokens) {
+        if (cpu && !reading && T <= kBlockTokens && (ran_sizes_ >> T & 1) != 0) {
             // the host goes on queueing the layers that follow, all behind the word; the CPU's share ends before the next
             // wait on the host (finish_pending)
             pend_->on = true;
@@ -595,9 +596,10 @@ bool GqaMoeSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
     }
     const int rows = std::max(1, std::min(logit_rows, T));
     kernels::rms_norm_rows(s->x + (size_t) (T - rows) * E, (const float*) on->ptr, s->normed, rows, E, g.rms_eps, stream_);
-    const bool head_ok = proj(head, s->normed, rows_, rows, g.n_vocab, E, err);
+    // the head's kernel depends on the row count and may not be loaded: nothing may hold the stream while it is launched
     finish_pending();
-    if (!head_ok) return false;
+    if (!proj(head, s->normed, rows_, rows, g.n_vocab, E, err)) return false;
+    ran_sizes_ |= 1u << T;
     logit_rows_ = rows;
     ran_ = true;
     return ck(cudaGetLastError(), "the forward pass", err);
