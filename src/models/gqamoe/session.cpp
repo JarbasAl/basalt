@@ -5,6 +5,10 @@
 // heads after their own RMS norm, the full layers over the first half of each head with llama3 frequencies, the sliding
 // ones over all of it; the full layers read every earlier cell, the sliding ones their window. The head is the final
 // norm and output.weight on the rows the caller asks logits for.
+//
+// Ergo (Geometry): each sublayer's output is normed and the residual scaled before they are added; the MLPs are
+// down(relu(up(x))^2), the shared expert's output and each routed expert's normed on their own; attention has no head
+// gate, the full layers do not rotate and the sliding ones rotate interleaved pairs.
 #include "models/gqamoe/session.hpp"
 #include "models/gqamoe/session_scratch.hpp"
 
@@ -172,11 +176,18 @@ bool GqaMoeSession::open_prompt_path(std::string& err) {
     spec.n_used = g.n_used;
     spec.width = g.n_embd;
     spec.n_ff = g.n_ff_exp;
-    spec.gated = true;
+    spec.gated = !g.ergo;
+    spec.norm_eps = g.rms_eps;
     for (int l = 0; l < g.n_layers; ++l) {
         const ExpertLayer& e = p.experts[(size_t) l];
+        const float* norm = nullptr;
+        if (g.ergo && e.blob_bytes) {
+            const DevTensor* t = need(l, "ffn_post_exp_norm.weight", err);
+            if (!t) return false;
+            norm = static_cast<const float*>(t->ptr);
+        }
         spec.layers.push_back({e.gu_type, e.d_type, e.blob_bytes,
-                               e.blob_bytes ? model_.expert_layout(l) : kernels::NativeExpertLayout{}, g.clamp_exp[(size_t) l]});
+                               e.blob_bytes ? model_.expert_layout(l) : kernels::NativeExpertLayout{}, g.clamp_exp[(size_t) l], norm});
     }
     if (!prefill::expert_prompt_usable(spec)) {
         err = "the build or the experts' formats have no MMQ product";
@@ -186,13 +197,13 @@ bool GqaMoeSession::open_prompt_path(std::string& err) {
     for (int l = 0; l < g.n_layers; ++l) {
         const Attention& a = g.attention(l);
         std::vector<std::pair<const char*, int>> names = {{"attn_q.weight", a.n_head * kHd}, {"attn_k.weight", a.n_head_kv * kHd},
-                                                          {"attn_v.weight", a.n_head_kv * kHd}, {"attn_gate.weight", a.n_head},
-                                                          {"attn_output.weight", g.n_embd}};
+                                                          {"attn_v.weight", a.n_head_kv * kHd}, {"attn_output.weight", g.n_embd}};
+        if (!g.ergo) names.push_back({"attn_gate.weight", a.n_head});
         const char* mlp = g.is_moe(l) ? "_shexp" : "";
         const int width = g.is_moe(l) ? g.n_ff_shexp : g.n_ff;
         const std::string gate = std::string("ffn_gate") + mlp + ".weight", up = std::string("ffn_up") + mlp + ".weight",
                           down = std::string("ffn_down") + mlp + ".weight";
-        names.push_back({gate.c_str(), width});
+        if (!g.ergo) names.push_back({gate.c_str(), width});
         names.push_back({up.c_str(), width});
         names.push_back({down.c_str(), g.n_embd});
         for (const auto& [name, rows] : names) {
@@ -347,15 +358,19 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
     const int E = g.n_embd, NH = a.n_head, NKV = a.n_head_kv;
     const bool full = g.kinds[(size_t) layer] == 'F';
     const DevTensor *wq = need(layer, "attn_q.weight", err), *wk = need(layer, "attn_k.weight", err),
-                    *wv = need(layer, "attn_v.weight", err), *wg = need(layer, "attn_gate.weight", err),
+                    *wv = need(layer, "attn_v.weight", err), *wg = g.ergo ? nullptr : need(layer, "attn_gate.weight", err),
                     *qn = need(layer, "attn_q_norm.weight", err), *kn = need(layer, "attn_k_norm.weight", err),
                     *wo = need(layer, "attn_output.weight", err);
     if (!err.empty()) return false;
     Scratch* s = cur_;
     if (!wide_) kernels::native_quantize_q8_1(normed, dq8_, E, T, stream_);   // the four projections read the same row
     if (!proj(wq, normed, s->q, T, NH * kHd, E, err, !wide_) || !proj(wk, normed, s->k, T, NKV * kHd, E, err, !wide_) ||
-        !proj(wv, normed, s->v, T, NKV * kHd, E, err, !wide_) || !proj(wg, normed, s->gate, T, NH, E, err, !wide_))
+        !proj(wv, normed, s->v, T, NKV * kHd, E, err, !wide_) || (!g.ergo && !proj(wg, normed, s->gate, T, NH, E, err, !wide_)))
         return false;
+    if (g.ergo && !full) {
+        deinterleave_heads(s->q, T * NH, kHd, stream_);
+        deinterleave_heads(s->k, T * NKV, kHd, stream_);
+    }
     const LayerKv& kv = kv_[(size_t) layer];
     fill_positions(s->pos, pos, T, stream_);
     kernels::attn_qk_prepare(s->q, s->k, s->v, (const float*) qn->ptr, (const float*) kn->ptr, g.rms_eps,
@@ -379,7 +394,7 @@ bool GqaMoeSession::attention(int layer, const float* normed, float* out, int T,
         kernels::gqa_window_attn_segs(s->qr + (size_t) i * kAttnRows * NH * kHd, NH, NKV, kHd, &segs[i], 1, att_scr_,
                                       full ? att_full_cells_ : att_sliding_cells_, s->ao + (size_t) i * kAttnRows * NH * kHd,
                                       stream_, wide_);
-    head_gate(s->ao, s->gate, T, NH, kHd, stream_);
+    if (!g.ergo) head_gate(s->ao, s->gate, T, NH, kHd, stream_);
     return proj(wo, s->ao, out, T, E, NH * kHd, err);
 }
 
@@ -387,11 +402,17 @@ bool GqaMoeSession::mlp(int layer, const char* suffix, int width, const float* n
     const Geometry& g = g_;
     const std::string gn = std::string("ffn_gate") + suffix + ".weight", un = std::string("ffn_up") + suffix + ".weight",
                       dn = std::string("ffn_down") + suffix + ".weight";
-    const DevTensor *gate = need(layer, gn.c_str(), err), *up = need(layer, un.c_str(), err), *down = need(layer, dn.c_str(), err);
+    const DevTensor *gate = g.ergo ? nullptr : need(layer, gn.c_str(), err), *up = need(layer, un.c_str(), err),
+                    *down = need(layer, dn.c_str(), err);
     if (!err.empty()) return false;
     Scratch* s = cur_;
-    if (!proj(gate, normed, s->g, T, width, g.n_embd, err) || !proj(up, normed, s->u, T, width, g.n_embd, err)) return false;
-    swiglu(s->g, s->u, g.clamp_shexp[(size_t) layer], s->h, (int64_t) T * width, stream_);
+    if (!proj(up, normed, s->u, T, width, g.n_embd, err)) return false;
+    if (g.ergo) {
+        kernels::relu2_rows(s->u, s->h, T, width, nullptr, nullptr, 0, stream_);
+    } else {
+        if (!proj(gate, normed, s->g, T, width, g.n_embd, err)) return false;
+        swiglu(s->g, s->u, g.clamp_shexp[(size_t) layer], s->h, (int64_t) T * width, stream_);
+    }
     return proj(down, s->h, out, T, g.n_embd, width, err);
 }
 
@@ -404,7 +425,8 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
         return false;
     }
     const kernels::NativeExpertLayout& L = model_.expert_layout(layer);
-    const DevTensor *gate = need(layer, "ffn_gate_inp.weight", err), *bias = need(layer, "exp_probs_b.bias", err);
+    const DevTensor *gate = need(layer, "ffn_gate_inp.weight", err), *bias = need(layer, "exp_probs_b.bias", err),
+                    *enorm = g.ergo ? need(layer, "ffn_post_exp_norm.weight", err) : nullptr;
     if (!err.empty()) return false;
     if (gate->type != kF32 || bias->type != kF32) {
         err = "gqamoe: layer " + std::to_string(layer) + "'s router is not F32";
@@ -509,6 +531,7 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
             jw.armed = true;
             kernels::wait_flag_ge((const uint32_t*) d_join_, jw.value, stream_);
         }
+        if (g.ergo) norm_experts(*enorm, rp, s->rids + (size_t) t0 * K, nt * K);
         weighted_sum_block(rp, s->rweights + (size_t) t0 * K, nt, K, E, s->esum + (size_t) t0 * E, stream_);
         if (cpu && !reading && T <= kBlockTokens) {
             // the host goes on queueing the layers that follow, all behind the word; the CPU's share ends before the next
@@ -531,7 +554,9 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
         if (cpu || reading) tier->promote(layer, lk);
         tier->mark_gap(stream_);
     }
-    if (!ck(cudaMemcpyAsync(out, s->aux, (size_t) T * E * sizeof(float), cudaMemcpyDeviceToDevice, stream_), "the shared expert", err))
+    if (g.ergo) {
+        if (!norm_shared(layer, s->aux, out, T, err)) return false;
+    } else if (!ck(cudaMemcpyAsync(out, s->aux, (size_t) T * E * sizeof(float), cudaMemcpyDeviceToDevice, stream_), "the shared expert", err))
         return false;
     kernels::add_scaled(out, s->esum, nullptr, (int64_t) T * E, stream_);
     return true;
@@ -561,16 +586,16 @@ bool GqaMoeSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
             kernels::rms_norm_rows(s->x, (const float*) an->ptr, s->normed, T, E, g.rms_eps, stream_);
             ok = attention(l, s->normed, s->mix, T, pos, err);
         }
+        ok = ok && join(l, "post_attention_norm.weight", "attn_resid_scale.weight", s->x, s->mix, T, err);
         if (ok) {
-            kernels::add_scaled(s->x, s->mix, nullptr, (int64_t) T * E, stream_);
             kernels::rms_norm_rows(s->x, (const float*) fn->ptr, s->normed, T, E, g.rms_eps, stream_);
             ok = g.is_moe(l) ? moe(l, s->normed, s->mix, T, err) : mlp(l, "", g.n_ff, s->normed, s->mix, T, err);
         }
+        ok = ok && join(l, "post_ffw_norm.weight", "ffn_resid_scale.weight", s->x, s->mix, T, err);
         if (!ok) {
             finish_pending();
             return false;
         }
-        kernels::add_scaled(s->x, s->mix, nullptr, (int64_t) T * E, stream_);
     }
     end_ = pos + T;
     const DevTensor *on = need(-1, "output_norm.weight", err), *head = need(-1, "output.weight", err);
@@ -614,13 +639,12 @@ bool GqaMoeSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
             const int n = std::min(kPromptChunk, T - off);
             float* x = sx_ + (size_t) off * E;
             kernels::rms_norm_rows(x, (const float*) an->ptr, s->normed, n, E, g.rms_eps, stream_);
-            ok = attention(l, s->normed, s->mix, n, pos + off, err);
-            if (!ok) break;
-            kernels::add_scaled(x, s->mix, nullptr, (int64_t) n * E, stream_);
-            if (g.is_moe(l)) continue;
+            ok = attention(l, s->normed, s->mix, n, pos + off, err) &&
+                 join(l, "post_attention_norm.weight", "attn_resid_scale.weight", x, s->mix, n, err);
+            if (!ok || g.is_moe(l)) continue;
             kernels::rms_norm_rows(x, (const float*) fn->ptr, s->normed, n, E, g.rms_eps, stream_);
-            ok = mlp(l, "", g.n_ff, s->normed, s->mix, n, err);
-            if (ok) kernels::add_scaled(x, s->mix, nullptr, (int64_t) n * E, stream_);
+            ok = mlp(l, "", g.n_ff, s->normed, s->mix, n, err) &&
+                 join(l, "post_ffw_norm.weight", "ffn_resid_scale.weight", x, s->mix, n, err);
         }
         if (ok && g.is_moe(l)) ok = span_moe(l, sx_, T, err);
     }
@@ -656,7 +680,7 @@ bool GqaMoeSession::span_moe(int layer, float* X, int T, std::string& err) {
     ra.weight_scale = g.expert_scale;
     ra.gate = kernels::RouterGate::Sigmoid;
     // the router, the experts' rows and the shared expert, a chunk at a time; the shared expert's output joins the
-    // residual now, the routed experts' once they have run over the whole span
+    // residual now, the routed experts' once they have run over the whole span (Ergo's both after them)
     for (int off = 0; off < T; off += kPromptChunk) {
         const int n = std::min(kPromptChunk, T - off);
         float* x = X + (size_t) off * E;
@@ -664,6 +688,7 @@ bool GqaMoeSession::span_moe(int layer, float* X, int T, std::string& err) {
         kernels::rms_norm_rows(x, (const float*) nw->ptr, normed, n, E, g.rms_eps, stream_);
         kernels::router(normed, (const float*) gate->ptr, (const float*) bias->ptr, n, ra, ws_->rlogits, sids_ + (size_t) off * K,
                         sw_ + (size_t) off * K, stream_);
+        if (g.ergo) continue;
         if (!mlp(layer, "_shexp", g.n_ff_shexp, normed, ws_->mix, n, err)) return false;
         kernels::add_scaled(x, ws_->mix, nullptr, (int64_t) n * E, stream_);
     }
@@ -671,6 +696,7 @@ bool GqaMoeSession::span_moe(int layer, float* X, int T, std::string& err) {
         !ck(cudaStreamSynchronize(stream_), "expert ids", err))
         return false;
     if (!pmoe_->routed(*model_.tier(), layer, T, snorm_, h_wids_, sw_, sesum_, err)) return false;
+    if (g.ergo) return span_shared_after(layer, X, T, err);
     kernels::add_scaled(X, sesum_, nullptr, (int64_t) T * E, stream_);
     return true;
 }

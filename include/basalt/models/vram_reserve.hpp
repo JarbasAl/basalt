@@ -71,7 +71,7 @@ inline constexpr VramReserveDefault kNemotronhReserve = {
 inline constexpr VramReserveDefault kGqamoeReserve = {
     "gqamoe", 3072, 3072,
     "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
-    "3 GiB on Step 3.7 Flash"};
+    "3 GiB on Step 3.7 Flash and Amazon Ergo"};
 
 inline constexpr VramReserveDefault kDeepseek41Reserve = {
     "deepseek41", 0, 0, "nothing: the model's plan counts what it allocates", ""};

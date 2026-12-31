@@ -11,6 +11,7 @@
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/model/adapter.hpp"
 #include "basalt/core/expert_tier.hpp"
+#include "basalt/kernels/expert_sum.hpp"
 #include "basalt/prefill/expert_prompt.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "models/gqamoe/pack.hpp"
@@ -75,6 +76,12 @@ private:
     /// The SwiGLU MLP `ffn_gate`/`ffn_up`/`ffn_down` + `suffix` (dense layers "", shared experts "_shexp").
     bool mlp(int layer, const char* suffix, int width, const float* normed, float* out, int T, std::string& err);
     bool moe(int layer, const float* normed, float* out, int T, std::string& err);
+    /// x += sub; in Ergo x = x * `scale` + rms(sub) * `norm`, the layer's norm and residual scale of those names.
+    bool join(int layer, const char* norm, const char* scale, float* x, const float* sub, int T, std::string& err);
+    // Ergo's (session_ergo.cpp)
+    void norm_experts(const DevTensor& weights, kernels::RowPtrs& rows, const int32_t* ids, int n_rows);
+    bool norm_shared(int layer, const float* shared, float* out, int T, std::string& err);
+    bool span_shared_after(int layer, float* X, int T, std::string& err);
     /// The CPU's share of the last decode MoE layer, left running while the host queued what follows: waited for, its
     /// word raised, its misses promoted.
     void finish_pending();

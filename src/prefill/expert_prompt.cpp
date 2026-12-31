@@ -266,6 +266,9 @@ bool ExpertPrompt::routed(core::ExpertTier& tier, int layer, int T, const float*
         // each expert's rows into their tokens' sums, the experts in order: one expert's tokens are all different
         for (int q = 0; q < nb; ++q) {
             const int64_t r0 = s.host[q], n = s.host[q + 1] - s.host[q];
+            if (el.out_norm)
+                kernels::norm_rows_inplace(rows_ + (size_t) r0 * W, el.out_norm + (size_t) experts[b0 + (size_t) q] * W, (int) n,
+                                           (int) W, s_.norm_eps, stream_);
             kernels::scatter_rows_add(rows_ + (size_t) r0 * W, tok_ + pos + r0, pair_ + pos + r0, w, (int) n, (int) W, out, stream_);
         }
         b0 += (size_t) nb;

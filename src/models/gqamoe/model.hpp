@@ -25,6 +25,7 @@ struct DevTensor {
     int type = 0;
     uint64_t bytes = 0;
     std::vector<uint64_t> shape;
+    bool view = false;   ///< rows of another tensor's memory: not freed
 };
 
 class GqaMoeModel final : public model::LoadedModel {
@@ -53,6 +54,10 @@ private:
     bool load(const std::string& path, core::LoadPlan& reads, std::string& err);
     bool load_rope(std::string& err);
     bool check_expert_layouts(std::string& err);
+    /// Ergo's combined QKV weights as the three projections' views.
+    bool split_qkv(std::string& err);
+    /// The sliding layers' q and k head norms in the order deinterleave_heads puts the heads' values.
+    bool reorder_head_norms(std::string& err);
     core::ExpertTierSpec tier_spec() const;
     bool ensure_tier(core::LoadPlan& reads, std::string& err);
 

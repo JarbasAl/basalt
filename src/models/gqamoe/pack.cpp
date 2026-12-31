@@ -86,6 +86,8 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         return j->num();
     };
     auto opt = [&](const char* k, double d) { return num_or(gj->get(k), d); };
+    if (const Json* gk = meta.get("gguf_kv"))
+        if (const Json* a = gk->get("general.architecture"); a && a->is_string()) g.ergo = a->s == "ergo";
     g.n_layers = (int) at("block_count");
     g.n_embd = (int) at("embedding_length");
     g.n_vocab = (int) at("vocab_size");
@@ -117,7 +119,8 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     // llama.cpp's step35: the rotary width is the dimension count (the head width without one) in the sliding layers and
     // half of it in the full ones
     const int rot = (int) opt("rope.dimension_count", g.head_dim);
-    g.full.rot = rot / 2;
+    // ergo's full layers do not rotate: a zero-frequency pair is the identity
+    g.full.rot = g.ergo ? 2 : rot / 2;
     g.sliding.rot = rot;
     g.full.theta = (float) opt("rope.freq_base", 10000.0);
     g.sliding.theta = (float) opt("rope.freq_base_swa", g.full.theta);

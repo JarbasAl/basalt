@@ -46,6 +46,36 @@ __global__ void k_scatter_rows_add(const float* __restrict__ rows, const int32_t
     *o = fmaf(w[pair[r]], rows[(size_t) r * n + i], *o);
 }
 
+// y = x / sqrt(mean x^2 + eps) * w over n values, one row a block of 256 threads; y may be x.
+__device__ void norm_row(const float* x, const float* w, float* y, int n, float eps) {
+    __shared__ float red[8];
+    float v[kMaxNormWidth / 256];
+    float ss = 0.f;
+    int m = 0;
+    for (int c = threadIdx.x; c < n; c += 256, ++m) {
+        v[m] = x[c];
+        ss = fmaf(v[m], v[m], ss);
+    }
+    for (int d = 16; d > 0; d >>= 1) ss += __shfl_down_sync(0xffffffffu, ss, d);
+    if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = ss;
+    __syncthreads();
+    float sum = 0.f;
+    for (int i = 0; i < 8; ++i) sum += red[i];
+    const float inv = rsqrtf(sum / (float) n + eps);
+    m = 0;
+    for (int c = threadIdx.x; c < n; c += 256, ++m) y[c] = v[m] * inv * w[c];
+}
+
+__global__ void k_norm_rows_by_expert(const RowPtrs in, const int32_t* ids, const float* table, float eps, int n, float* out) {
+    const int r = blockIdx.x;
+    norm_row(in.p[r], table + (size_t) ids[r] * n, out + (size_t) r * n, n, eps);
+}
+
+__global__ void k_norm_rows(float* rows, const float* w, int n, float eps) {
+    float* x = rows + (size_t) blockIdx.x * n;
+    norm_row(x, w, x, n, eps);
+}
+
 struct PutWords {
     int w[kPlanWords];
 };
@@ -70,6 +100,17 @@ void relu2_rows(const float* u, float* h, int64_t rows, int n_ff, const float* t
                 cudaStream_t stream) {
     if (rows <= 0) return;
     k_relu2_rows<<<dim3((unsigned) ((n_ff + 255) / 256), (unsigned) rows), 256, 0, stream>>>(u, h, n_ff, tails, bounds, n);
+}
+
+void norm_rows_by_expert(const RowPtrs& in, const int32_t* ids, const float* table, float eps, int n_rows, int n, float* out,
+                         cudaStream_t stream) {
+    if (n_rows <= 0) return;
+    k_norm_rows_by_expert<<<(unsigned) n_rows, 256, 0, stream>>>(in, ids, table, eps, n, out);
+}
+
+void norm_rows_inplace(float* rows, const float* w, int n_rows, int n, float eps, cudaStream_t stream) {
+    if (n_rows <= 0) return;
+    k_norm_rows<<<(unsigned) n_rows, 256, 0, stream>>>(rows, w, n, eps);
 }
 
 void scatter_rows_add(const float* rows, const int32_t* tok, const int32_t* pair, const float* w, int n_rows, int n, float* out,

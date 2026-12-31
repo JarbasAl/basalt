@@ -34,11 +34,15 @@ struct ExpertPromptSpec {
     int n_expert = 0, n_used = 0;
     int64_t width = 0, n_ff = 0;         ///< the experts' input/output width and hidden width
     bool gated = false;
+    float norm_eps = 0.0f;               ///< the eps of the layers' out_norm
     struct Layer {
         int gu_type = 0, d_type = 0;
         uint64_t blob_bytes = 0;         ///< 0: the layer has no experts
         kernels::NativeExpertLayout layout;
         float limit = 0.0f;              ///< gated: the SwiGLU clamp
+        /// Each expert's output is RMS-normed (spec.norm_eps) and scaled by its own `width` weights, [n_expert][width]
+        /// on the device; null: not.
+        const float* out_norm = nullptr;
     };
     std::vector<Layer> layers;           ///< by model layer
 };

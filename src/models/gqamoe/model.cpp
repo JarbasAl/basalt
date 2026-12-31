@@ -34,7 +34,7 @@ constexpr int kAdmitMargin = 2;
 GqaMoeModel::~GqaMoeModel() {
     tier_.reset();   // the tier writes through the pinned rows
     for (auto& [name, t] : dev_)
-        if (t.ptr) cudaFree(t.ptr);
+        if (t.ptr && !t.view) cudaFree(t.ptr);
     if (h_rows_) cudaFreeHost(h_rows_);
     if (read_fd_ >= 0) platform::close_fd(read_fd_);
 }
@@ -92,9 +92,56 @@ bool GqaMoeModel::load(const std::string& path, core::LoadPlan& plan, std::strin
         total += d.bytes;
         dev_.emplace(name, std::move(d));
     }
-    if (!load_rope(err) || !check_expert_layouts(err)) return false;
+    if (!load_rope(err) || !check_expert_layouts(err) || (g.ergo && !split_qkv(err))) return false;
     basalt::log::info("basalt gqamoe", "%d layers (%s), %zu dense tensors, %.2f MiB on the GPU", g.n_layers, g.kinds.c_str(),
                       dev_.size(), (double) total / (1024.0 * 1024.0));
+    return true;
+}
+
+// A QKV weight's rows are its outputs: the queries' first, then the keys', then the values'.
+bool GqaMoeModel::split_qkv(std::string& err) {
+    const Geometry& g = pack_.geo;
+    for (int l = 0; l < g.n_layers; ++l) {
+        const Attention& a = g.attention(l);
+        const std::string prefix = "blk." + std::to_string(l) + ".";
+        const auto it = dev_.find(prefix + "attn_qkv.weight");
+        const uint64_t q = (uint64_t) a.n_head * g.head_dim, kv = (uint64_t) a.n_head_kv * g.head_dim;
+        if (it == dev_.end() || it->second.shape.size() != 2 || it->second.shape[1] != q + 2 * kv) {
+            err = "gqamoe: " + prefix + "attn_qkv.weight is not " + std::to_string(q + 2 * kv) + " rows";
+            return false;
+        }
+        const DevTensor w = it->second;
+        const uint64_t row = w.bytes / w.shape[1];
+        uint64_t first = 0;
+        for (const auto& [name, rows] : {std::make_pair("attn_q", q), std::make_pair("attn_k", kv), std::make_pair("attn_v", kv)}) {
+            DevTensor v{prefix + name + ".weight", static_cast<uint8_t*>(w.ptr) + first * row, w.type, rows * row, {w.shape[0], rows}, true};
+            dev_.emplace(v.name, v);
+            first += rows;
+        }
+    }
+    return true;
+}
+
+bool GqaMoeModel::reorder_head_norms(std::string& err) {
+    const Geometry& g = pack_.geo;
+    const int hd = g.head_dim;
+    std::vector<float> w((size_t) hd), out((size_t) hd);
+    for (int l = 0; l < g.n_layers; ++l) {
+        if (g.kinds[(size_t) l] != 'S') continue;
+        for (const char* name : {"attn_q_norm.weight", "attn_k_norm.weight"}) {
+            const DevTensor* t = tensor("blk." + std::to_string(l) + "." + name);
+            if (!t || t->type != 0 || t->bytes != (uint64_t) hd * sizeof(float) ||
+                cudaMemcpy(w.data(), t->ptr, t->bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
+                err = "gqamoe: layer " + std::to_string(l) + " has no F32 " + name;
+                return false;
+            }
+            for (int i = 0; i < hd; ++i) out[(size_t) (i / 2 + (i & 1) * (hd / 2))] = w[(size_t) i];
+            if (cudaMemcpy(t->ptr, out.data(), t->bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+                err = "gqamoe: the " + std::string(name) + " upload failed";
+                return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -104,6 +151,10 @@ bool GqaMoeModel::load_rope(std::string& err) {
     const TensorRef* t = pack_.find("rope_freqs.weight");
     const int pairs = g.full.rot / 2;
     std::vector<float> factors((size_t) pairs, 1.f);
+    if (g.ergo) {   // the full layers do not rotate
+        inv_freq_.assign((size_t) pairs, 0.f);
+        return true;
+    }
     if (g.kinds.find('F') != std::string::npos) {
         if (!t || t->type != 0 || t->shape.empty() || (int) t->shape[0] < pairs ||
             !platform::pread_all(read_fd_, factors.data(), (size_t) pairs * sizeof(float), t->offset)) {
@@ -128,7 +179,7 @@ bool GqaMoeModel::check_expert_layouts(std::string& err) {
     for (int l = 0; l < g.n_layers; ++l) {
         const ExpertLayer& e = pack_.experts[(size_t) l];
         if (!e.blob_bytes) continue;
-        const std::string types = std::string(ggml_type_name((uint32_t) e.gu_type)) + " gate and up, " +
+        const std::string types = std::string(ggml_type_name((uint32_t) e.gu_type)) + (g.ergo ? " up, " : " gate and up, ") +
                                   ggml_type_name((uint32_t) e.d_type) + " down";
         const float limit = g.clamp_exp[(size_t) l];
         if (!kernels::native_expert_supported(e.gu_type, e.d_type, g.n_embd, g.n_ff_exp)) {
@@ -137,6 +188,7 @@ bool GqaMoeModel::check_expert_layouts(std::string& err) {
             return false;
         }
         kernels::NativeExpertLayout L = kernels::native_expert_layout(e.gu_type, e.d_type, g.n_embd, g.n_ff_exp, limit);
+        if (g.ergo) kernels::native_expert_gateless(L, 0.f);
         // the blob may be padded to whole blocks and 16 bytes (the NVFP4 packs are): the rows and the tail are the layout's
         if (e.blob_bytes != L.bytes && e.blob_bytes != kernels::native_expert_stride(e.gu_type, L.bytes)) {
             err = "gqamoe: layer " + std::to_string(l) + "'s expert blob is " + std::to_string(e.blob_bytes) + " bytes; its " +
@@ -169,6 +221,7 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
         L.offset = e.offset;
         L.blob_bytes = e.blob_bytes;
         L.clamp = g.clamp_exp[(size_t) l];
+        L.relu2 = g.ergo;
         s.layers.push_back(L);
     }
     s.path = path_;
@@ -255,7 +308,7 @@ model::Result GqaMoeModel::plan(const model::LoadRequest& req, core::LoadPlan& r
 
 model::Result GqaMoeModel::attach(const model::LoadRequest&, std::vector<std::unique_ptr<model::ModelSession>>&) {
     std::string err;
-    if (tier_ && !tier_->attach(err)) return {model::Status::Error, "gqamoe: " + err};
+    if ((geo().ergo && !reorder_head_norms(err)) || (tier_ && !tier_->attach(err))) return {model::Status::Error, "gqamoe: " + err};
     return {};
 }
 

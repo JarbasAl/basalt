@@ -1,7 +1,7 @@
 // src/models/gqamoe/pack.hpp - the gqamoe .basalt pack as the loader sees it: geometry, the tensor table and the
-// routed-experts layout, all read from the pack's meta section. meta.geometry carries the GGUF's `step35.*` block with the
-// prefix stripped, `layer_kinds` (F full attention, S sliding window, one letter a layer) and the dropped MTP blocks. A
-// routed expert's blob is [gate | up | down].
+// routed-experts layout, all read from the pack's meta section. meta.geometry carries the GGUF's `step35.*` or `ergo.*`
+// block with the prefix stripped, `layer_kinds` (F full attention, S sliding window, one letter a layer) and the dropped
+// MTP blocks. A routed expert's blob is [gate | up | down], Ergo's [up | down].
 #pragma once
 
 #include "basalt/core/model_file.hpp"
@@ -20,7 +20,11 @@ struct Attention {
     float theta = 0.f;    ///< rotary base
 };
 
+/// Ergo differs from Step 3.7 Flash: no head gate, no rotation in the full layers and interleaved pairs (2i, 2i + 1) in
+/// the sliding ones, a norm and a residual scale after each sublayer, squared-ReLU MLPs without a gate, and a norm of its
+/// own after each expert and after the shared one.
 struct Geometry {
+    bool ergo = false;
     int n_layers = 0;
     int n_embd = 0, n_vocab = 0, head_dim = 0;
     Attention full, sliding;

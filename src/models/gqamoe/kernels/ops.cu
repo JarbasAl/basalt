@@ -30,6 +30,19 @@ __global__ void k_swiglu(const float* __restrict__ g, const float* __restrict__ 
     h[i] = a * v;
 }
 
+__global__ void k_scale_columns(float* __restrict__ x, const float* __restrict__ scale, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) x[(size_t) blockIdx.y * n + i] *= scale[i];
+}
+
+__global__ void k_deinterleave(float* x, int hd) {
+    float* h = x + (size_t) blockIdx.x * hd;
+    const int i = threadIdx.x;
+    const float v = i < hd ? h[i] : 0.f;
+    __syncthreads();
+    if (i < hd) h[i / 2 + (i & 1) * (hd / 2)] = v;
+}
+
 }  // namespace
 
 void fill_positions(int32_t* pos, int64_t pos0, int T, cudaStream_t stream) {
@@ -45,6 +58,16 @@ void head_gate(float* x, const float* gate, int T, int n_head, int hd, cudaStrea
 void swiglu(const float* g, const float* u, float limit, float* h, int64_t n, cudaStream_t stream) {
     if (n <= 0) return;
     k_swiglu<<<(unsigned) ((n + 255) / 256), 256, 0, stream>>>(g, u, limit, h, n);
+}
+
+void scale_columns(float* x, const float* scale, int rows, int n, cudaStream_t stream) {
+    if (rows <= 0) return;
+    k_scale_columns<<<dim3((unsigned) ((n + 255) / 256), (unsigned) rows), 256, 0, stream>>>(x, scale, n);
+}
+
+void deinterleave_heads(float* x, int heads, int hd, cudaStream_t stream) {
+    if (heads <= 0) return;
+    k_deinterleave<<<(unsigned) heads, 256, 0, stream>>>(x, hd);
 }
 
 }  // namespace basalt::models::gqamoe

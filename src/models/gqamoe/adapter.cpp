@@ -1,7 +1,9 @@
-// gqamoe adapter: registers the architecture, validates and describes the file from its `step35.*` metadata, and loads
-// the pack into a GqaMoeModel.
+// gqamoe adapter: registers the architecture, validates and describes the file from its `step35.*` or `ergo.*` metadata,
+// and loads the pack into a GqaMoeModel.
 //
-// The text-level answers are Step 3.7 Flash's own, read from its tokenizer and chat_template.jinja:
+// The text-level answers are each model's own, read from its tokenizer and chat_template.jinja. Amazon Ergo: a turn is
+// `Label<ctrl0>` closed by `<ctrl100>`, a call is `<ctrl3>{"name":..,"arguments":..}<ctrl4>`, and the tokenizer is its
+// SentencePiece vocabulary read as merges. Step 3.7 Flash:
 //   - the turn is `<|im_start|>` ROLE, closed by `<|im_end|>`; the model's own turn opens with `assistant` and `<think>`;
 //   - the template tells the model to call a tool as `<tool_call>\n<function=NAME>\n<parameter=P>\nVALUE\n</parameter>\n
 //     </function>\n</tool_call>`, the form the Qwen family writes (program/qwen_forms.hpp);
@@ -9,6 +11,7 @@
 #include "models/gqamoe/adapter.hpp"
 
 #include "basalt/model/flags.hpp"
+#include "basalt/program/grammar/reply_form.hpp"
 #include "basalt/program/options.hpp"
 #include "basalt/program/qwen_forms.hpp"
 #include "basalt/program/tokenizer.hpp"
@@ -20,7 +23,13 @@
 namespace basalt::models::gqamoe {
 namespace {
 
-class Adapter final : public model::ModelAdapter {
+// Ergo's pieces: runs of tabs, which it has tokens for, and the text between them.
+void pretok_ergo(const char* text, size_t size, std::vector<size_t>& ends) {
+    for (size_t i = 1; i <= size; ++i)
+        if (i == size || (text[i] == '\t') != (text[i - 1] == '\t')) ends.push_back(i);
+}
+
+class Adapter : public model::ModelAdapter {
 public:
     const char* arch() const override { return kArch; }
     std::string validate(const GgufFile& g) const override { return validate_meta(g); }
@@ -41,11 +50,38 @@ public:
     program::grammar::ToolForm tool_form() const override { return program::qwen_tool_form(); }
 };
 
+class ErgoAdapter final : public Adapter {
+public:
+    PreTokenizer pretokenizer() const override { return {"ergo", pretok_ergo, true, true}; }
+
+    model::TokenNames token_names() const override { return {{"<ctrl100>", "<eos>"}, "<ctrl0>", "", "", "", ""}; }
+
+    program::grammar::ReplyForm reply_form() const override {
+        program::grammar::ReplyForm f;
+        f.think_open = "<ctrl1>";
+        f.think_close = "<ctrl2>";
+        return f;
+    }
+
+    program::grammar::ToolForm tool_form() const override {
+        program::grammar::ToolForm f;
+        f.call_open = "<ctrl3>";
+        f.fn_open = "{\"name\":\"";
+        f.fn_mid = "\",\"arguments\":";
+        f.fn_close = "}";
+        f.call_close = "<ctrl4>";
+        f.json_args = true;
+        f.trigger = "<ctrl3>";
+        return f;
+    }
+};
+
 }  // namespace
 
 std::unique_ptr<model::ModelAdapter> make_adapter() {
     // a pack keeps the GGUF's own `general.architecture` in its gguf_kv, which is what the registry looks an adapter up by
-    if (model::find_adapter(kGgufArch) == nullptr) model::register_adapter(std::make_unique<Adapter>(), kGgufArch);
+    if (model::find_adapter(kStepArch) == nullptr) model::register_adapter(std::make_unique<Adapter>(), kStepArch);
+    if (model::find_adapter(kErgoArch) == nullptr) model::register_adapter(std::make_unique<ErgoAdapter>(), kErgoArch);
     return std::make_unique<Adapter>();
 }
 

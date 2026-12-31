@@ -48,4 +48,16 @@ void relu2_rows(const float* u, float* h, int64_t rows, int n_ff, const float* t
 void scatter_rows_add(const float* rows, const int32_t* tok, const int32_t* pair, const float* w, int n_rows, int n, float* out,
                       cudaStream_t stream);
 
+/// The widest row the two norms below take.
+constexpr int kMaxNormWidth = 16384;
+
+/// out[r] = x / sqrt(mean x^2 + eps) * table[ids[r]] for r < n_rows, where x is the n values at in.p[r] and table[e] the
+/// n values at table + e * n: each expert's output normed, then scaled by that expert's weights. `ids` is on the device;
+/// a row of out may be the row it reads.
+void norm_rows_by_expert(const RowPtrs& in, const int32_t* ids, const float* table, float eps, int n_rows, int n, float* out,
+                         cudaStream_t stream);
+
+/// rows[r] = rows[r] / sqrt(mean rows[r]^2 + eps) * w for n_rows rows of n values, in place.
+void norm_rows_inplace(float* rows, const float* w, int n_rows, int n, float eps, cudaStream_t stream);
+
 }  // namespace basalt::kernels
