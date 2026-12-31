@@ -33,6 +33,9 @@ struct Geometry {
     /// output is gated per head, and the router keeps `groups_used` of `groups` expert groups before the top-k.
     int rope = 0;
     float rope_base = 0.f;
+    /// The MLA heads' rotary pairs are (i, i + rope / 2) and not adjacent: a file with rotary sections (the release's
+    /// multimodal form, which llama.cpp's converter reorders). The indexer's pairs are adjacent in both.
+    bool rope_halves = false;
     int groups = 1, groups_used = 1;
     bool attn_gate = false;
     float hc_eps = 1e-6f, rms_eps = 1e-5f;

@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -88,13 +89,13 @@ int main() {
     namespace g = basalt::models::glm5next;
     Lcg rng;
     // rope_rows: rows of a padded stride, several rows to one position, far positions, the dims around them untouched
-    for (const int per : {1, 4}) {
+    for (const auto& [per, halves] : {std::pair{1, false}, std::pair{4, false}, std::pair{1, true}}) {
         const int rows = 12, stride = 96, offset = 16, step = per == 1 ? 1 : 4;
         const long long pos0 = 100003;
         std::vector<float> x(rows * stride);
         for (auto& v : x) v = rng();
         float* d = up(x);
-        g::rope_rows(d, stride, offset, rows, per, pos0, step, 2e7f, 0);
+        g::rope_rows(d, stride, offset, rows, per, pos0, step, 2e7f, halves, 0);
         const auto got = down(d, x.size());
         double worst = 0;
         for (int r = 0; r < rows; ++r) {
@@ -103,10 +104,13 @@ int main() {
                 const size_t at = (size_t) r * stride + i;
                 double want = x[at];
                 if (i >= offset && i < offset + g::kRope) {
-                    const int p = (i - offset) / 2;
+                    const int at_rot = i - offset, half = g::kRope / 2;
+                    const int p = halves ? at_rot % half : at_rot / 2;
+                    const bool first = halves ? at_rot < half : at_rot % 2 == 0;
+                    const int ia = offset + (halves ? p : 2 * p), ib = ia + (halves ? half : 1);
                     const double th = pos * std::pow(2e7, -2.0 * p / g::kRope);
-                    const double a = x[(size_t) r * stride + offset + 2 * p], b = x[(size_t) r * stride + offset + 2 * p + 1];
-                    want = (i - offset) % 2 == 0 ? a * std::cos(th) - b * std::sin(th) : b * std::cos(th) + a * std::sin(th);
+                    const double a = x[(size_t) r * stride + ia], b = x[(size_t) r * stride + ib];
+                    want = first ? a * std::cos(th) - b * std::sin(th) : b * std::cos(th) + a * std::sin(th);
                 } else {
                     check(got[at] == x[at], "rope_rows leaves the other dims");
                 }
@@ -114,7 +118,7 @@ int main() {
             }
         }
         check(worst < 2e-2, "rope_rows");   // fp32 angles at a position of 1e5
-        std::printf("rope_rows rows/position %d: max |d| %.2e\n", per, worst);
+        std::printf("rope_rows rows/position %d halves %d: max |d| %.2e\n", per, (int) halves, worst);
         cudaFree(d);
     }
     // gate_heads

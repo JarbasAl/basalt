@@ -180,7 +180,7 @@ bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_
             if (!kw || !kb || !layernorm_rows(out, kw, kb, s->ln_key, n_new, IDD, geo_.ln_eps, err) ||
                 !ck(cudaMemcpyAsync(out, s->ln_key, (size_t) n_new * IDD * sizeof(float), cudaMemcpyDeviceToDevice,
                                     session_.stream()), "pooled keys", err)) return false;
-            rope_rows(out, IDD, 0, n_new, 1, (int64_t) (n_pool - n_new) * KP, KP, geo_.rope_base, session_.stream());
+            rope_rows(out, IDD, 0, n_new, 1, (int64_t) (n_pool - n_new) * KP, KP, geo_.rope_base, false, session_.stream());
         }
     }
 
@@ -245,8 +245,8 @@ bool GlmForward::mla_latents(int layer, float* normed, int T, int64_t first_pos,
     const float* latent_in = s->latent_row;
     if (R) {
         // the rows are the latent and the key's rotary tail: both heads' tails turn, and the norm reads the latent alone
-        rope_rows(s->q, QK, QK - R, T * nH, nH, first_pos, 1, geo_.rope_base, session_.stream());
-        rope_rows(s->latent_row, KR, KV, T, 1, first_pos, 1, geo_.rope_base, session_.stream());
+        rope_rows(s->q, QK, QK - R, T * nH, nH, first_pos, 1, geo_.rope_base, geo_.rope_halves, session_.stream());
+        rope_rows(s->latent_row, KR, KV, T, 1, first_pos, 1, geo_.rope_base, geo_.rope_halves, session_.stream());
         if (!ck(cudaMemcpy2DAsync(s->tmp, KV * sizeof(float), s->latent_row, KR * sizeof(float), KV * sizeof(float), T,
                                   cudaMemcpyDeviceToDevice, session_.stream()), "latent rows", err)) return false;
         latent_in = s->tmp;
@@ -316,7 +316,7 @@ bool GlmForward::mla_attention(int layer, int mla_layer, float* normed, int T, i
     if (!proj(model_.tensor(layer, "indexer.attn_q_b.weight"), s->q_norm, s->iq, T, geo_.idx_heads * geo_.idx_dim, QL,
               err)) return false;
     if (geo_.rope)
-        rope_rows(s->iq, geo_.idx_dim, 0, T * geo_.idx_heads, geo_.idx_heads, pos, 1, geo_.rope_base, session_.stream());
+        rope_rows(s->iq, geo_.idx_dim, 0, T * geo_.idx_heads, geo_.idx_heads, pos, 1, geo_.rope_base, false, session_.stream());
     // The indexer's key, its compressor gate and its weight read this same activation: one quantization for the three.
     const bool q8 = T <= kMmvqCols;
     if (q8 && !quantize_act(normed, T, E, err)) return false;

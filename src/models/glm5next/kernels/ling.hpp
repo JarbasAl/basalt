@@ -12,10 +12,10 @@ namespace basalt::models::glm5next {
 constexpr int kRope = 64;              ///< the rotated dims of an MLA head and of an indexer head
 constexpr int kMaxGroupedExperts = 512, kMaxGroups = 16;
 
-/// Rotates, in place, the kRope dims at x[row * stride + offset] as adjacent pairs (2i, 2i + 1), pair i by
-/// position * base^(-2i / kRope). Row r is at position pos0 + (r / rows_per_pos) * pos_step.
+/// Rotates, in place, the kRope dims at x[row * stride + offset], pair i by position * base^(-2i / kRope). Pair i is
+/// dims (2i, 2i + 1), or (i, i + kRope / 2) with `halves`. Row r is at position pos0 + (r / rows_per_pos) * pos_step.
 void rope_rows(float* x, int stride, int offset, int rows, int rows_per_pos, int64_t pos0, int pos_step, float base,
-               cudaStream_t stream);
+               bool halves, cudaStream_t stream);
 
 /// x[t][h][d] *= sigmoid(gate[t][h]) over T tokens' H heads of V dims.
 void gate_heads(float* x, const float* gate, int T, int H, int V, cudaStream_t stream);

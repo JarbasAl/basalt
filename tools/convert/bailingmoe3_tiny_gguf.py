@@ -35,6 +35,8 @@ DENSE = 1
 Q4_DOWN = (1, 2)          # routed layers whose down projection is Q4_K
 CLAMP = [0.0, 0.0, 0.0, 0.5, 0.5]   # 0: no clamp, as in the release's lower layers
 ROPE_BASE, BIAS_STD, GATE_SCALE = 2e7, 0.05, None   # changed by a comparison's failing controls
+EXPERT_GAIN = 1.0   # a routed expert's weight scale, over 1/sqrt(fan-in)
+SECTIONS = [8, 12, 12, 0]   # the release's rotary sections; None: the text-only form, whose MLA pairs are adjacent
 
 
 def build(out, ggml_lib, seed=11, experts="mix", dense="Q8_0") -> Path:
@@ -73,7 +75,8 @@ def build(out, ggml_lib, seed=11, experts="mix", dense="Q8_0") -> Path:
     g.add(P + "kda.safe_gate", True)
     g.add(P + "attention.indexer.kpool_select_tail", True)
     g.add(P + "attention.head_count_kv", KINDS)
-    g.add(P + "rope.dimension_sections", [8, 12, 12, 0])
+    if SECTIONS:
+        g.add(P + "rope.dimension_sections", SECTIONS)
     g.add(P + "swiglu_clamp_exp", CLAMP)
     g.add(P + "swiglu_clamp_shexp", CLAMP)
 
@@ -137,10 +140,10 @@ def build(out, ggml_lib, seed=11, experts="mix", dense="Q8_0") -> Path:
             matrix(b + "ffn_up_shexp.weight", E, FF_EXP, dense)
             matrix(b + "ffn_down_shexp.weight", FF_EXP, E, dense)
             narrow = "IQ3_S" if experts == "mix" else experts
-            matrix(b + "ffn_gate_exps.weight", E, FF_EXP, narrow, n_stack=N_EXPERT)
-            matrix(b + "ffn_up_exps.weight", E, FF_EXP, narrow, n_stack=N_EXPERT)
+            matrix(b + "ffn_gate_exps.weight", E, FF_EXP, narrow, EXPERT_GAIN * E ** -0.5, n_stack=N_EXPERT)
+            matrix(b + "ffn_up_exps.weight", E, FF_EXP, narrow, EXPERT_GAIN * E ** -0.5, n_stack=N_EXPERT)
             down = "Q4_K" if experts == "mix" and l in Q4_DOWN else narrow
-            matrix(b + "ffn_down_exps.weight", FF_EXP, E, down, n_stack=N_EXPERT)
+            matrix(b + "ffn_down_exps.weight", FF_EXP, E, down, EXPERT_GAIN * FF_EXP ** -0.5, n_stack=N_EXPERT)
     return Path(g.write(Path(out)))
 
 

@@ -6,15 +6,15 @@ namespace basalt::models::glm5next {
 namespace {
 
 __global__ void rope_rows_kernel(float* __restrict__ x, int stride, int offset, int rows_per_pos, int64_t pos0,
-                                 int pos_step, float base) {
+                                 int pos_step, float base, int gap) {
     const int row = blockIdx.x, i = threadIdx.x;
-    float* v = x + (size_t) row * stride + offset + 2 * i;
+    float* v = x + (size_t) row * stride + offset + (gap == 1 ? 2 * i : i);
     const float theta = (float) (pos0 + (int64_t) (row / rows_per_pos) * pos_step) * powf(base, -2.0f * i / kRope);
     float s, c;
     sincosf(theta, &s, &c);
-    const float a = v[0], b = v[1];
+    const float a = v[0], b = v[gap];
     v[0] = a * c - b * s;
-    v[1] = b * c + a * s;
+    v[gap] = b * c + a * s;
 }
 
 // One block per (token, head).
@@ -72,8 +72,9 @@ __global__ void __launch_bounds__(256) group_route_kernel(const float* __restric
 }  // namespace
 
 void rope_rows(float* x, int stride, int offset, int rows, int rows_per_pos, int64_t pos0, int pos_step, float base,
-               cudaStream_t stream) {
-    rope_rows_kernel<<<(unsigned) rows, kRope / 2, 0, stream>>>(x, stride, offset, rows_per_pos, pos0, pos_step, base);
+               bool halves, cudaStream_t stream) {
+    rope_rows_kernel<<<(unsigned) rows, kRope / 2, 0, stream>>>(x, stride, offset, rows_per_pos, pos0, pos_step, base,
+                                                                halves ? kRope / 2 : 1);
 }
 
 void gate_heads(float* x, const float* gate, int T, int H, int V, cudaStream_t stream) {

@@ -219,6 +219,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         g.hc_count = 0;
         g.rope = u("rope.dimension_count");
         g.rope_base = f("rope.freq_base");
+        g.rope_halves = member(*gj, "rope.dimension_sections") != nullptr;
         g.groups = u("expert_group_count");
         g.groups_used = u("expert_group_used_count");
         g.attn_gate = true;

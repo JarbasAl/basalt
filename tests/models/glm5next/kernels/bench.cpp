@@ -248,7 +248,7 @@ int main() {
         int32_t* ids = (int32_t*) d_alloc((size_t) n_tokens * 8 * 4);
         const char* shape = n_tokens == 1 ? "1 tok" : "256 tok";
         const int iters = n_tokens == 1 ? kIters : kItersBig;
-        report("rope_rows", shape, microseconds_per_call([&] { g::rope_rows(x, 192, 128, n_tokens * kHeads, kHeads, 0, 1, 2e7f, 0); }, iters),
+        report("rope_rows", shape, microseconds_per_call([&] { g::rope_rows(x, 192, 128, n_tokens * kHeads, kHeads, 0, 1, 2e7f, true, 0); }, iters),
                2.0 * n_tokens * kHeads * g::kRope * 4.0);
         report("gate_heads", shape, microseconds_per_call([&] { g::gate_heads(x, gate, n_tokens, kHeads, 128, 0); }, iters),
                2.0 * n_tokens * kHeads * 128 * 4.0);
