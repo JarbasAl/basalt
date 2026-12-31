@@ -1,16 +1,18 @@
-"""Ordinary attention over many experts: GGUF architecture `step35` (Step 3.7 Flash).
+"""Ordinary attention over many experts: GGUF architectures `step35` (Step 3.7 Flash) and `ergo` (Amazon Ergo).
 
 Every layer has grouped-query attention with a head gate and RMS-normed query and key heads. The full layers see the whole
 context, the sliding ones the last `sliding_window` positions. The first `leading_dense_block_count` layers have a dense
 SwiGLU MLP, the others gated experts with a sigmoid router and one shared expert. Tensors keep the GGUF's types; the routed
 experts go to `experts` as [gate | up | down] blobs. The multi-token-prediction blocks after the stack are left out, and
 `meta.geometry.dropped_mtp_layers` records how many.
+
+Ergo has no head gate (one combined `attn_qkv` weight), a norm and a residual scale after each sublayer, squared-ReLU
+MLPs without a gate and a norm after each expert and after the shared one; its experts are [up | down] blobs.
 """
 from __future__ import annotations
 
 from . import Arch, gguf_stem, register
 
-P = "step35."
 SIGMOID = 2
 
 ATTN_TENSORS = ("attn_norm.weight", "attn_q.weight", "attn_k.weight", "attn_v.weight", "attn_q_norm.weight",
@@ -20,24 +22,28 @@ MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_shexp.weight
                "ffn_down_shexp.weight")
 
 
-def _stack(kv: dict) -> int:
-    """The main stack's layers: block_count counts the MTP blocks after them as well."""
-    return int(kv.get(P + "block_count", 0)) - int(kv.get(P + "nextn_predict_layers", 0) or 0)
-
-
-def layer_kinds(kv: dict) -> str:
-    """One letter a layer: F full attention, S sliding window."""
-    pattern = kv.get(P + "attention.sliding_window_pattern") or []
-    return "".join("S" if s else "F" for s in pattern[:_stack(kv)])
-
-
 class GqaMoe(Arch):
+    """Step 3.7 Flash."""
+
     name = "gqamoe"
     side_sections = False     # no hc8 and no drafter; vision is not ported
     sampling_kv = {}
+    prefix = "step35."
+    attn_tensors = ATTN_TENSORS
+    dense_tensors = DENSE_TENSORS
+    moe_tensors = MOE_TENSORS
+
+    def stack(self, kv: dict) -> int:
+        """The main stack's layers: block_count counts the MTP blocks after them as well."""
+        return int(kv.get(self.prefix + "block_count", 0)) - int(kv.get(self.prefix + "nextn_predict_layers", 0) or 0)
+
+    def layer_kinds(self, kv: dict) -> str:
+        """One letter a layer: F full attention, S sliding window."""
+        pattern = kv.get(self.prefix + "attention.sliding_window_pattern") or []
+        return "".join("S" if s else "F" for s in pattern[:self.stack(kv)])
 
     def split_source(self, model, kv):
-        n = _stack(kv)
+        n = self.stack(kv)
         for name in [x for x in model.where if x.startswith("blk.") and int(x.split(".")[1]) >= n]:
             del model.where[name]
 
@@ -57,7 +63,7 @@ class GqaMoe(Arch):
 
     def check(self, kv, own):
         from model_sections import ConvertError
-        n = _stack(kv)
+        P, n = self.prefix, self.stack(kv)
         if n <= 0:
             raise ConvertError(f"the GGUF has no {P}block_count")
         for key in ("embedding_length", "expert_count", "expert_used_count", "expert_feed_forward_length",
@@ -65,36 +71,39 @@ class GqaMoe(Arch):
                     "feed_forward_length"):
             if not kv.get(P + key):
                 raise ConvertError(f"the GGUF lacks {P}{key}")
-        for key in ("attention.head_count", "attention.head_count_kv", "attention.sliding_window_pattern"):
+        heads = {}
+        for key in ("attention.head_count", "attention.head_count_kv"):
             v = kv.get(P + key)
-            if not isinstance(v, list) or len(v) < n:
-                raise ConvertError(f"{P}{key} is not a list of the {n} layers")
+            heads[key] = v[:n] if isinstance(v, list) else [v] * n
+            if not v or len(heads[key]) < n:
+                raise ConvertError(f"{P}{key} does not name the heads of the {n} layers")
+        pattern = kv.get(P + "attention.sliding_window_pattern")
+        if not isinstance(pattern, list) or len(pattern) < n:
+            raise ConvertError(f"{P}attention.sliding_window_pattern is not a list of the {n} layers")
         if int(kv.get(P + "expert_gating_func", 0)) != SIGMOID:
             raise ConvertError(f"{P}expert_gating_func is not sigmoid ({SIGMOID})")
         if not kv.get(P + "expert_weights_norm"):
             raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
-        kinds = layer_kinds(kv)
-        for key in ("attention.head_count", "attention.head_count_kv"):
-            heads = kv[P + key][:n]
+        kinds = self.layer_kinds(kv)
+        for key, counts in heads.items():
             for k in "FS":
-                if len({h for h, c in zip(heads, kinds) if c == k}) > 1:
+                if len({h for h, c in zip(counts, kinds) if c == k}) > 1:
                     raise ConvertError(f"{P}{key} differs among the {'full' if k == 'F' else 'sliding'} layers")
 
     def meta_extra(self, kv, tensors, own):
         from model_sections import ConvertError
-        n = _stack(kv)
+        P, n = self.prefix, self.stack(kv)
         names = set(tensors)
-        kinds = layer_kinds(kv)
+        kinds = self.layer_kinds(kv)
         dense = int(kv.get(P + "leading_dense_block_count", 0))
         if "output.weight" not in names or "token_embd.weight" not in names:
             raise ConvertError("the GGUF has no output.weight and token_embd.weight")
         for l in range(n):
-            need = ATTN_TENSORS + (DENSE_TENSORS if l < dense else MOE_TENSORS)
+            need = self.attn_tensors + (self.dense_tensors if l < dense else self.moe_tensors)
             for s in need:
                 if f"blk.{l}.{s}" not in names:
                     raise ConvertError(f"layer {l} has no blk.{l}.{s}")
-        if "F" in kinds and "rope_freqs.weight" not in names:
-            raise ConvertError("the full layers' rope_freqs.weight (the llama3 rope factors) is missing")
+        self.check_rope(kinds, names)
         geometry = {k[len(P):]: (v[:n] if isinstance(v, list) else v) for k, v in kv.items() if k.startswith(P)}
         geometry["block_count"] = n
         geometry["layer_kinds"] = kinds
@@ -103,4 +112,27 @@ class GqaMoe(Arch):
         return {"arch": self.name, "geometry": geometry}
 
 
+    def check_rope(self, kinds: str, names: set) -> None:
+        from model_sections import ConvertError
+        if "F" in kinds and "rope_freqs.weight" not in names:
+            raise ConvertError("the full layers' rope_freqs.weight (the llama3 rope factors) is missing")
+
+
+class Ergo(GqaMoe):
+    """Amazon Ergo."""
+
+    prefix = "ergo."
+    expert_roles = ("up", "down")
+    attn_tensors = ("attn_norm.weight", "attn_qkv.weight", "attn_q_norm.weight", "attn_k_norm.weight",
+                    "attn_output.weight", "post_attention_norm.weight", "attn_resid_scale.weight", "ffn_norm.weight",
+                    "post_ffw_norm.weight", "ffn_resid_scale.weight")
+    dense_tensors = ("ffn_up.weight", "ffn_down.weight")
+    moe_tensors = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_post_exp_norm.weight", "ffn_up_shexp.weight",
+                   "ffn_down_shexp.weight", "ffn_post_shexp_norm.weight")
+
+    def check_rope(self, kinds, names):
+        pass                  # the full layers do not rotate
+
+
 register(GqaMoe(), "step35")
+register(Ergo(), "ergo")

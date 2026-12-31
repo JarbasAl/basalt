@@ -1,5 +1,6 @@
-"""A tiny random step35 GGUF converted end to end: the routed experts as [gate | up | down] blobs that list only the MoE
-layers, the layer kinds and clamps in meta.geometry, the dropped MTP blocks, and what the converter refuses."""
+"""Tiny random step35 and ergo GGUFs converted end to end: the routed experts as [gate | up | down] blobs (Ergo's [up |
+down]) that list only the MoE layers, the layer kinds and clamps in meta.geometry, the dropped MTP blocks, and what the
+converter refuses."""
 import json
 import sys
 import tempfile
@@ -64,9 +65,21 @@ class Step35GgufTest(unittest.TestCase):
         self.assertEqual(len(meta["geometry"]["attention.head_count"]), 6)
         self.assertFalse([n for n in meta["tensors"] if n.startswith(("blk.6.", "blk.7."))])
 
+    def test_ergo(self):
+        o, stored, f = self.convert(arch="ergo", layers="SSSFSS", dense_layers=1)
+        geo = json.loads(f.read("meta"))["geometry"]
+        self.assertEqual((geo["layer_kinds"], geo["attention.head_count"]), ("SSSFSS", o.heads_sliding))
+        lines = [l.split() for l in f.read("experts.layout").decode().splitlines() if not l.startswith("#")]
+        self.assertEqual([int(l[0]) for l in lines], [1, 2, 3, 4, 5])
+        blob, off = int(lines[0][4]), int(lines[0][3])
+        roles = [stored[f"blk.1.ffn_{r}_exps.weight"] for r in ("up", "down")]
+        want = b"".join(t[len(t) // o.experts_n:2 * len(t) // o.experts_n] for t in roles)
+        self.assertEqual(f.read("experts")[off + blob:off + 2 * blob], want)
+
     def test_refusals(self):
         for over, text in (({"drop": ("rope_freqs.weight",)}, "rope_freqs"),
-                           ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate")):
+                           ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate"),
+                           ({"arch": "ergo", "drop": ("blk.3.ffn_post_exp_norm.weight",)}, "ffn_post_exp_norm")):
             with self.assertRaisesRegex(SystemExit, text):
                 self.convert(**over)
 
