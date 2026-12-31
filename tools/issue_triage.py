@@ -61,6 +61,7 @@ AREAS = (
     "flint",
     "nemotronh",
     "gqamoe",
+    "mladsa",
     "multi-gpu",
     "serve",
     "kv-cache",
