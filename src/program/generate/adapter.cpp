@@ -405,6 +405,8 @@ bool load_request(const basalt::program::CommonOptions& o, const basalt::core::M
         return false;
     lreq.expert_cache = o.expert_cache;
     lreq.resident_budget = o.resident_budget;
+    lreq.bus_share = o.bus_share;
+    lreq.bus_share_given = o.bus_share_given;
     lreq.pool_workers = o.pool_workers;
     lreq.pool_affinity = o.pool_affinity;
     lreq.pool_affinity_given = o.pool_affinity_given;

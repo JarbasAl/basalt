@@ -349,6 +349,7 @@ core::ExpertTierSpec GlmModel::tier_spec() const {
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;
+    s.bus_share = (float) req_.bus_share;
     s.expert_profile = req_.expert_profile;
     s.lend_segment = kExpertLendSegment;
     s.claims_per_row = kClaimsPerRow;

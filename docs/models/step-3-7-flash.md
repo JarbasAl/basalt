@@ -41,6 +41,9 @@ of 8 tokens).
 - No drafter.
 - The default `--vram-reserve-mib` is 3 GiB.
 
+The engine copies each expert miss that it can to the card ([`--bus-share 1`](../configuration/index.md#expert-cache-and-memory)).
+Give `--bus-share auto` to learn the split with the CPU while the engine runs.
+
 ## Chat
 
 The server renders the pack's chat template. Turns are `<|im_start|>` ROLE, closed by `<|im_end|>`. The model always

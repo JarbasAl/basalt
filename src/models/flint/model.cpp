@@ -188,6 +188,7 @@ bool FlintModel::open_tier(const model::LoadRequest& req, uint64_t need, uint64_
     s.pool_workers = req.pool_workers;
     s.pool_affinity = req.pool_affinity;
     s.pool_affinity_given = req.pool_affinity_given;
+    s.bus_share = (float) req.bus_share;
     s.expert_profile = req.expert_profile;
     const bool keep_homes = req.diag_tier_frozen;
     s.keep_homes = keep_homes;
