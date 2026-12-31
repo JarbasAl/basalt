@@ -219,6 +219,9 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         model::MemoryPlan all;
         plan_one_card(gg, g, o, dense::BlockDrafter{}, req, card, false, all);
         tiered_ = experts_forced(req) || !all.why.empty();
+        if (tiered_)
+            basalt::log::info("basalt qwen35", "routed experts off the card: %s",
+                              all.why.empty() ? "asked by --expert-cache or --resident-budget" : all.why.c_str());
     }
     if (tiered_) {
         tier_geo_ = g;
