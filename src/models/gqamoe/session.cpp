@@ -263,7 +263,7 @@ GqaMoeSession::~GqaMoeSession() {
 bool GqaMoeSession::can_resume(int64_t pos, int64_t) const {
     if (pos > end_) return false;
     for (const LayerKv& kv : kv_)
-        if (kv.cap < (int64_t) context_ && end_ - pos > kv.cap - g_.window) return false;
+        if (kv.cap < (int64_t) context_ && high_ - pos > kv.cap - g_.window) return false;
     return true;
 }
 
@@ -576,6 +576,7 @@ bool GqaMoeSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
         return false;
     }
     if (core::ExpertTier* tier = model_.tier()) tier->begin_token(T);
+    high_ = pos == 0 ? T : std::max(high_, pos + T);
     cur_ = s_.get();
     wide_ = false;
     Scratch* s = cur_;
@@ -627,6 +628,7 @@ bool GqaMoeSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
               "-token cache";
         return false;
     }
+    high_ = pos == 0 ? T : std::max(high_, pos + T);
     // a promotion under way leaves the expert it replaces without a copy until it lands, and the span reads the copies
     finish_pending();
     if (core::ExpertTier* tier = model_.tier()) tier->settle();

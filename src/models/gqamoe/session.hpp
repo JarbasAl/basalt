@@ -96,6 +96,7 @@ private:
     std::vector<LayerKv> kv_;        // by layer
     uint64_t context_ = 0;
     int64_t end_ = 0;                // the cells written: [0, end_), a sliding layer keeping the last of them
+    int64_t high_ = 0;               // the furthest position written since the last read from 0: a ring holds its last cells
     kernels::RopeSpec rope_full_, rope_sliding_;
     float* att_scr_ = nullptr;
     int64_t att_full_cells_ = 0, att_sliding_cells_ = 0;
