@@ -117,4 +117,4 @@ The quality on real weights is not measured.
 The `mladsa_parity` test compares the loop's kernels with a CPU reference.
 
 ---
-[← Flint 1.1 precision](../precision/flint.md) · [Home](../index.md) · [MiniMax M3.1 Flash →](minimax-m3-1-flash.md)
+[← Flint 1.1 precision](../precision/flint.md) · [Home](../index.md) · [Ling 3.3 Flash →](ling-3-3-flash.md)

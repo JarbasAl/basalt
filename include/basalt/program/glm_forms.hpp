@@ -8,4 +8,6 @@
 namespace basalt::program::tokenizer {
 /// The glm4 pre-tokenizer: `ends` gets where each piece of the text ends.
 void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends);
+/// Ling's `bailingmoe2`: the glm4 split with one digit a piece.
+void pretok_bailing(const char* text, size_t size, std::vector<size_t>& ends);
 }  // namespace basalt::program::tokenizer

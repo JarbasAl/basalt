@@ -107,6 +107,7 @@ The full [quickstart](docs/quickstart.md) covers the installation check, PowerSh
 | [Xing4.1 Flash](docs/models/xing41.md) | 1M | none | no | [convert from a GGUF](docs/models/xing41.md#pack) | none |
 | [GLM-5.4](docs/models/glm54.md) | 1M | none | no | [convert from a GGUF](docs/models/glm54.md#pack) | none |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
+| [Ling 3.3 Flash](docs/models/ling-3-3-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/ling-3-3-flash.md#pack) | none |
 | [Dory 2.0 4B](docs/models/dory2.md) | 262K | its own weights at 1 loop, off by default | no | [ready pack, or convert from NVIDIA's release](docs/models/dory2.md#pack) | [precision](docs/precision/dory2.md) |
 
 Each model reads documents (PDF, text). Its drafter is on by default unless the table says otherwise.

@@ -51,7 +51,7 @@ inline uint64_t window_units(const Geometry& g, uint64_t context, int tokens) {
     auto pad512 = [](uint64_t c) { return (c + 511) / 512 * 512; };
     const uint64_t K = (uint64_t) g.n_used, F = (uint64_t) g.n_ff_exp;
 
-    const uint64_t per_token = 2ull * 4 * E                            // the streams, both buffers
+    const uint64_t per_token = (g.hc_count ? 2ull * 4 : 1ull) * E      // the streams, both buffers (or the one residual)
                              + 3ull * E                                // collapsed, normed, head-collapsed
                              + 3ull * D                                // the KDA front's q|k|v (three D-wide slabs)
                              + 4ull * D                                // decay, out gate, read, normed read
@@ -59,12 +59,14 @@ inline uint64_t window_units(const Geometry& g, uint64_t context, int tokens) {
                              + (uint64_t) g.n_head                     // the beta projection
                              + (uint64_t) g.q_lora * 2                 // the low-rank query and its norm
                              + (uint64_t) g.n_head * g.qk_dim          // the query, per head
-                             + 2ull * g.n_head * g.kv_lora             // the absorbed query, the attention's output
+                             + (uint64_t) g.n_head * (g.kv_lora + g.latent_row())   // the attention's output, the absorbed query
+                             + (g.rope ? (uint64_t) g.n_head * (g.qk_dim - g.rope) : 0ull)   // the query dims absorbed
+                             + (g.attn_gate ? (uint64_t) g.n_head : 0ull)             // the output gate's logits
                              + (uint64_t) g.n_head *               // the per-head products' head-major copy, as wide as
                                    (g.qk_dim > g.kv_lora ? g.qk_dim : g.kv_lora)  // the wider of the two products' inputs
                              + (g.kv_lora > g.v_dim ? g.kv_lora : g.v_dim)  // one head's product rows, staged before they
                                                                             // join the token-major row the next stage reads
-                             + (uint64_t) g.kv_lora * 2                // the latent rows and their norm
+                             + (uint64_t) g.kv_lora + g.latent_row()   // the latent rows and their norm
                              + 3ull * idw                              // indexer keys, their norm, compressor gates
                              + (uint64_t) g.idx_heads * idw            // the indexer's query
                              + (uint64_t) g.idx_heads                  // the indexer's query weights

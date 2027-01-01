@@ -27,6 +27,7 @@ and where to report a problem.
 | [MiniMax M3.1 Flash](models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
 | [Xing4.1 Flash](models/xing41.md) | Runs MLA attention with a lightning indexer, on one card. Its parity is checked on tiny packs only, and its quality is not measured | this fork |
 | [GLM-5.4](models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
+| [Ling 3.3 Flash](models/ling-3-3-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork |
 | [`qwen35moe` experts off the card](models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
 

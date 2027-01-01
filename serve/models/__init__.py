@@ -157,6 +157,9 @@ def dialect_for(arch: str | None, template: str | None = None, protocol: str | N
     if arch in ("glm5next", "glm5-next"):
         from serve.models.glm5next import Glm5Next
         return Glm5Next()
+    if arch == "bailingmoe3":
+        from serve.models.ling import Ling
+        return Ling()
     if arch in ("mladsa", "deepseek32", "glm-loop"):
         # one adapter, two releases: GLM-5.4's template writes GLM's own parameter markers
         if arch == "glm-loop" or (template is not None and "<arg_key>" in template):
