@@ -6,9 +6,24 @@ weights). Runs with the same command as any model: `basalt serve PACK`. What it 
 
 The preview release is text-only (no vision encoder).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [ERNIE-5.5-Flash-Preview-MXFP4.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | MXFP4 (4.25) | Q8_0 (8.5) / BF16 (16) | 166.7 GB | not measured | not measured | You want the release's expert values unchanged and have 192 GB of RAM (its maker's advice). We ran it. |
+| [ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt) | STQ, 2.75 average | Q8_0 (8.5) / BF16 (16) | 116.5 GB | 65 | 2,430 | You have 128 to 192 GB of RAM: the experts then stay off the SSD. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+<!-- files:end -->
+
+**In simple words.** The MXFP4 file is the release as its maker trained it: nothing is rounded again. The STQ file packs the experts into fewer bits with a smarter code, so it needs much less memory. It is like a careful summary of a long book: shorter, but some detail is gone. Take MXFP4 if you have the memory, and STQ if the experts would otherwise be read from the SSD.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
-The ready-built pack `ERNIE-5.5-Flash-Preview-MXFP4.basalt` (`155.27 GiB` / `166.72 GB` with DSpark attached, SHA-256
+The ready-built pack `ERNIE-5.5-Flash-Preview-MXFP4.basalt` (with DSpark attached, SHA-256
 `7af8cd7a90ce86c269c4fbe5a24f0b5f40266d5f72d054ba9999a7edda088728`) is available on
 [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt):
 
@@ -40,11 +55,7 @@ python3 tools/convert/dspark_ernie55_attach.py \
 
 ### Community STQ packs
 
-STQ-Trellis (`PAIR1`, `experts.layout` v8) packs quantize each of the 42 × 512 routed experts individually between 1.50 and 4.00 bpw directly from pure BF16 (`baidu/ERNIE-5.5-Flash-Preview-BF16`), while keeping the `gguf` dense projections (`11.08 GiB`), bundled DSpark drafter (`10.28 GiB`), and tokenizer (`0.04 GiB`) bit-for-bit identical to the MXFP4 base pack. Published on [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt) ([precision](../precision/ernie55.md#stq-trellis-pair1-v8-pack)):
-
-| Pack | Routed experts avg bpw | Disk | Loaded (RAM + VRAM) | System RAM |
-|---|---:|---:|---:|---|
-| `ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt` | 2.750 | 108.51 GiB | 105.9 GiB | 128–192 GB |
+STQ-Trellis (`PAIR1`, `experts.layout` v8) packs quantize each of the 42 × 512 routed experts individually between 1.50 and 4.00 bpw directly from pure BF16 (`baidu/ERNIE-5.5-Flash-Preview-BF16`), while keeping the `gguf` dense projections (`11.08 GiB`), bundled DSpark drafter (`10.28 GiB`), and tokenizer (`0.04 GiB`) bit-for-bit identical to the MXFP4 base pack. Published on [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt) ([precision](../precision/ernie55.md#stq-trellis-pair1-v8-pack)).
 
 SHA-256: `6f4fa6a396f35b3d137a8767a243ed8d4d66f2b22af51ecbcd068aa041adf0dd` (`87.12 GiB` routed experts, `-34.9%` vs. MXFP4 `133.88 GiB` / `-46.8 GiB` (`-30.1%`) total, `0%` NVMe spill on `128–192 GB` RAM + `>= 16 GB` GPU; superseded experimental `v1` archived under Git tag `v1`).
 

@@ -2,6 +2,18 @@
 
 A dense model. Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and quality: [precision](../precision/qwen38-27b.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Weights (bits per weight) | Size | Use it when |
+| --- | --- | --- | --- |
+| [Qwen3.8-27B-QUASAR-NVFP4.basalt](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) | NVFP4 (4.5) | 21.1 GB | The only ready file: weights trained for NVFP4. |
+<!-- files:end -->
+
+**In simple words.** There is one ready file. Its 4-bit numbers come from a model that QUASAR trained again to use them. The model is dense, so all of it sits on the card. No smaller or larger ready file is published.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 One file from QUASAR's quantization-aware NVFP4 checkpoint

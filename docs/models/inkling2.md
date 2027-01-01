@@ -3,9 +3,26 @@
 Thinking Machines Lab's Inkling 2 Mini (Apache-2.0). Runs with the same command as any model: `basalt serve PACK`. What it
 supports next to the others: [models](index.md). Rounding and quality: [precision](../precision/inkling2.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Size | Card memory | Write | Read | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Inkling-2-Mini-NVFP4-MX8.basalt](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt) | NVFP4 (4.5) / MXFP8 (8.25) | Q8_0 (8.5) / BF16 (16) | 19.6 GB | not measured | 352 | 20,580 | 87.0 | You have the card memory: it scores the highest and reads fastest. |
+| [Inkling-2-Mini-Ora-2.6bpw.basalt](https://huggingface.co/Dolerite-Models/Inkling-2-Mini-Ora-2.6bpw-Basalt) | 2.6 bits, Ora's mix | Q8_0 (8.5) / BF16 (16) | 11.2 GB | 10,639 MiB | 374 | 14,130 | 81.5 (llama.cpp) | Card memory is short. It writes a little faster, reads slower and scores lower. |
+| [Ora 2.4 bpw GGUF](https://huggingface.co/oracomputing/Inkling-2-Mini-Ora-GGUF) | 2.4 bits, Ora's mix | not recorded | not recorded | not measured | 396 | 14,349 | 81.2 (llama.cpp) | You want an even smaller file and convert it yourself. |
+| Other GGUF types | gate and up: Q8_0, IQ1_S to IQ3_S; down: Q8_0, Q2_0, IQ4_NL; or BF16 | not recorded | not recorded | not measured | not measured | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request. Card memory is at a context of 32K. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise. The llama.cpp runs cut off more long answers, so their scores can be a little low.
+<!-- files:end -->
+
+**In simple words.** The 4-bit file is the best copy and it reads long prompts fastest. The Ora files keep only about 2.5 bits of each expert number. They need much less room, write a little faster, and get more of our questions wrong. Take an Ora file when the 4-bit file leaves too little card memory for your other work.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
-The default download is `Inkling-2-Mini-NVFP4-MX8.basalt` (19.6 GB, SHA-256
+The default download is `Inkling-2-Mini-NVFP4-MX8.basalt` (SHA-256
 `28ec70723feaa037942a02f55b9d5e898276f3e62a3b1fa083745f932a041b99`), built from the official release with its vision encoder
 and DSpark drafter:
 

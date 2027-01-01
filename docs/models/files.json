@@ -1,0 +1,926 @@
+{
+ "dory2": {
+  "rows": [
+   {
+    "file": "Dory-2.0-4B-NVFP4.basalt, 1 loop",
+    "url": "https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt",
+    "type": "NVFP4 / MXFP8 / BF16",
+    "gb": 3.5,
+    "speed": {
+     "write": 446.0,
+     "read": 10129,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 71.4,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The only ready file. The release's own values, per matrix. `--loops` trades speed for quality."
+   },
+   {
+    "file": "The same file, 2 loops",
+    "type": "NVFP4 / MXFP8 / BF16",
+    "speed": {
+     "write": 312.3,
+     "read": 6792,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 79.2,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "Use it for most work. NVIDIA recommends it as a start.",
+    "gb": 3.5
+   },
+   {
+    "file": "The same file, 4 loops",
+    "type": "NVFP4 / MXFP8 / BF16",
+    "speed": {
+     "write": 233.4,
+     "read": 4103,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 77.6,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The release's default count. Our test shows no gain over 2 loops.",
+    "gb": 3.5
+   }
+  ],
+  "main": "Weights"
+ },
+ "ergo": {
+  "rows": [
+   {
+    "file": "Ergo-IQ2_XXS-onecard GGUF",
+    "type": "IQ2_XXS",
+    "speed": {
+     "write": 3.3,
+     "read": 330,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want to run this model on one card. It is very slow."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "ernie55": {
+  "rows": [
+   {
+    "file": "ERNIE-5.5-Flash-Preview-MXFP4.basalt",
+    "url": "https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt",
+    "type": "MXFP4",
+    "rest": "Q8_0 / BF16",
+    "gb": 166.7,
+    "use": "You want the release's expert values unchanged and have 192 GB of RAM (its maker's advice). We ran it."
+   },
+   {
+    "file": "ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt",
+    "url": "https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt",
+    "type": "STQ, 2.75 average",
+    "rest": "Q8_0 / BF16",
+    "gb": 116.5,
+    "speed": {
+     "write": 64.7,
+     "read": 2430,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You have 128 to 192 GB of RAM: the experts then stay off the SSD."
+   }
+  ]
+ },
+ "flint": {
+  "rows": [
+   {
+    "file": "flint-v1.1-nvfp4.basalt",
+    "url": "https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt",
+    "type": "NVFP4",
+    "gb": 22.9,
+    "speed": {
+     "write": 392.0,
+     "read": 17257,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 78.8,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The only file. The model was trained for these 4-bit weights."
+   }
+  ]
+ },
+ "gemma4": {
+  "rows": [
+   {
+    "file": "Gemma-4-12B-it-F8.basalt",
+    "url": "https://huggingface.co/jesdga/Gemma-4-Basalt",
+    "type": "FP8 E4M3 (8)",
+    "gb": 14.4,
+    "use": "You want a dense model for a small card. Text only.",
+    "rest": "FP8 E4M3 (8)"
+   },
+   {
+    "file": "Gemma-4-26B-A4B-it-NVFP4-F8.basalt",
+    "url": "https://huggingface.co/jesdga/Gemma-4-Basalt",
+    "type": "NVFP4",
+    "rest": "FP8 E4M3 (8)",
+    "gb": 18.4,
+    "use": "You want routed experts and images."
+   },
+   {
+    "file": "Gemma-4-31B-it-NVFP4-F8.basalt",
+    "url": "https://huggingface.co/jesdga/Gemma-4-Basalt",
+    "type": "NVFP4",
+    "rest": "FP8 E4M3 (8)",
+    "gb": 26.1,
+    "use": "You want the largest of the three, dense, with images."
+   }
+  ],
+  "main": "Experts or MLP"
+ },
+ "glm-5-3-flash": {
+  "rows": [
+   {
+    "file": "Unsloth UD-IQ3_XXS GGUF",
+    "url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF",
+    "type": "IQ2_S / IQ3_S / Q2_K gate and up, IQ3_S / IQ4_XS / Q3_K down",
+    "speed": {
+     "write": 20.7,
+     "read": 630,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want 3-bit experts. We measured this one."
+   },
+   {
+    "file": "Unsloth UD-IQ1_S GGUF",
+    "url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF",
+    "type": "IQ1_S",
+    "gb": 93.3,
+    "use": "You have less RAM. Basalt's author measured the numbers of this page with it."
+   },
+   {
+    "file": "Unsloth UD-IQ2_XXS GGUF",
+    "url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF",
+    "type": "IQ2_XXS",
+    "use": "You want a step between the two above. Basalt's author used it."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "glm54": {
+  "rows": [
+   {
+    "file": "Xylolabs IQ2_M GGUF",
+    "url": "https://huggingface.co/Xylolabs/GLM-5.4-GGUF",
+    "type": "IQ1_M / IQ2_XXS / IQ2_S / IQ3_XXS / IQ3_S",
+    "rest": "Q6_K / Q8_0 / Q4_K",
+    "gb": 268,
+    "speed": {
+     "write": 2.3,
+     "read": 99,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You convert it yourself. We ran it."
+   },
+   {
+    "file": "GLM-5.4-IQ1_M.basalt",
+    "url": "https://huggingface.co/Xylolabs/GLM-5.4-Basalt",
+    "type": "IQ1_M / IQ2_XXS",
+    "gb": 183.8,
+    "use": "Its maker built it for one DGX Spark. Untested in Dolerite."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "hy41-flash": {
+  "rows": [
+   {
+    "file": "Hy4.1-Flash-STQ-4.000bpw-exp.basalt",
+    "url": "https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt",
+    "type": "STQ, 4.0",
+    "use": "Its maker: 96 to 128 GB of RAM, or one 96 GB card. Top-1 against BF16 87.36% (maker's check). Loads about 78.2 GiB.",
+    "gb": 149.9
+   },
+   {
+    "file": "Hy4.1-Flash-STQ-3.500bpw-exp.basalt",
+    "url": "https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt",
+    "type": "STQ, 3.5",
+    "use": "Its maker: 96 GB of RAM, or one 96 GB card. Top-1 against BF16 86.32% (maker's check). Loads about 69.5 GiB.",
+    "gb": 140.6
+   },
+   {
+    "file": "Hy4.1-Flash-STQ-3.000bpw-exp.basalt",
+    "url": "https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt",
+    "type": "STQ, 3.0",
+    "use": "Its maker: 64 to 96 GB of RAM, or one 96 GB card. Top-1 against BF16 83.79% (maker's check). Loads about 60.9 GiB.",
+    "gb": 131.3,
+    "speed": {
+     "write": 86.3,
+     "read": 4338,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    }
+   },
+   {
+    "file": "Hy4.1-flash-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Hy4.1-flash-Basalt",
+    "type": "NVFP4",
+    "rest": "Q8_0",
+    "gb": 158.8,
+    "speed": {
+     "write": 37.1,
+     "read": 2323,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "NVFP4 fits a 96 GB card at an 8K context, so no expert runs from RAM there. Top-1 85.97%. Less close to BF16 than Q6_K / Q5_K."
+   },
+   {
+    "file": "Standard pack, [built from BF16](#convert-from-bf16)",
+    "type": "Q6_K / Q5_K",
+    "use": "The experts run from RAM and you want the closest values: top-1 89.32%."
+   }
+  ]
+ },
+ "hy4-flash": {
+  "rows": [
+   {
+    "file": "Hy4-flash-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Hy4-flash-Basalt",
+    "type": "NVFP4",
+    "rest": "Q8_0",
+    "gb": 158.7,
+    "use": "The default. Its experts need 128 GB of RAM (96 GB is tight). Loads 77.8 GiB in RAM, and about 7.2 GiB on the card."
+   },
+   {
+    "file": "25L-Q6_K / 16L-NVFP4 hybrid",
+    "url": "https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q6_K-NVFP4-Basalt",
+    "type": "Q6_K / NVFP4",
+    "rest": "Q8_0",
+    "gb": 182.1,
+    "use": "192 GB of RAM (128 GB is tight). Untested in Dolerite. Loads 100.0 GiB in RAM, and about 7.2 GiB on the card."
+   },
+   {
+    "file": "25L-Q5_K / 16L-Q4_K-Q5_K hybrid",
+    "url": "https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q5_K-Q4_K-Basalt",
+    "type": "Q5_K / Q4_K",
+    "rest": "Q8_0",
+    "gb": 171.5,
+    "use": "128 to 192 GB of RAM. Untested in Dolerite. Loads 91.0 GiB in RAM, and about 7.2 GiB on the card."
+   },
+   {
+    "file": "25L-Q4_K / 16L-Q3_K hybrid",
+    "url": "https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q4_K-Q3_K-Basalt",
+    "type": "Q4_K / Q3_K",
+    "rest": "Q8_0",
+    "gb": 150.0,
+    "use": "96 GB of RAM (64 GB with SSD spill or a second card). Untested in Dolerite. Loads 71.0 GiB in RAM, and about 7.2 GiB on the card."
+   },
+   {
+    "file": "Hy4-Flash-STQ-4.000bpw-v2.basalt",
+    "url": "https://huggingface.co/florian862-art/Hy4-flash-STQ-Basalt",
+    "type": "STQ, 4.0",
+    "rest": "Q8_0 / BF16",
+    "gb": 148.8,
+    "use": "96 to 128 GB of RAM with no SSD spill. Untested in Dolerite. Loads 79.6 GiB in RAM and card."
+   },
+   {
+    "file": "AngelSlim Q4_K_M GGUF, [test pack](../model-file/hy4-flash.md#hy4-flash-test-pack)",
+    "url": "https://huggingface.co/AngelSlim/Hy4-flash-GGUF",
+    "type": "Q4_K",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "minimax-m3-1-flash": {
+  "rows": [
+   {
+    "file": "Unsloth UD-IQ3_XXS GGUF",
+    "type": "IQ3_XXS",
+    "speed": {
+     "write": 7.9,
+     "read": 416,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You convert it yourself. We ran it; writing is slow."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "mistral5": {
+  "rows": [
+   {
+    "file": "Mistral-5-Nano-Preview-MXFP4.basalt (Nano)",
+    "url": "https://huggingface.co/jesdga/Mistral-5-Nano-Basalt",
+    "type": "MXFP4",
+    "rest": "MXFP8",
+    "gb": 59.2,
+    "speed": {
+     "write": 395.7,
+     "read": 15729,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 85.2,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want Nano: the release's expert bits, unchanged."
+   },
+   {
+    "file": "Mistral-5-Flash-IQ2_XXS-Q5K.basalt (Flash)",
+    "url": "https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt",
+    "type": "IQ2_XXS",
+    "rest": "Q5_K / MXFP8",
+    "gb": 133.1,
+    "speed": {
+     "write": 45.7,
+     "read": 1401,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 84.0,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want Flash on one card with 96 GB of RAM. Quality is on 399 of the 448 questions."
+   },
+   {
+    "file": "Flash pack with 3-bit experts, [built from a GGUF](#pack)",
+    "type": "3-bit",
+    "speed": {
+     "write": 18.8,
+     "read": 469,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You accept slow writing for more bits than 2."
+   },
+   {
+    "file": "Flash pack from the release, [built from BF16](#pack)",
+    "type": "MXFP4",
+    "rest": "MXFP8",
+    "gb": 241.1,
+    "use": "The release's values; the file is about 224.5 GiB without images. Converts, not run."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ2_XS experts for Flash",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "museglimmer": {
+  "rows": [
+   {
+    "file": "Muse-Glimmer-1.5-30B-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt",
+    "type": "NVFP4",
+    "gb": 19.3,
+    "speed": {
+     "write": 351.4,
+     "read": 15872,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 87.0,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The default: Meta's own 4-bit values."
+   },
+   {
+    "file": "Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt",
+    "url": "https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+    "type": "STQ, 3.59 average",
+    "gb": 16.4,
+    "use": "Its maker: a 24 GB card, or two 16 GB cards. Untested in Dolerite. Text weights: 11.93 GiB."
+   },
+   {
+    "file": "Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt",
+    "url": "https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+    "type": "STQ, 3.09 average",
+    "gb": 14.9,
+    "use": "Its maker: everything on a 16 GB card. Untested in Dolerite. Text weights: 10.47 GiB."
+   },
+   {
+    "file": "Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt",
+    "url": "https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+    "type": "STQ, 2.59 average",
+    "gb": 13.3,
+    "use": "Its maker: a 12 GB card for text. Untested in Dolerite. Text weights: 9.00 GiB."
+   },
+   {
+    "file": "Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt",
+    "url": "https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt",
+    "type": "STQ, 2.09 average",
+    "gb": 11.7,
+    "use": "Its maker: everything on a 12 GB card. Untested in Dolerite. Text weights: 7.54 GiB."
+   },
+   {
+    "file": "MXFP8 pack, [built from BF16](#8-bit-packs)",
+    "type": "MXFP8",
+    "gb": 32.4,
+    "use": "You want values closer to BF16 (mean KLD 0.0084, not 0.0493) at about half the speed. Built, not run by us."
+   }
+  ],
+  "main": "Weights"
+ },
+ "nemotron-3": {
+  "rows": [
+   {
+    "file": "Nemotron-Labs-Cascade-3-30B-A3B-NVFP4.basalt",
+    "url": "https://huggingface.co/ojas-consulting/Nemotron-Labs-Cascade-3-30B-A3B-NVFP4-Basalt",
+    "type": "NVFP4",
+    "rest": "Q8_0",
+    "gb": 20.0,
+    "speed": {
+     "write": 288.3,
+     "read": 5379,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want the one ready pack, made by ojas-consulting. Its page says that tool calls are unreliable."
+   },
+   {
+    "file": "Nemotron 3 Super or Nano pack, [built from NVIDIA's release](#pack)",
+    "type": "NVFP4",
+    "rest": "Q8_0 / BF16",
+    "use": "You want another Nemotron 3 model."
+   },
+   {
+    "file": "IQ4_XS GGUF",
+    "type": "IQ4_XS / IQ4_NL",
+    "use": "converts, not run"
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "Q8_0, Q6_K, IQ4_NL, IQ4_XS projections only",
+    "use": "converts, not run; other projection types are refused"
+   }
+  ]
+ },
+ "qwen36-35b-a3b": {
+  "rows": [
+   {
+    "file": "Qwen3.6-35B-A3B-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt",
+    "type": "NVFP4",
+    "rest": "Q8_0 / BF16",
+    "gb": 22.6,
+    "use": "The only file. Use Qwen4-35B-A3B for new work."
+   }
+  ]
+ },
+ "qwen38-27b": {
+  "rows": [
+   {
+    "file": "Qwen3.8-27B-QUASAR-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-27B-Basalt",
+    "type": "NVFP4",
+    "gb": 21.1,
+    "use": "The only ready file: weights trained for NVFP4."
+   }
+  ],
+  "main": "Weights"
+ },
+ "qwen38-flash-next": {
+  "rows": [
+   {
+    "file": "Qwen3.8-FN-NVFP4-DQ6_K.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "NVFP4",
+    "rest": "Q6_K",
+    "gb": 131.7,
+    "use": "The default. NVIDIA's experts; mean KLD 0.062."
+   },
+   {
+    "file": "Qwen3.8-FN-NVFP4-DQ8.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "NVFP4",
+    "rest": "Q8_0",
+    "gb": 132.4,
+    "use": "You want a little less rounding (KLD 0.056) for a little speed."
+   },
+   {
+    "file": "Qwen3.8-FN-Q8_0.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "Q8_0",
+    "gb": 192.2,
+    "use": "You want the closest file (KLD 0.020) and have the memory. It is much slower."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-Q6_K_XL.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "Q6_K",
+    "gb": 173.1,
+    "use": "Close to Q8_0 (KLD 0.021) in less space."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-Q5_K_XL.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "Q5_K",
+    "gb": 162.3,
+    "use": "KLD 0.026: a good high step."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-Q4_K_XL.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "Q4_K",
+    "gb": 115.3,
+    "use": "KLD 0.050, closer than NVFP4 in a smaller file."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-IQ4_XS.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "IQ4_XS",
+    "gb": 97.6,
+    "speed": {
+     "write": 226.0,
+     "read": 10415,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want a medium file: KLD 0.082."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "IQ3_XXS",
+    "gb": 87.6,
+    "speed": {
+     "write": 309.0,
+     "read": 10601,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The usual choice for less RAM: KLD 0.119."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-IQ2_XS.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "IQ2_XS",
+    "gb": 79.9,
+    "use": "RAM is short: KLD 0.183."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-IQ1_M.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "IQ1_M",
+    "gb": 72.0,
+    "use": "RAM is very short: KLD 0.256. Test your own task."
+   },
+   {
+    "file": "Qwen3.8-FN-UD-IQ1_S.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt",
+    "type": "IQ1_S",
+    "gb": 70.4,
+    "use": "The smallest: KLD 0.268. Test your own task."
+   }
+  ]
+ },
+ "deepseek41": {
+  "rows": [
+   {
+    "file": "DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt",
+    "url": "https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt",
+    "type": "IQ1_M",
+    "gb": 260.0,
+    "use": "The default 1214 file."
+   },
+   {
+    "file": "DeepSeek-V4.1-Flash-1214-01.basalt and -02",
+    "url": "https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt",
+    "type": "MXFP4",
+    "rest": "MXFP8",
+    "gb": 510.8,
+    "use": "You want the release's own values and have the disk and memory for two large parts."
+   },
+   {
+    "file": "DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt",
+    "url": "https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt",
+    "type": "IQ1_M",
+    "gb": 260.0,
+    "use": "1017 weights: faster than UD-IQ2_XXS, and more of the model fits in RAM."
+   },
+   {
+    "file": "DeepSeek-V4.1-Flash-1017-UD-IQ2_XXS.basalt",
+    "url": "https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt",
+    "type": "IQ2_XXS",
+    "gb": 285.5,
+    "speed": {
+     "write": 46.0,
+     "read": 1569,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "1017 weights, closer to BF16; slower when experts spill to disk."
+   },
+   {
+    "file": "DeepSeek-V4.1-Flash-1017-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt",
+    "type": "NVFP4",
+    "gb": 428.4,
+    "use": "You have about 320 GB of RAM or more."
+   },
+   {
+    "file": "Unsloth 1017 UD-Q2_K_XL GGUF",
+    "type": "MXFP4 / IQ3_S down",
+    "gb": 343,
+    "use": "You want the closest 1017 file to BF16. Converts, not run by us."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "other Unsloth types of 1017 and 1214",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "inkling2": {
+  "rows": [
+   {
+    "file": "Inkling-2-Mini-NVFP4-MX8.basalt",
+    "url": "https://huggingface.co/jesdga/Inkling-2-Mini-Basalt",
+    "type": "NVFP4 / MXFP8",
+    "rest": "Q8_0 / BF16",
+    "gb": 19.6,
+    "speed": {
+     "write": 352.3,
+     "read": 20580,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 87.0,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You have the card memory: it scores the highest and reads fastest."
+   },
+   {
+    "file": "Inkling-2-Mini-Ora-2.6bpw.basalt",
+    "url": "https://huggingface.co/Dolerite-Models/Inkling-2-Mini-Ora-2.6bpw-Basalt",
+    "type": "2.6 bits, Ora's mix",
+    "rest": "Q8_0 / BF16",
+    "gb": 11.2,
+    "card": {
+     "mib": 10639,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "speed": {
+     "write": 374.3,
+     "read": 14130,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 81.5,
+     "engine": "llama.cpp",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "Card memory is short. It writes a little faster, reads slower and scores lower."
+   },
+   {
+    "file": "Ora 2.4 bpw GGUF",
+    "url": "https://huggingface.co/oracomputing/Inkling-2-Mini-Ora-GGUF",
+    "type": "2.4 bits, Ora's mix",
+    "speed": {
+     "write": 396.1,
+     "read": 14349,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 81.2,
+     "engine": "llama.cpp",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want an even smaller file and convert it yourself."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "gate and up: Q8_0, IQ1_S to IQ3_S; down: Q8_0, Q2_0, IQ4_NL; or BF16",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "qwen4-35b-a3b": {
+  "rows": [
+   {
+    "file": "Qwen4-35B-A3B-NVFP4.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
+    "type": "NVFP4",
+    "rest": "int8 (8) / IQ4_NL",
+    "gb": 34.4,
+    "card": {
+     "mib": 21085,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "speed": {
+     "write": 661.1,
+     "read": 30595,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 81.9,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "The default: fastest, and it has both drafters."
+   },
+   {
+    "file": "Qwen4-35B-A3B-MXFP8.basalt",
+    "url": "https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt",
+    "type": "MXFP8",
+    "rest": "Q8_0",
+    "gb": 61.9,
+    "use": "You have a 96 GB card and want values closer to BF16 (KLD 0.039, not 0.071). It is slower."
+   },
+   {
+    "file": "Qwen4-35B-A3B-Ora-3.5bpw.basalt",
+    "url": "https://huggingface.co/Dolerite-Models/Qwen4-35B-A3B-Ora-3.5bpw-Basalt",
+    "type": "3.5 bits, Ora's mix",
+    "gb": 29.2,
+    "card": {
+     "mib": 15417,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "speed": {
+     "write": 509.4,
+     "read": 19695,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 82.5,
+     "engine": "llama.cpp",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "Card memory is short. About the same score as NVFP4, slower. No MTP drafter."
+   },
+   {
+    "file": "Ora 2.6 bpw GGUF",
+    "url": "https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF",
+    "type": "2.6 bits, Ora's mix",
+    "speed": {
+     "write": 546.0,
+     "read": 18817,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "quality": {
+     "score": 80.5,
+     "engine": "llama.cpp",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You want less memory again and convert it yourself."
+   },
+   {
+    "file": "Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt",
+    "url": "https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+    "type": "STQ, 4.0 average",
+    "gb": 32.5,
+    "use": "Its maker: 16 to 24 GB cards. Experts: 15.15 GiB of card memory. Untested in Dolerite."
+   },
+   {
+    "file": "Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt",
+    "url": "https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+    "type": "STQ, 3.0 average",
+    "gb": 28.5,
+    "use": "Its maker: all experts on a 16 GB card. Experts: 11.4 GiB of card memory. Untested in Dolerite."
+   },
+   {
+    "file": "Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt",
+    "url": "https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+    "type": "STQ, 2.75 average",
+    "gb": 27.5,
+    "use": "Its maker: a 12 GB card. Experts: 10.46 GiB of card memory. Untested in Dolerite."
+   },
+   {
+    "file": "Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt",
+    "url": "https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+    "type": "STQ, 2.5 average",
+    "gb": 26.5,
+    "use": "Its maker: an 8 GB card. Experts: 9.52 GiB of card memory. Untested in Dolerite."
+   },
+   {
+    "file": "Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt",
+    "url": "https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt",
+    "type": "STQ, 2.0 average",
+    "gb": 24.5,
+    "use": "Its maker: a 6 to 8 GB card. Experts: 7.65 GiB of card memory. Untested in Dolerite."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "gate and up: IQ2 to IQ4, Q4_K, Q8_0; some mixes only",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "step-3-7-flash": {
+  "rows": [
+   {
+    "file": "Step-3.7-Flash-UD-IQ3_XXS.basalt",
+    "url": "https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt",
+    "type": "IQ3_XXS",
+    "gb": 73.8,
+    "card": {
+     "mib": 28787,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "speed": {
+     "write": 75.2,
+     "read": 3162,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You have a 32 GB card and 96 GB of RAM. Text only, no drafter. You can also convert the GGUF yourself."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "step-5-preview": {
+  "rows": [
+   {
+    "file": "IQ2_XXS-GU-Q2_K-Down GGUF",
+    "type": "IQ2_XXS / Q2_K down",
+    "gb": 183,
+    "speed": {
+     "write": 10.7,
+     "read": 441,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You convert it yourself. We ran it."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4",
+    "use": "converts, not run"
+   }
+  ]
+ },
+ "xing41": {
+  "rows": [
+   {
+    "file": "IQ2_XS GGUF",
+    "type": "IQ2_XS",
+    "rest": "Q8_0",
+    "speed": {
+     "write": 26.0,
+     "read": 658,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You convert a 2-bit file yourself. We ran it."
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "IQ2_XXS, IQ3_XXS, Q4_K, Q8_0 and the other expert kernel types",
+    "use": "converts, not run"
+   }
+  ]
+ }
+}

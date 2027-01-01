@@ -4,6 +4,20 @@ Google's Gemma 4 (Apache-2.0) instruction models: the 26B A4B (routed experts), 
 runs every size; each runs with the same command as any model: `basalt serve PACK`. What it supports next to the others:
 [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts or MLP (bits per weight) | Other weights | Size | Use it when |
+| --- | --- | --- | --- | --- |
+| [Gemma-4-12B-it-F8.basalt](https://huggingface.co/jesdga/Gemma-4-Basalt) | FP8 E4M3 (8) | FP8 E4M3 (8) | 14.4 GB | You want a dense model for a small card. Text only. |
+| [Gemma-4-26B-A4B-it-NVFP4-F8.basalt](https://huggingface.co/jesdga/Gemma-4-Basalt) | NVFP4 (4.5) | FP8 E4M3 (8) | 18.4 GB | You want routed experts and images. |
+| [Gemma-4-31B-it-NVFP4-F8.basalt](https://huggingface.co/jesdga/Gemma-4-Basalt) | NVFP4 (4.5) | FP8 E4M3 (8) | 26.1 GB | You want the largest of the three, dense, with images. |
+<!-- files:end -->
+
+**In simple words.** These are three different models, not three sizes of one model. Each has one file, so the choice is which model, not how much to round. The 12B is the smallest file, the 26B A4B uses only a part of itself for each word, and the 31B does all its work on every word. A smaller or larger quant of one of them has no ready file.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 Built from Google's BF16 checkpoint and, for drafting, its assistant drafter by

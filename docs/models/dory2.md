@@ -18,6 +18,22 @@ bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 4 --loop-draft 7 --max-context
 bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 2 --max-running 32 --max-context 4096
 ```
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Weights (bits per weight) | Size | Write | Read | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Dory-2.0-4B-NVFP4.basalt, 1 loop](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt) | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 446 | 10,129 | 71.4 | The only ready file. The release's own values, per matrix. `--loops` trades speed for quality. |
+| The same file, 2 loops | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 312 | 6,792 | 79.2 | Use it for most work. NVIDIA recommends it as a start. |
+| The same file, 4 loops | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 233 | 4,103 | 77.6 | The release's default count. Our test shows no gain over 2 loops. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
+<!-- files:end -->
+
+**In simple words.** There is one file, so you do not choose a size. You choose the loop count: each extra loop is like reading your own answer once more before you say it. It costs time. In our test 2 loops beat 1 loop, and 4 loops did not beat 2. There is no smaller file: the release already uses NVFP4 where it wants it, and the converter does not round again.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 Ready pack: [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt). To build one, take NVIDIA's release,
@@ -29,7 +45,6 @@ python3 tools/convert/convert.py --checkpoint DIR --out Dory-2.0-4B-NVFP4.basalt
 ```
 
 The NVFP4 release stores each matrix as NVFP4, MXFP8 or BF16. The converter keeps the release's values and does not round them again.
-The NVFP4 pack is 3.28 GiB.
 
 ## Architecture
 

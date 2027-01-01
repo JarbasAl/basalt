@@ -4,6 +4,29 @@ Qwen's first Qwen4 release, on the Qwen4-Exp architecture (`qwen4exp`, the one [
 widths. Runs on one Blackwell GPU with the same command as any model: `basalt serve PACK`. What it supports next to the others:
 [models](index.md). Rounding and quality: [precision](../precision/qwen4-35b-a3b.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Size | Card memory | Write | Read | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Qwen4-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | NVFP4 (4.5) | int8 (8) / IQ4_NL (4.5) | 34.4 GB | 21,085 MiB | 661 | 30,595 | 81.9 | The default: fastest, and it has both drafters. |
+| [Qwen4-35B-A3B-MXFP8.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | MXFP8 (8.25) | Q8_0 (8.5) | 61.9 GB | not measured | not measured | not measured | not measured | You have a 96 GB card and want values closer to BF16 (KLD 0.039, not 0.071). It is slower. |
+| [Qwen4-35B-A3B-Ora-3.5bpw.basalt](https://huggingface.co/Dolerite-Models/Qwen4-35B-A3B-Ora-3.5bpw-Basalt) | 3.5 bits, Ora's mix | not recorded | 29.2 GB | 15,417 MiB | 509 | 19,695 | 82.5 (llama.cpp) | Card memory is short. About the same score as NVFP4, slower. No MTP drafter. |
+| [Ora 2.6 bpw GGUF](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF) | 2.6 bits, Ora's mix | not recorded | not recorded | not measured | 546 | 18,817 | 80.5 (llama.cpp) | You want less memory again and convert it yourself. |
+| [Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 4.0 average | not recorded | 32.5 GB | not measured | not measured | not measured | not measured | Its maker: 16 to 24 GB cards. Experts: 15.15 GiB of card memory. Untested in Dolerite. |
+| [Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 3.0 average | not recorded | 28.5 GB | not measured | not measured | not measured | not measured | Its maker: all experts on a 16 GB card. Experts: 11.4 GiB of card memory. Untested in Dolerite. |
+| [Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.75 average | not recorded | 27.5 GB | not measured | not measured | not measured | not measured | Its maker: a 12 GB card. Experts: 10.46 GiB of card memory. Untested in Dolerite. |
+| [Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.5 average | not recorded | 26.5 GB | not measured | not measured | not measured | not measured | Its maker: an 8 GB card. Experts: 9.52 GiB of card memory. Untested in Dolerite. |
+| [Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.0 average | not recorded | 24.5 GB | not measured | not measured | not measured | not measured | Its maker: a 6 to 8 GB card. Experts: 7.65 GiB of card memory. Untested in Dolerite. |
+| Other GGUF types | gate and up: IQ2 to IQ4, Q4_K, Q8_0; some mixes only | not recorded | not recorded | not measured | not measured | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request. Card memory is at a context of 32K. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise. The llama.cpp runs cut off more long answers, so their scores can be a little low.
+<!-- files:end -->
+
+**In simple words.** The three sizes are like three camera settings. MXFP8 is the fine one for a big card. NVFP4 is the normal one and the fastest. Ora 3.5 bits needs less card memory and scored about the same in our test, but it is slower. Ora 2.6 bits is smaller again and gets a few more questions wrong. The STQ files are for small cards, and we did not run them.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 One `.basalt` file, built from the official BF16 checkpoint ([Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B))
@@ -29,14 +52,6 @@ EXL3 packs are converted locally from ExLlamaV3's EXL3 quants and not published:
 ### Community STQ packs
 
 STQ-Trellis (`PAIR1`, `experts.layout` v8) packs apply Hadamard-rotated trellis coding and per-expert mixed-bitrate allocation (1.50 to 4.00 bpw) directly from BF16 — reaching quality comparable to or better than `NVFP4` at 4.00 bpw while keeping the 6–16 GB tiers close in fidelity at a smaller VRAM footprint — and retain the published pack's `dense_i8`, `head_i8`, `hc_fp8`, `IQ4_NL` PLE, DFlash 2, MTP and vision tower. Published on [Hugging Face](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) (`v3` 5-tier lineup, [precision](../precision/qwen4-35b-a3b.md#stq-packs)):
-
-| Pack | Routed experts avg bpw | Experts VRAM | File size | Target GPU tier |
-|---|---:|---:|---:|---|
-| `Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt` | 4.00 | 15.15 GiB | 30.30 GiB | 16–24 GB+ |
-| `Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt` | 3.00 | 11.40 GiB | 26.55 GiB | 16 GB (100% VRAM) |
-| `Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt` | 2.75 | 10.46 GiB | 25.62 GiB | 12 GB |
-| `Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt` | 2.50 | 9.52 GiB | 24.68 GiB | 8 GB |
-| `Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt` | 2.00 | 7.65 GiB | 22.80 GiB | 6–8 GB |
 
 Fixed non-expert VRAM overhead is about 4.5 GiB with DFlash 2 or 4.0 GiB with `--drafter mtp` before KV cache; experts that do not fit on the card stay in host RAM. With `--ple-io direct` (the default), the `10.73 GiB` n-gram table stays on NVMe (`0 GiB` extra RAM/VRAM); `--ple-io ram` locks it in host RAM.
 

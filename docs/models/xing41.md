@@ -20,6 +20,21 @@ with Xing4.1's `llama-bpe` pre-tokenizer, so it does not support a model that ha
 Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that selects 2,048 cells, 3 dense layers, and
 256 sigmoid-routed experts with 8 in use and one shared expert.
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Write | Read | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| IQ2_XS GGUF | IQ2_XS (2.31) | Q8_0 (8.5) | 26 | 658 | You convert a 2-bit file yourself. We ran it. |
+| Other GGUF types | IQ2_XXS, IQ3_XXS, Q4_K, Q8_0 and the other expert kernel types | not recorded | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+<!-- files:end -->
+
+**In simple words.** The 2-bit file keeps about four levels for each expert number and the other weights at 8 bits. It is the small way to run a large model: expect some mistakes in long or exact work, and test your task. We measured speed, not quality.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 The first command above makes a pack from a GGUF. The converter keeps the type of each tensor. It leaves out the MTP layer.

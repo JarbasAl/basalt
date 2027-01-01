@@ -34,6 +34,7 @@ no quality measurement.
 | [Quickstart](quickstart.md) | build, check, first chat, Docker, video |
 | [The fork](fork.md) | what Dolerite adds, what stays compatible, how to report a problem |
 | [Benchmarks](benchmarks.md) | read and write speed against llama.cpp |
+| [Choosing a file](choosing-a-file.md) | what the quant names mean and which file fits your machine |
 | [Dory 2.0 4B](models/dory2.md) | pack, loop options, memory and speed |
 | [Dory 2.0 precision](precision/dory2.md) | where it rounds and its quality against BF16 |
 | [Amazon Ergo](models/ergo.md) | pack, layers and memory on a 32 GB card |

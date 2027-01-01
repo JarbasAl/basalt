@@ -5,6 +5,23 @@ next-n drafter as the last one, KDA (linear attention) blocks with sparse-MLA bl
 experts a layer with one shared expert, and mHC hyper-connections over four streams. What it supports next to
 the others: [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Size | Write | Read | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Unsloth UD-IQ3_XXS GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ2_S (2.56) / IQ3_S (3.44) / Q2_K gate and up, IQ3_S / IQ4_XS (4.25) / Q3_K down | not recorded | 21 | 630 | You want 3-bit experts. We measured this one. |
+| [Unsloth UD-IQ1_S GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ1_S (1.56) | 93.3 GB | not measured | not measured | You have less RAM. Basalt's author measured the numbers of this page with it. |
+| [Unsloth UD-IQ2_XXS GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ2_XXS (2.06) | not recorded | not measured | not measured | You want a step between the two above. Basalt's author used it. |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+<!-- files:end -->
+
+**In simple words.** The three GGUF files differ in how roughly the experts are rounded. IQ1 is like a sketch, IQ2 like a drawing and IQ3 like a photo with few colours. Fewer bits mean less RAM and less SSD reading, and more mistakes. We measured speed with IQ3 only. Compare the answers on your own task before you keep the smaller one.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 No published pack. Packs are converted from Unsloth's GGUFs with

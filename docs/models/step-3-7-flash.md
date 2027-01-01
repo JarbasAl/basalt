@@ -17,6 +17,21 @@ bin/basalt serve Step-3.7-Flash-UD-IQ3_XXS.basalt --max-context 32768
 
 Architecture id `gqamoe`, file architecture `step35`. What it supports next to the others: [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Size | Card memory | Write | Read | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Step-3.7-Flash-UD-IQ3_XXS.basalt](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt) | IQ3_XXS (3.06) | 73.8 GB | 28,787 MiB | 75 | 3,162 | You have a 32 GB card and 96 GB of RAM. Text only, no drafter. You can also convert the GGUF yourself. |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request. Card memory is at a context of 32K.
+<!-- files:end -->
+
+**In simple words.** There is one ready file, with 3-bit experts. The model is much larger than a 32 GB card, so the experts live in RAM and the busiest move to the card. A 2-bit file would need less RAM and make more mistakes; nobody has run one here. We did not measure the quality of this file.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Layers
 
 45 layers, hidden 4,096, heads of 128 values. Each layer is `x + attention(rms_norm(x))` then `x + ffn(rms_norm(x))`.
@@ -34,7 +49,8 @@ The KV cache is FP16. A full layer keeps the whole context, a sliding layer keep
 
 ## Pack
 
-This fork publishes no pack. The first command above converts a GGUF, split or whole.
+Ready pack: [Step 3.7 Flash, 3-bit experts](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt).
+To build one, the first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The router tensors must
 be F32. The projections must have an MMQ product for the prompt path (without it the engine reads prompts in windows

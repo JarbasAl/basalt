@@ -111,8 +111,7 @@ The full [quickstart](docs/quickstart.md) covers the installation check, PowerSh
 
 Each model reads documents (PDF, text). Its drafter is on by default unless the table says otherwise.
 The [model guide](docs/models/index.md) gives the GPU layouts and the context limits.
-Ready packs from this fork, all text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt),
-[Flint 1.1, NVFP4](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt) and [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt).
+[Ready packs from this fork](docs/fork.md#what-dolerite-adds) and [which file to choose](docs/choosing-a-file.md).
 
 ## Documentation
 

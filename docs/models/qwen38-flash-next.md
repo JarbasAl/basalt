@@ -3,6 +3,30 @@
 Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and
 quality: [precision](../precision/qwen38-flash-next.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Qwen3.8-FN-NVFP4-DQ6_K.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | NVFP4 (4.5) | Q6_K (6.56) | 131.7 GB | not measured | not measured | The default. NVIDIA's experts; mean KLD 0.062. |
+| [Qwen3.8-FN-NVFP4-DQ8.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 132.4 GB | not measured | not measured | You want a little less rounding (KLD 0.056) for a little speed. |
+| [Qwen3.8-FN-Q8_0.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | Q8_0 (8.5) | not recorded | 192.2 GB | not measured | not measured | You want the closest file (KLD 0.020) and have the memory. It is much slower. |
+| [Qwen3.8-FN-UD-Q6_K_XL.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | Q6_K (6.56) | not recorded | 173.1 GB | not measured | not measured | Close to Q8_0 (KLD 0.021) in less space. |
+| [Qwen3.8-FN-UD-Q5_K_XL.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | Q5_K (5.5) | not recorded | 162.3 GB | not measured | not measured | KLD 0.026: a good high step. |
+| [Qwen3.8-FN-UD-Q4_K_XL.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | Q4_K (4.5) | not recorded | 115.3 GB | not measured | not measured | KLD 0.050, closer than NVFP4 in a smaller file. |
+| [Qwen3.8-FN-UD-IQ4_XS.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | IQ4_XS (4.25) | not recorded | 97.6 GB | 226 | 10,415 | You want a medium file: KLD 0.082. |
+| [Qwen3.8-FN-UD-IQ3_XXS.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | IQ3_XXS (3.06) | not recorded | 87.6 GB | 309 | 10,601 | The usual choice for less RAM: KLD 0.119. |
+| [Qwen3.8-FN-UD-IQ2_XS.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | IQ2_XS (2.31) | not recorded | 79.9 GB | not measured | not measured | RAM is short: KLD 0.183. |
+| [Qwen3.8-FN-UD-IQ1_M.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | IQ1_M (1.75) | not recorded | 72.0 GB | not measured | not measured | RAM is very short: KLD 0.256. Test your own task. |
+| [Qwen3.8-FN-UD-IQ1_S.basalt](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | IQ1_S (1.56) | not recorded | 70.4 GB | not measured | not measured | The smallest: KLD 0.268. Test your own task. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+<!-- files:end -->
+
+**In simple words.** Think of one photo saved at many qualities. Q8_0 is almost the original and very large. Q6 to Q4 are very good copies. IQ4 and IQ3 are the useful middle: you save a lot of RAM and lose a little. IQ2 and IQ1 are the small copies: fine for chat, weaker in long or exact work. The KLD numbers are from the pack author's tests: lower means closer to the original.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 Packs on [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt), all named `Qwen3.8-FN-` plus:

@@ -30,8 +30,13 @@ and where to report a problem.
 | [`qwen35moe` experts off the card](models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
 
-Ready packs, all text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt),
-[Flint 1.1, NVFP4](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt) and [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt).
+Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt),
+[Flint 1.1, NVFP4](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt),
+[Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt),
+[Inkling 2 Mini, Ora 2.6-bit](https://huggingface.co/Dolerite-Models/Inkling-2-Mini-Ora-2.6bpw-Basalt),
+[Qwen4-35B-A3B, Ora 3.5-bit](https://huggingface.co/Dolerite-Models/Qwen4-35B-A3B-Ora-3.5bpw-Basalt) and
+[Step 3.7 Flash, 3-bit experts](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt).
+The Inkling and Qwen4 packs take images. The others take text only.
 
 ## How Dolerite follows Basalt
 

@@ -17,6 +17,21 @@ bin/basalt serve Ergo-IQ2_XXS.basalt --max-context 32768
 
 Architecture id `gqamoe`, file architecture `ergo`. What it supports next to the others: [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Write | Read | Use it when |
+| --- | --- | --- | --- | --- |
+| Ergo-IQ2_XXS-onecard GGUF | IQ2_XXS (2.06) | 3 | 330 | You want to run this model on one card. It is very slow. |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not measured | not measured | converts, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+<!-- files:end -->
+
+**In simple words.** The model is huge, so a 2-bit file is the one we ran. Each value keeps only a few levels, and most of the model sits on the SSD or in RAM, like a library where you fetch almost every book from the basement. Expect to wait. The fork publishes no pack, so you convert the GGUF yourself.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Layers
 
 64 layers, hidden 8,192, heads of 128 values. Each sublayer's output goes through an RMS norm, and the residual has a

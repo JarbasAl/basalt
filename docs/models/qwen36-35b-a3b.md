@@ -5,6 +5,18 @@ To run an existing Qwen3.6-35B-A3B pack, [build from source](../building.md#buil
 
 A mixture-of-experts model built on the Qwen3.5/3.6 hybrid stack (`qwen35moe`). Runs on one Blackwell GPU with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and quality: [precision](../precision/qwen36-35b-a3b.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+| File | Experts (bits per weight) | Other weights | Size | Use it when |
+| --- | --- | --- | --- | --- |
+| [Qwen3.6-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) / BF16 (16) | 22.6 GB | The only file. Use Qwen4-35B-A3B for new work. |
+<!-- files:end -->
+
+**In simple words.** There is one file, with 4-bit experts. No smaller or larger one is published, and the model is deprecated. Take the Qwen4 file for new work.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 One `.basalt` file (21.1 GiB) converted from the official BF16 checkpoint ([Qwen/Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B), Apache-2.0), with routed experts rounded to 4-bit NVFP4 on the GPU and the MTP drafter included:
