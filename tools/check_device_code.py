@@ -26,7 +26,7 @@ import tempfile
 
 KERNEL_KB = 700
 OBJECT_KB = 5500
-TOTAL_MB = 130
+TOTAL_MB = 131   # this fork: more engines than the original
 # Kernels that hold every expert format on purpose: they stay on the card for a whole decode window (KB).
 WINDOW_KERNELS = {"dm_peer_kernel": 3300}
 

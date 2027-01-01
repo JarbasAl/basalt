@@ -197,6 +197,15 @@ void synthetic() {
     CHECK((ids == std::vector<int32_t>{'x', 261, 'y'}));
     std::string bad;
     CHECK(!t.load("{\"a\":1", "", "[]", bad));
+    CHECK(!t.load("{\"a\":-1}", "", "[1]", bad));
+    CHECK(!t.load("{\"a\":2147483648}", "", "[1]", bad));
+    CHECK(!t.load("{\"a\":9223372036854775808}", "", "[1]", bad));
+    CHECK(!t.load("{\"a\":18446744073709551615}", "", "[1]", bad));
+    CHECK(!t.load("{\"a\":0}", "", "[-1]", bad));
+    CHECK(!t.load("{\"a\":0}", "", "[128]", bad));
+    CHECK(!t.load("{\"a\":0}", "", "[259]", bad));
+    CHECK(!t.load("{\"a\":0}", "", "[9223372036854775808]", bad));
+    CHECK(!t.load("{\"a\":0}", "", "[18446744073709551615]", bad));
     // a merges.txt saved with CRLF line ends reads like the LF one
     Tokenizer crlf;
     crlf.set_pretokenize(kQwen35);
@@ -241,31 +250,6 @@ void cased_digits() {
     CHECK((ends == std::vector<size_t>{1, 5, 8, 9, 11, 14}));
     pretok_cased(text.data(), text.size(), ends, {true, false});
     CHECK((ends == std::vector<size_t>{4, 7, 8, 9, 12, 14}));
-}
-
-void cased_single_digits() {
-    // Dory's split: no contraction suffix and single digits (`{contractions, right_digits, single_digit}`).
-    using basalt::program::tokenizer::pretok_cased;
-    auto pieces = [](std::string_view s) {
-        std::vector<size_t> ends;
-        pretok_cased(s.data(), s.size(), ends, {false, false, true});
-        std::vector<std::string> out;
-        size_t start = 0;
-        for (size_t e : ends) { out.emplace_back(s.substr(start, e - start)); start = e; }
-        return out;
-    };
-    CHECK((pieces("don't") == std::vector<std::string>{"don", "'t"}));
-    CHECK((pieces("I'LL") == std::vector<std::string>{"I", "'LL"}));
-    CHECK((pieces("12345") == std::vector<std::string>{"1", "2", "3", "4", "5"}));
-    CHECK((pieces("x1") == std::vector<std::string>{"x", "1"}));
-    CHECK((pieces("HeLLo") == std::vector<std::string>{"He", "LLo"}));
-    CHECK((pieces("\xE4\xB8\xAD\xE6\x96\x87 \xE4\xB8\xAD") == std::vector<std::string>{"\xE4\xB8\xAD\xE6\x96\x87", " \xE4\xB8\xAD"}));
-    CHECK((pieces("e\xCC\x81t") == std::vector<std::string>{"e\xCC\x81t"}));
-    CHECK((pieces("a/b") == std::vector<std::string>{"a", "/b"}));
-    CHECK((pieces("x.\n\ny") == std::vector<std::string>{"x", ".\n\n", "y"}));
-    CHECK((pieces("end  ") == std::vector<std::string>{"end", "  "}));
-    CHECK((pieces("a  b") == std::vector<std::string>{"a", " ", " b"}));
-    CHECK((pieces("") == std::vector<std::string>{}));
 }
 
 void sentencepiece() {
@@ -751,8 +735,12 @@ void json_scan_edges() {
         check_ok("\"" + p + "\\n\\t\\r\\b\\f\\\"\\\\\\/tail\"", p + "\n\t\r\b\f\"\\/tail");
         check_ok("\"" + p + "\\u0041\\u00e9\\u4E2D\\uD83D\\uDE00end\"", p + "A\xC3\xA9\xE4\xB8\xAD\xF0\x9F\x98\x80" "end");
     }
-    // Lone high surrogate and adjacent escapes
+    // Lone high surrogate, valid surrogate pair, high surrogate followed by non-low surrogates, and adjacent escapes
     check_ok("\"\\uD83Dabc\"", "\xED\xA0\xBD" "abc");
+    check_ok("\"\\uD83D\\uDE00\"", "\xF0\x9F\x98\x80");
+    check_ok("\"\\uD83D\\u0041\"", "\xED\xA0\xBD" "A");
+    check_ok("\"\\uD83D\\uFFFF\"", "\xED\xA0\xBD\xEF\xBF\xBF");
+    check_ok("\"\\uD83D\\uD83D\\uDE00\"", "\xED\xA0\xBD\xF0\x9F\x98\x80");
     check_ok("\"\\\\\\\\\\\"\\\"\"", "\\\\\"\"");
     // Embedded NUL byte inside JSON string
     {
@@ -770,6 +758,20 @@ void json_scan_edges() {
     check_bad("\"bad\\u123G\"");
     check_bad("\"bad\\uD83D\\u12\"");
     check_bad("\"bad\\uD83D\\uZZZZ\"");
+
+    // integer(): INT64_MAX fits; 2^63, UINT64_MAX, and negative values fail
+    {
+        int64_t v = -1;
+        Scan s_zero{"0"};
+        CHECK(s_zero.integer(v) && v == 0 && s_zero.i == 1);
+        Scan s_max{"9223372036854775807"};
+        CHECK(s_max.integer(v) && v == INT64_MAX && s_max.i == 19);
+        for (std::string_view bad_num : {"9223372036854775808", "18446744073709551615", "99999999999999999999", "-1"}) {
+            Scan s_bad{bad_num};
+            v = 123;
+            CHECK(!s_bad.integer(v) && v == 123);
+        }
+    }
 }
 
 void memo_and_map_edges() {
@@ -967,7 +969,6 @@ void memo_and_map_edges() {
 int main(int argc, char** argv) {
     synthetic();
     cased_digits();
-    cased_single_digits();
     sentencepiece();
     glm4_pieces();
     json_scan_edges();

@@ -61,6 +61,7 @@ struct TilePlan {
     const int32_t* tok = nullptr;
     int pairs = 0;
     bool packed_xh = false;   ///< NVFP4 xh already holds the rounded input at xh_pos
+    int max_group = 0;        ///< upper bound on entries per group (0: unknown; <= tile width skips tile search)
 };
 /// Whether the tile kernels are built for experts `hidden` wide with `ff` hidden rows (the prompt's grouped products take
 /// every such shape).
