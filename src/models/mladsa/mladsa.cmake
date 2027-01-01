@@ -6,7 +6,7 @@ add_library(model_mladsa STATIC src/models/mladsa/adapter.cpp src/models/mladsa/
                                 src/models/mladsa/session_prompt.cpp
                                 src/models/mladsa/kernels/mla.cu)
 target_include_directories(model_mladsa PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
-target_link_libraries(model_mladsa PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
+target_link_libraries(model_mladsa PUBLIC model tokenizer core kernels session_core expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the mladsa kernels against double CPU references (GPU)
   add_executable(mladsa_parity tests/models/mladsa/mla_parity.cpp)
@@ -23,6 +23,9 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME mladsa_long_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/mladsa/long_request.py
                             $<TARGET_FILE:mladsa_logits>)
-    set_tests_properties(mladsa_long_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+    basalt_gpu_test(NAME mladsa_penalty_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/mladsa/penalty_request.py
+                            $<TARGET_FILE:penalty_window> $<TARGET_FILE:basalt>)
+    set_tests_properties(mladsa_long_request mladsa_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
 endif()

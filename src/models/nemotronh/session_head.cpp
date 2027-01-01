@@ -29,44 +29,17 @@ model::Result NemotronSession::copy_logits(int row, float* out) {
 }
 
 model::Result NemotronSession::set_logit_bias(const float* bias) {
-    bias_on_ = bias != nullptr;
-    if (!bias_on_) return {};
-    const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-    if (!d_bias_ && cudaMalloc(reinterpret_cast<void**>(&d_bias_), bytes) != cudaSuccess)
-        return {model::Status::Error, "nemotronh: out of device memory for a logit bias"};
-    if (cudaMemcpyAsync(d_bias_, bias, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-        return {model::Status::Error, "nemotronh: the logit bias upload failed"};
-    host_bias_.assign(bias, bias + n_vocab_);
+    std::string err;
+    if (!head_.set_bias(bias, stream_, err)) return {model::Status::Error, "nemotronh: " + err};
     return {};
 }
 
 model::Result NemotronSession::resample_row(int row, const uint32_t* allow_mask, const float* bias, int32_t& token) {
     if (!ran_) return {model::Status::Error, "nemotronh: no window has run, so there is nothing to draw again"};
     if (row < 0 || row >= logit_rows_) return {model::Status::Error, "nemotronh: row " + std::to_string(row) + " is outside the last window"};
-    if (allow_mask) {
-        const size_t bytes = (((size_t) n_vocab_ + 31u) / 32u) * sizeof(uint32_t);
-        if (!d_mask_ && cudaMalloc(reinterpret_cast<void**>(&d_mask_), bytes) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: out of device memory for a grammar mask"};
-        if (cudaMemcpyAsync(d_mask_, allow_mask, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: the grammar mask upload failed"};
-    }
-    if (bias) {
-        const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-        if (!d_resample_bias_ && cudaMalloc(reinterpret_cast<void**>(&d_resample_bias_), bytes) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: out of device memory for a resample bias"};
-        if (cudaMemcpyAsync(d_resample_bias_, bias, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: the resample bias upload failed"};
-    }
-    kernels::SamplerParams sp = sampling_;
-    sp.logit_bias = bias ? d_resample_bias_ : (bias_on_ ? d_bias_ : nullptr);
-    sp.allow_mask = allow_mask ? d_mask_ : nullptr;
-    sp.counter = draws_++;
-    kernels::sample_tokens(rows_ + (size_t) row * n_vocab_, 1, n_vocab_, nullptr, 0, sp, pick_, stream_);
-    int32_t got = -1;
-    if (cudaGetLastError() != cudaSuccess || cudaStreamSynchronize(stream_) != cudaSuccess ||
-        cudaMemcpy(&got, pick_, sizeof(int32_t), cudaMemcpyDeviceToHost) != cudaSuccess)
-        return {model::Status::Error, "nemotronh: the masked draw failed"};
-    token = got;
+    std::string err;
+    const core::HeadRows rows{rows_, stream_, head_.history(), head_.history_len()};
+    if (!head_.redraw(rows, row, sampling_, allow_mask, bias, true, pick_, &token, err)) return {model::Status::Error, "nemotronh: " + err};
     return {};
 }
 

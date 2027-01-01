@@ -46,8 +46,9 @@ A session forwards these to the shared pieces and writes none of them itself:
 - The requests on a window's head rows, `core::HeadDraws` (`basalt/core/head_draws.hpp`): a request's logit bias on the card, a row
   drawn again under a grammar mask or a bias, and the logprobs of a window's rows. The session holds one, gives it its own
   allocation once (`init`), says where its last window left the rows in a `core::HeadRows` (logits, stream, the penalties' history,
-  a row map when its rows are not in request order) and forwards `set_logit_bias`, `resample_row` and `row_logprobs`. Its own draw
-  passes `bias()` to the sampler. The session words a failure with its own prefix.
+  a row map when its rows are not in request order) and forwards `set_logit_bias`, `resample_row` and `row_logprobs`. A session
+  whose window keeps only its head rows takes the window's draw from `draw()` as well, with its penalties; it asks
+  `penalty_refusal()` before it runs the window. Else its own draw passes `bias()` to the sampler. The session words a failure with its own prefix.
 - The expert tier reports (`basalt/core/tier_reports.hpp`): `expert_counts`, `experts_by_card`, `expert_map` and the tier words of
   `info_words`, over the session's tiers in layer order (one for each card that runs layers).
 - Small load helpers: a device buffer into its owner's list (`core::device_take`), the meta readers of `basalt/model/pack_json.hpp`

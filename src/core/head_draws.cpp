@@ -1,7 +1,10 @@
 // src/core/head_draws.cpp - a request's logit bias, the masked redraw of a row and the rows' log probabilities.
 #include "basalt/core/head_draws.hpp"
 
+#include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/logprobs.hpp"
+
+#include <vector>
 
 namespace basalt::core {
 
@@ -42,6 +45,49 @@ bool HeadDraws::set_bias(const float* host, cudaStream_t stream, std::string& er
     bias_on_ = host != nullptr;
     if (!bias_on_) return true;
     return device_bias(d_bias_, host, stream, err);
+}
+
+bool HeadDraws::draw(const HeadRows& h, const model::DecodeRequest& r, int rows, int max_rows, kernels::SamplerParams& kept,
+                     int32_t* d_pick, std::string& err) {
+    const int first = r.n_tokens - rows;   // the window's row of the first logits row
+    kept = r.sampling ? *r.sampling : kernels::SamplerParams{};
+    if (!r.sampling) kept.greedy = true;
+    kept.counter += (uint64_t) first;
+    history_len_ = 0;
+    if (kept.penalty_last_n > 0) {
+        if (d_history_ == nullptr) d_history_ = (int32_t*) take_((size_t) max_rows * kMaxPenaltyWindow * sizeof(int32_t));
+        if (d_history_ == nullptr) {
+            err = "out of device memory for the penalties' history";
+            return false;
+        }
+        if (cudaMemcpyAsync(d_history_, r.history + (size_t) first * r.history_len, (size_t) rows * r.history_len * sizeof(int32_t),
+                            cudaMemcpyHostToDevice, h.stream) != cudaSuccess) {
+            err = "the penalty history upload failed";
+            return false;
+        }
+        history_len_ = r.history_len;
+    }
+    kernels::SamplerParams sp = kept;
+    sp.logit_bias = bias();
+    if (!sp.greedy && sp.temperature > 0.f && kernels::sampler_list_len(sp.top_k, n_vocab_) > kernels::kSamplerNarrowMax &&
+        !kernels::sampler_wide_reserve(n_vocab_, h.stream)) {
+        err = "out of device memory for the sampler";
+        return false;
+    }
+    kernels::sample_tokens(h.logits, rows, n_vocab_, history(), history_len_, sp, d_pick, h.stream);
+    std::vector<int32_t> picks((size_t) rows, -1);
+    if (cudaGetLastError() != cudaSuccess ||
+        cudaMemcpyAsync(picks.data(), d_pick, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, h.stream) != cudaSuccess ||
+        (r.logits && cudaMemcpyAsync(r.logits, h.logits + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float),
+                                     cudaMemcpyDeviceToHost, h.stream) != cudaSuccess) ||
+        window_sync::host_sync(h.stream) != cudaSuccess) {
+        err = "the pick failed";
+        return false;
+    }
+    if (r.row_tokens)
+        for (int i = 0; i < rows; ++i) r.row_tokens[i] = picks[(size_t) i];
+    if (r.next_token) *r.next_token = picks[(size_t) rows - 1];
+    return true;
 }
 
 bool HeadDraws::redraw(const HeadRows& h, int row, kernels::SamplerParams sp, const uint32_t* mask, const float* bias,

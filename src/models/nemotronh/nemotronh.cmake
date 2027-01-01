@@ -9,7 +9,7 @@ add_library(model_nemotronh STATIC src/models/nemotronh/adapter.cpp src/models/n
                                    src/models/nemotronh/kernels/ops.cu)
 target_include_directories(model_nemotronh PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
   PRIVATE ${_gpu_include_directories} ${CMAKE_CURRENT_SOURCE_DIR}/src/program/tokenizer)
-target_link_libraries(model_nemotronh PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
+target_link_libraries(model_nemotronh PUBLIC model tokenizer core kernels session_core expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the Mamba-2 conv, scan and gated norm, the attention and the expert sum against double CPU references (GPU)
   add_executable(nemotronh_ops_parity tests/models/nemotronh/ops_parity.cpp)
@@ -19,11 +19,13 @@ if(BUILD_TESTING)
   # the engine over a tiny pack the test makes (GPU; needs numpy, else skipped)
   find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
-    foreach(t first_request penalty_request)
-      basalt_gpu_test(NAME nemotronh_${t}
-                      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/nemotronh/${t}.py $<TARGET_FILE:basalt>)
-      set_tests_properties(nemotronh_${t} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
-    endforeach()
+    basalt_gpu_test(NAME nemotronh_first_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/nemotronh/first_request.py
+                            $<TARGET_FILE:basalt>)
+    basalt_gpu_test(NAME nemotronh_penalty_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/nemotronh/penalty_request.py
+                            $<TARGET_FILE:penalty_window>)
+    set_tests_properties(nemotronh_first_request nemotronh_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
   # the kernels' own cost at Super's geometry: us per call and GB/s over the bytes each moves (GPU)
   if(BASALT_BUILD_BENCH)

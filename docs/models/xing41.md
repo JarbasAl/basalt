@@ -57,7 +57,6 @@ The caches of the full context are allocated at start: 52 KiB per token for Xing
 
 - One card and one conversation.
 - No drafter and no checkpoints.
-- No repetition penalties.
 - Layer 0 must have an indexer. A layer without one uses the selection of the last layer that has one.
 
 ## Parity

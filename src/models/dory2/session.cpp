@@ -8,6 +8,7 @@
 #include "basalt/core/checkpoint_regions.hpp"
 #include "basalt/core/conversation_cache.hpp"
 #include "basalt/core/device_copy.hpp"
+#include "basalt/core/head_draws.hpp"
 #include "basalt/kernels/logprobs.hpp"
 
 #include <algorithm>
@@ -176,8 +177,7 @@ model::Result Dory2Session::decode_window(const model::DecodeRequest& r) {
     if (n < 1 || n > kWindowRows)
         return {model::Status::Refused,
                 "dory2: a decode window is 1 to " + std::to_string(kWindowRows) + " rows, got " + std::to_string(n)};
-    if (r.sampling && r.sampling->penalty_last_n > 0 && (!r.history || r.history_len <= 0))
-        return {model::Status::Refused, "dory2: repetition penalties need the window's token history"};
+    if (std::string why = core::penalty_refusal(r); !why.empty()) return {model::Status::Refused, why};
     if (model::Result s = settle(r.pos); !s.ok()) return s;
     if (std::string e = refuse(r.pos, n); !e.empty()) return {model::Status::Refused, e};
 
@@ -464,8 +464,7 @@ bool Dory2Session::batch_reserve(const model::DecodeRequest& r, std::string& err
         return false;
     };
     if (r.n_tokens > kWindowRows) return no("a decode window is 1 to " + std::to_string(kWindowRows) + " rows");
-    if (r.sampling && r.sampling->penalty_last_n > 0 && (!r.history || r.history_len <= 0))
-        return no("repetition penalties need the window's token history");
+    if (const std::string why = core::penalty_refusal(r); !why.empty()) return no(why);
     if (model::Result s = settle(r.pos); !s.ok()) return no(s.message);
     if (const std::string e = refuse(r.pos, r.n_tokens); !e.empty()) return no(e);
     if (r.pos == 0 && cudaMemsetAsync(cache_.gdp, 0, running_bytes(), stream_) != cudaSuccess)

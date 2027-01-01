@@ -59,6 +59,12 @@ int max_input(const Geometry& g) { return std::max({g.n_embd, g.n_ff, g.n_ff_she
 GqaMoeSession::GqaMoeSession(GqaMoeModel& model, std::string& err) : model_(model), g_(model.geo()), kHd(g_.head_dim) {
     const Geometry& g = g_;
     n_vocab_ = g.n_vocab;
+    head_.init(n_vocab_, [this](size_t bytes) {   // freed with the window's scratch
+        void* p = nullptr;
+        if (cudaMalloc(&p, bytes) != cudaSuccess) (void) cudaGetLastError();
+        else s_->blocks.push_back(p);
+        return p;
+    });
     context_ = (uint64_t) model.context();
     if (cudaStreamCreate(&stream_) != cudaSuccess) {
         err = "gqamoe: cannot create a CUDA stream";
@@ -273,7 +279,7 @@ GqaMoeSession::~GqaMoeSession() {
         if (sc)
             for (void* p : sc->blocks) cudaFree(p);
     for (void* p : {(void*) kv_full_, (void*) kv_ring_, (void*) kv_index_, (void*) d_inv_freq_, (void*) att_scr_, (void*) ex_rows_, (void*) rows_, dq8_, x_q8_, ex_scr_, plan_dev_[0],
-                    plan_dev_[1], (void*) pick_, (void*) d_bias_, (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_,
+                    plan_dev_[1], (void*) pick_, (void*) lp_,
                     (void*) lp_pick_, wxq_, (void*) wbounds_, (void*) wids_, (void*) sx_, (void*) snorm_, (void*) sesum_,
                     (void*) sids_, (void*) sw_})
         if (p) cudaFree(p);
@@ -749,8 +755,7 @@ bool GqaMoeSession::span_moe(int layer, float* X, int T, std::string& err) {
 
 model::Result GqaMoeSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "gqamoe: an empty decode window"};
-    if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::Refused, "gqamoe: repetition penalties need the window's token history, which this session does not keep"};
+    if (std::string why = core::penalty_refusal(r); !why.empty()) return {model::Status::Refused, why};
     const int rows = r.row_tokens ? r.n_tokens : 1;
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "gqamoe: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
@@ -758,45 +763,7 @@ model::Result GqaMoeSession::decode_window(const model::DecodeRequest& r) {
     else if (!can_resume(r.pos, r.pos + r.n_tokens)) return {model::Status::Error, "gqamoe: position " + std::to_string(r.pos) + " is past what the sliding caches hold"};
     std::string err;
     if (!run(r.tokens, r.n_tokens, r.pos, rows, err)) return {model::Status::Error, err};
-    std::vector<int32_t> picks((size_t) rows, -1);
-    const bool sampled = r.sampling && !r.sampling->greedy;
-    sampling_ = r.sampling ? *r.sampling : kernels::SamplerParams{};
-    if (!sampled) sampling_.greedy = true;
-    if (sampled) {
-        kernels::SamplerParams sp = *r.sampling;
-        sp.counter = draws_++;
-        sp.logit_bias = bias_on_ ? d_bias_ : nullptr;
-        kernels::sample_tokens(rows_, rows, n_vocab_, nullptr, 0, sp, pick_, stream_);
-        if (cudaGetLastError() != cudaSuccess ||
-            cudaMemcpyAsync(picks.data(), pick_, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_) != cudaSuccess ||
-            core::window_sync::host_sync(stream_) != cudaSuccess)
-            return {model::Status::Error, "gqamoe: the sampled pick failed"};
-        if (r.logits &&
-            cudaMemcpy(r.logits, rows_ + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "gqamoe: the logits copy failed"};
-    } else {
-        std::vector<float> host((size_t) rows * n_vocab_);
-        if (cudaStreamSynchronize(stream_) != cudaSuccess ||
-            cudaMemcpy(host.data(), rows_, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "gqamoe: the logits copy failed"};
-        if (r.logits) std::memcpy(r.logits, host.data() + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float));
-        for (int i = 0; i < rows; ++i) {
-            const float* lg = host.data() + (size_t) i * n_vocab_;
-            int best = 0;
-            float best_v = lg[0] + (bias_on_ ? host_bias_[0] : 0.0f);
-            for (int v = 1; v < n_vocab_; ++v) {
-                const float b = lg[v] + (bias_on_ ? host_bias_[(size_t) v] : 0.0f);
-                if (b > best_v) {
-                    best_v = b;
-                    best = v;
-                }
-            }
-            picks[(size_t) i] = best;
-        }
-    }
-    if (r.row_tokens)
-        for (int i = 0; i < rows; ++i) r.row_tokens[i] = picks[(size_t) i];
-    if (r.next_token) *r.next_token = picks[(size_t) rows - 1];
+    if (!head_.draw({rows_, stream_}, r, rows, kMaxWindow, sampling_, pick_, err)) return {model::Status::Error, "gqamoe: " + err};
     return {};
 }
 

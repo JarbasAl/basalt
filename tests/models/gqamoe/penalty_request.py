@@ -1,7 +1,6 @@
-"""nemotronh's penalty_request.py over a tiny step35 pack: a repetition penalty gets an ERR line, and the engine answers the
-next request.
+"""nemotronh's penalty_request.py over a tiny step35 pack: a window that counts penalties draws what the rule gives.
 
-    python3 penalty_request.py BUILD/bin/basalt
+    python3 penalty_request.py BUILD/penalty_window
 """
 from __future__ import annotations
 
