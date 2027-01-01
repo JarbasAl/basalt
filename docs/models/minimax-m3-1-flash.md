@@ -28,6 +28,8 @@ python3 tools/convert/convert.py --gguf MiniMax-M3.1-Flash-UD-IQ3_XXS-00001-of-0
 ```
 
 The converter keeps the file's tensors as they are. The router and indexer tensors must be F32.
+Every layer must have its indexer: a GGUF without the indexers of the first layers, which attends those layers as a whole, is
+refused by name.
 
 ## Running
 

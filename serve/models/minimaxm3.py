@@ -25,38 +25,49 @@ INVOKE = re.compile(re.escape(NS) + r'<invoke name="([^"]*)">')
 HOLD = (CALL, THINK, THINK_END, END)
 
 
-def _branches(schema: dict) -> list[dict]:
-    """The schema and the alternatives of its union."""
-    return [schema] + [b for k in ("anyOf", "oneOf") for b in schema.get(k) or [] if isinstance(b, dict)]
+def _branches(root: dict, schema, depth: int = 0) -> list[dict]:
+    """The schemas that describe one value: a schema or the one its local `$ref` names, and the parts of its unions and
+    of its `allOf`, flattened."""
+    schema = frontend._deref(root, schema)
+    if not isinstance(schema, dict) or depth > 8:
+        return []
+    out = [{k: v for k, v in schema.items() if k not in ("anyOf", "oneOf", "allOf")}]
+    for k in ("anyOf", "oneOf", "allOf"):
+        for part in schema.get(k) or []:
+            out += _branches(root, part, depth + 1)
+    return [b for b in out if b]
 
 
-def _types(schema: dict) -> set:
-    out = set()
-    for branch in _branches(schema):
-        t = branch.get("type")
-        out.update(t if isinstance(t, list) else [t] if t else [])
-    return out
-
-
-def _value(children: list, text: str, schema: dict):
+def _value(children: list, text: str, schema, root: dict):
     """A parameter's XML as its value. The template writes an empty array and an empty object alike, as no text."""
-    types = _types(schema)
+    branches = _branches(root, schema)
+    types = set()
+    for b in branches:
+        t = b.get("type")
+        types.update(t if isinstance(t, list) else [t] if t else [])
     if not children:
         if not text and "string" not in types:
             if "array" in types:
                 return []
             if "object" in types:
                 return {}
-        return frontend._decode_param(text, schema)
+        if len(branches) > 1 and any(frontend._text_kinds(b)[0] for b in branches) and not types & {"integer", "number",
+                                                                                                    "boolean"}:
+            return None if "null" in types and text.strip() == "null" else text
+        return frontend._decode_param(text, branches[0] if len(branches) == 1 else {})
     if all(name == "item" for name, _, _ in children) and "object" not in types:
-        items = next((b["items"] for b in _branches(schema) if isinstance(b.get("items"), dict)), {})
-        return [_value(c, t, items) for _, c, t in children]
-    props = next((b["properties"] for b in _branches(schema) if isinstance(b.get("properties"), dict)), {})
-    return {name: _value(c, t, props.get(name) or {}) for name, c, t in children}
+        items = next((b["items"] for b in branches if isinstance(b.get("items"), dict)), {})
+        return [_value(c, t, items, root) for _, c, t in children]
+    props, rest = {}, {}
+    for b in branches:
+        props.update(b["properties"] if isinstance(b.get("properties"), dict) else {})
+        rest = b["additionalProperties"] if isinstance(b.get("additionalProperties"), dict) else rest
+    return {name: _value(c, t, props.get(name, rest), root) for name, c, t in children}
 
 
-def arguments(body: str, props: dict) -> dict:
-    """The arguments between a call's `invoke` tags, typed by the tool's parameter schemas."""
+def arguments(body: str, props: dict, root: dict) -> dict:
+    """The arguments between a call's `invoke` tags, typed by `props`, the parameter schemas of a tool, whose `$ref`s
+    start at `root`."""
     stack: list = [["", [], ""]]                      # name, children, text
     at = 0
     for tag in TAG.finditer(body):
@@ -69,7 +80,7 @@ def arguments(body: str, props: dict) -> dict:
             stack[-1][1].append((name, children, text))
         else:
             stack[-1][2] += tag[0]                    # a close of nothing open is part of the value
-    return {name: _value(children, text, props.get(name) or {}) for name, children, text in stack[0][1]}
+    return {name: _value(children, text, props.get(name) or {}, root) for name, children, text in stack[0][1]}
 
 
 class MiniMaxParser:
@@ -82,6 +93,7 @@ class MiniMaxParser:
         self.raw = ""                                 # the current call block's text so far
         self.stream_tools = stream_tools
         self.props = {t.get("name"): frontend._tool_properties(t) for t in tools or []}
+        self.roots = {t.get("name"): t.get("parameters") or {} for t in tools or []}
         self.lead = True                              # nothing of the answer written yet: newlines are format
         self.calls_seen = False
         self.forced_name = ""
@@ -129,7 +141,8 @@ class MiniMaxParser:
         found = INVOKE.search(body)
         if not found or (self.forced_name and found[1] != self.forced_name):
             return True
-        call = ToolCall(found[1], arguments(body[found.end():], self.props.get(found[1]) or {}))
+        call = ToolCall(found[1], arguments(body[found.end():], self.props.get(found[1]) or {},
+                                             self.roots.get(found[1]) or {}))
         if self.stream_tools:
             out.append(Event("tool_start", call=call))
             out.append(Event("tool_args", json.dumps(call.arguments, ensure_ascii=False), call=call))
