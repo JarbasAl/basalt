@@ -107,4 +107,5 @@ class Flint(Dialect):
     def forced_opening(self, name):
         return CALL + (name or "")
 
+    parser_class = FlintParser                          # unguarded_opening reads its KEY
     unguarded_opening = Glm5Next.unguarded_opening      # <arg_key> follows the name when an argument is required
