@@ -268,12 +268,9 @@ def check_shapes(model, want: dict) -> None:
     for name, dims in want.items():
         if name not in model.where:
             raise ConvertError(f"the GGUF has no {name}")
-        have = [int(d) for d in model.where[name][1].shape]
-        short = [int(d) for d in dims]
-        while len(have) > 1 and have[-1] == 1:
-            have.pop()
-        while len(short) > 1 and short[-1] == 1:
-            short.pop()
+        # a dimension of 1 does not move an element, and a GGUF writes some of them
+        have = [int(d) for d in model.where[name][1].shape if int(d) != 1]
+        short = [int(d) for d in dims if int(d) != 1]
         if have != short:
             raise ConvertError(f"{name} has the shape {have}; the engine reads {short}")
 
