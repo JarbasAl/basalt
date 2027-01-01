@@ -23,15 +23,15 @@ Installing a release for the first time? Follow the [step-by-step installation g
 
 This repository is TigreGotico's fork of [jesdga95/basalt](https://github.com/jesdga95/basalt). It runs more models than the original
 and follows the original's `main`. The original project does not support this fork: report a problem that you see here in
-[this repository's issues](https://github.com/TigreGotico/my-basalt/issues).
+[this repository's issues](https://github.com/TigreGotico/dolerite/issues).
 
 | Change | What it does | Origin |
 |---|---|---|
-| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/my-basalt/pull/2)) |
+| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/dolerite/pull/2)) |
 | [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
 | [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
 | [Dory 2.0 4B](docs/models/dory2.md) | Runs NVIDIA's 4B looped model from a pack made from its NVFP4 or BF16 release, with 1 to 4 loops | indicozy ([#4612](https://github.com/jesdga95/basalt/pull/4612), with the kernels of [#4610](https://github.com/jesdga95/basalt/pull/4610), [#4611](https://github.com/jesdga95/basalt/pull/4611) and [#4647](https://github.com/jesdga95/basalt/pull/4647)); the server's tokenizer rule by this fork |
-| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one. The first answer after a start no longer depends on old bytes in memory | this fork ([#5](https://github.com/TigreGotico/my-basalt/pull/5), [#11](https://github.com/TigreGotico/my-basalt/pull/11)) |
+| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one. The first answer after a start no longer depends on old bytes in memory | this fork ([#5](https://github.com/TigreGotico/dolerite/pull/5), [#11](https://github.com/TigreGotico/dolerite/pull/11)) |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
@@ -40,8 +40,8 @@ The releases, the installation guide and the `git clone` commands that name `jes
 changes. To build this fork from source:
 
 ```sh
-git clone -b dev https://github.com/TigreGotico/my-basalt
-cd my-basalt
+git clone -b dev https://github.com/TigreGotico/dolerite
+cd dolerite
 cmake --workflow --preset release
 ```
 
@@ -197,6 +197,8 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [Mistral 5 Nano](docs/models/mistral5.md) | 1M | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt) | [precision](docs/precision/mistral5.md) |
 | [Muse Glimmer 1.5](docs/models/museglimmer.md) | 1M | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) ([STQ](docs/models/museglimmer.md#stq-packs)) | [precision](docs/precision/museglimmer.md) |
 | [Flint 1.1](docs/models/flint.md) | 262K | none | no | [convert from the release's GGUF](docs/models/flint.md#pack) | none |
+| [Step 3.7 Flash](docs/models/step-3-7-flash.md) | 262K | none | no | [convert from a GGUF](docs/models/step-3-7-flash.md#pack) | none |
+| [Amazon Ergo](docs/models/ergo.md) | 1M | none | no | [convert from a GGUF](docs/models/ergo.md#pack) | none |
 | [Nemotron 3](docs/models/nemotron-3.md) | 262K | MTP, off by default | no | [convert from NVIDIA's checkpoint](docs/models/nemotron-3.md#pack) | [precision](docs/precision/nemotron-3.md) |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
 | [Dory 2.0 4B](docs/models/dory2.md) | 262K | its own weights at 1 loop, off by default | no | [convert from NVIDIA's release](docs/models/dory2.md#pack) | [precision](docs/precision/dory2.md) |

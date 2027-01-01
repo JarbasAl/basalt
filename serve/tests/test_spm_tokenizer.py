@@ -50,5 +50,28 @@ class SentencePiece(unittest.TestCase):
         self.assertEqual(ids, self.ids("ab") + [1] + self.ids("ab"))
 
 
+def llama_spm():
+    """An `ergo` GGUF's metadata: a llama.cpp SentencePiece vocabulary (U+2581, scores, no merges)."""
+    tokens = ["<pad>", "<ctrl0>"] + [f"<0x{b:02X}>" for b in range(256)] + ["\u2581", "a", "b", "\u2581a", "\u2581ab", "\t\t"]
+    types = [3, 3] + [6] * 256 + [1] * 6
+    scores = [0.0] * 258 + [-1.0, -2.0, -3.0, -4.0, -5.0, 0.0]
+    return {"general.architecture": "ergo", "tokenizer.ggml.model": "llama", "tokenizer.ggml.pre": "default",
+            "tokenizer.ggml.tokens": tokens, "tokenizer.ggml.token_type": types, "tokenizer.ggml.scores": scores}
+
+
+class LlamaSentencePiece(unittest.TestCase):
+    def setUp(self):
+        self.tk = Tokenizer.from_metadata(llama_spm())
+
+    def test_scores_become_merges(self):
+        self.assertEqual(self.tk.pre, "ergo")
+        self.assertEqual(self.tk.encode(" ab a"), [self.tk.ids[spell(t)] for t in (" ab", " a")])
+
+    def test_tab_runs_are_whole(self):
+        self.assertEqual(self.tk.encode("a\t\tb"), [self.tk.ids["a"], self.tk.ids[spell("\t\t")], self.tk.ids["b"]])
+        self.assertEqual(self.tk.encode("\t"), [2 + 9])
+        self.assertEqual(self.tk.decode(self.tk.encode("a\t\t\tb ab")), "a\t\t\tb ab")
+
+
 if __name__ == "__main__":
     unittest.main()

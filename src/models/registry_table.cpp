@@ -36,6 +36,8 @@ const ModelShape kShapes[] = {
     {"Muse-Glimmer-1.5-30B", "museglimmer", "museglimmer", 52, 6656, 0, "", nullptr},
     {"Flint-1.1", "flint", "flint", 49, 2048, 256, "fp16", nullptr},
     {"Dory-2.0-4B", "dory2", "dory2", 52, 3072, 0, "", nullptr},
+    {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, "", "step35"},
+    {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, "", "ergo"},
 };
 // registry:end
 
