@@ -21,12 +21,12 @@ Both run with the same command as any model: `basalt serve PACK`. What they supp
 | [Mistral-5-Flash-IQ2_XXS-Q5K.basalt (Flash)](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt) | IQ2_XXS (2.06) | Q5_K (5.5) / MXFP8 (8.25) | 133.1 GB | 46 | 1,401 | 84.0 | You want Flash on one card with 96 GB of RAM. Quality is on 399 of the 448 questions. |
 | Flash pack with 3-bit experts, [built from a GGUF](#pack) | IQ3_XXS (3.06) | not recorded | not recorded | 19 | 469 | not measured | You accept slow writing for more bits than 2. Experts from the [GSQ-RCO IQ3_XXS GGUF](https://huggingface.co/Xylolabs/NemoChonk-Flash-422B-A24B-Preview-GSQ-RCO-GGUF), which is 175.2 GB. |
 | Flash pack from the release, [built from BF16](#pack) | MXFP4 (4.25) | MXFP8 (8.25) | 241.1 GB | 9 | 122 | not measured | You want the release's values, without images. With 96 GB of RAM the experts came from the SSD. |
-| Other GGUF types | IQ2_XS experts for Flash | not recorded | not recorded | not measured | not measured | not measured | converts, not run |
+| Other GGUF types | IQ2_XS experts for Flash | not recorded | not recorded | not measured | not measured | not measured | The engine has kernels for these types; nobody ran them. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->
 
-**In simple words.** Nano and Flash are different models: Flash is about four times the size. Nano ships with its own 4-bit numbers, so you lose nothing by using them. Flash in 2 bits is much smaller than the release, like a photo saved at a strong compression: clear in general, weaker in small details. The 3-bit Flash pack keeps more detail, and writes more slowly in our test.
+**In simple words.** Nano and Flash are different models: Flash is about four times the size. Nano ships with its own 4-bit numbers, so you lose nothing by using them. Flash in 2 bits is much smaller than the release, like a photo saved at a strong compression. As a general rule it is weaker in small details; we did not compare it with the release. The 3-bit Flash pack keeps more detail, and writes more slowly in our test.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

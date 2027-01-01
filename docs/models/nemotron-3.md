@@ -24,12 +24,11 @@ Super VL (its checkpoint's `language_model.` tensors; the vision encoder is not 
 <!-- files:begin -->
 **Short answer:** Take the Cascade 3 NVFP4 file, the only ready one.
 
-| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
-| --- | --- | --- | --- | --- | --- |
-| [Nemotron-Labs-Cascade-3-30B-A3B-NVFP4.basalt](https://huggingface.co/ojas-consulting/Nemotron-Labs-Cascade-3-30B-A3B-NVFP4-Basalt) | NVFP4 (4.5) | 20.0 GB | 288 | 5,379 | You want the one ready pack, made by ojas-consulting. Tool calls are unreliable (its maker). Other weights: Q8_0 (8.5). |
-| Nemotron 3 Super or Nano pack, [built from NVIDIA's release](#pack) | NVFP4 (4.5) | not recorded | not measured | not measured | You want another Nemotron 3 model. Other weights: Q8_0 (8.5) / BF16 (16). |
-| IQ4_XS GGUF | IQ4_XS (4.25) / IQ4_NL (4.5) | not recorded | not measured | not measured | converts, not run |
-| Other GGUF types | Q8_0, Q6_K, IQ4_NL, IQ4_XS projections only | not recorded | not measured | not measured | may convert, not run; other projection types are refused |
+| File | Experts (bits per weight) | Other weights | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Nemotron-Labs-Cascade-3-30B-A3B-NVFP4.basalt](https://huggingface.co/ojas-consulting/Nemotron-Labs-Cascade-3-30B-A3B-NVFP4-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 20.0 GB | 288 | 5,379 | You want the one ready pack, made by ojas-consulting. Tool calls are unreliable (its maker). |
+| Nemotron 3 Super or Nano pack, [built from NVIDIA's release](#pack) | NVFP4 (4.5) | Q8_0 (8.5) / BF16 (16) | not recorded | not measured | not measured | You want another Nemotron 3 model. |
+| IQ4_XS GGUF | IQ4_XS (4.25) / IQ4_NL (4.5) | not recorded | not recorded | not measured | not measured | converts, not run |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->

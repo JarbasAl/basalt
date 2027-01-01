@@ -19,7 +19,7 @@ The preview release is text-only (no vision encoder).
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->
 
-**In simple words.** The MXFP4 file is the release as its maker trained it: nothing is rounded again. The STQ file packs the experts into fewer bits with a smarter code, so it needs much less memory. It is like a careful summary of a long book: shorter, but some detail is gone. Take MXFP4 if you have the memory, and STQ if the experts would otherwise be read from the SSD.
+**In simple words.** In the MXFP4 file the experts keep the release's values and are not rounded again; the dense projections are rounded once to Q8_0. The STQ file packs the experts into fewer bits with a smarter code, so it needs much less memory. It is like a careful summary of a long book: shorter, but some detail is gone. Take MXFP4 if you have the memory, and STQ if the experts would otherwise be read from the SSD.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

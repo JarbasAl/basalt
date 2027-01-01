@@ -23,17 +23,17 @@ Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that sele
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** Take the IQ2_XS file, the only one that we ran. With 96 GB of RAM it wrote 26 tokens/s.
+**Short answer:** There is no ready file. We ran IQ2_XS, which we made ourselves.
 
-| File | Experts (bits per weight) | Write, tokens/s | Read, tokens/s | Use it when |
-| --- | --- | --- | --- | --- |
-| IQ2_XS GGUF | IQ2_XS (2.31) | 26 | 658 | Our own 2-bit quantization of the release, not published. We ran it. Other weights: Q8_0 (8.5). |
-| Other GGUF types | IQ2_XXS, IQ3_XXS, Q4_K, Q8_0 and the other expert kernel types | not measured | not measured | may convert, not run |
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| IQ2_XS GGUF | IQ2_XS (2.31) | 87.8 GB | 26 | 658 | Our own 2-bit quantization of the release, not published. We ran it. Other weights: Q8_0 (8.5). |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has kernels for these types; nobody ran them. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
-**In simple words.** The 2-bit file keeps about four levels for each expert number and the other weights at 8 bits. It is the small way to run a large model: expect some mistakes in long or exact work, and test your task. We measured speed, not quality.
+**In simple words.** The 2-bit file keeps about four levels for each expert number and the other weights at 8 bits. It is the small way to run a large model. As a general rule 2 bits make more mistakes in long or exact work; nobody tested that for this model. We measured speed, not quality.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

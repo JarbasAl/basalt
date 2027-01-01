@@ -27,7 +27,7 @@ bin/basalt serve flint-v1.1-nvfp4.basalt --max-context 32768
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->
 
-**In simple words.** There is one file. The model learned to live with 4-bit numbers while it was trained, so a bigger file would not bring back anything, and this fork has no smaller one. Text only.
+**In simple words.** There is one file. Its maker trained it for 4-bit numbers, and this fork has no larger or smaller file. Text only.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

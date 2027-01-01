@@ -68,7 +68,8 @@ def table(guide: dict) -> str:
     if any("speed" in r for r in rows):
         notes.append("Write and read speeds are for one request.")
     if any("card" in r for r in rows):
-        notes.append("Card memory is at a context of 32K.")
+        vision = any(r.get("card", {}).get("vision") for r in rows)
+        notes.append("Card memory is at a context of 32K" + (", with `--vision dynamic`." if vision else "."))
     if any("quality" in r for r in rows):
         notes.append("Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.")
     if any(r.get("quality", {}).get("engine") == "llama.cpp" for r in rows):

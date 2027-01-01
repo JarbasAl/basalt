@@ -27,7 +27,7 @@ bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 2 --max-running 32 --max-conte
 | --- | --- | --- | --- | --- | --- | --- |
 | [Dory-2.0-4B-NVFP4.basalt, 1 loop](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt) | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 446 | 10,129 | 71.4 | The only ready file. The release's own values, per matrix. `--loops` trades speed for quality. |
 | The same file, 2 loops | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 312 | 6,792 | 79.2 | Use it for most work. NVIDIA recommends it as a start. |
-| The same file, 4 loops | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 233 | 4,103 | 77.6 | The release's default count. Our test shows no gain over 2 loops. |
+| The same file, 4 loops | NVFP4 (4.5) / MXFP8 (8.25) / BF16 (16) | 3.5 GB | 233 | 4,103 | 77.6 | The release's default count. The write speed is with loop drafting; without it, 194.5 tokens/s write and 4,101 read. Our test shows no gain over 2 loops. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->

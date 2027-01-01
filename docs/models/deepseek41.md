@@ -6,23 +6,23 @@ quality: [precision](../precision/deepseek41.md).
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** Take 1214 UD-IQ1_M, the default. The only file that we measured is the GSQ-RCO IQ2_XXS pack: 46 tokens/s with 96 GB of RAM.
+**Short answer:** Take the 1214 GSQ-RCO IQ2_XXS pack, the one that we ran: 46 tokens/s with 96 GB of RAM. No 1214 files are compared for quality. On the 1017 weights, GSQ-RCO IQ2_XXS was farther from BF16 than UD-IQ1_M (KLD 0.431 against 0.278, [precision](../precision/deepseek41.md#against-the-bf16-reference)).
 
 | File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
 | --- | --- | --- | --- | --- | --- |
 | [DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) | IQ1_M (1.75) | 260.0 GB | not measured | not measured | The default 1214 file. |
-| [DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS.basalt](https://huggingface.co/dbirks/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Basalt) | IQ2_XXS (2.06) | 258.6 GB | 46 | 1,569 | 1214 weights in ISTA-DASLab's 2-bit GSQ-RCO quantization, packed by dbirks. We ran it. |
+| [DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS.basalt](https://huggingface.co/dbirks/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Basalt) | IQ2_XXS (2.06) | 258.6 GB | 46 | 1,569 | 1214 weights in a 2-bit GSQ-RCO quantization: AtomicChat's IQ2_XXS GGUF, which starts from ISTA-DASLab's allocations for 1017, packed by dbirks. We ran it. |
 | [DeepSeek-V4.1-Flash-1214-01.basalt and -02](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) | MXFP4 (4.25) | 510.8 GB | not measured | not measured | You want the release's own values and have the disk and memory for two large parts. Other weights: MXFP8 (8.25). |
 | [DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | IQ1_M (1.75) | 260.0 GB | not measured | not measured | 1017 weights: faster than UD-IQ2_XXS, and more of the model fits in RAM (its maker). |
 | [DeepSeek-V4.1-Flash-1017-UD-IQ2_XXS.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | IQ2_XXS (2.06) | 285.5 GB | not measured | not measured | 1017 weights, closer to BF16; slower when experts spill to disk (its maker). |
 | [DeepSeek-V4.1-Flash-1017-NVFP4.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | NVFP4 (4.5) | 428.4 GB | not measured | not measured | You have about 320 GB of RAM or more (its maker). |
 | Unsloth 1017 UD-Q2_K_XL GGUF | MXFP4 (4.25) / IQ3_S down | 343 GB | not measured | not measured | You want the closest 1017 file to BF16 (its maker). Converts, not run by us. |
-| Other GGUF types | other Unsloth types of 1017 and 1214 | not recorded | not measured | not measured | may convert, not run |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has kernels for these types; nobody ran them. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
-**In simple words.** This model is very large, so the file size decides how much comes from the SSD. The 1214 and 1017 files are different versions of the model, not only different roundings. IQ1_M is the small and quick copy, IQ2_XXS keeps more detail, and NVFP4 or MXFP4 keep the release's precision but need far more memory.
+**In simple words.** This model is very large, so the file size decides how much comes from the SSD. The 1214 and 1017 files are different versions of the model, not only different roundings. For 1214 the IQ2_XXS file is the smaller one: 258.6 GB against 260.0 GB for UD-IQ1_M. The MXFP4 file keeps the release's own experts. The 1017 NVFP4 file is from NVIDIA's requantized checkpoint. Both need far more room.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

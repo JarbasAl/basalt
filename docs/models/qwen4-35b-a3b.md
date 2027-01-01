@@ -7,12 +7,12 @@ widths. Runs on one Blackwell GPU with the same command as any model: `basalt se
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** Take the NVFP4 file, which used 21,085 MiB of card memory. Take Ora 3.5 when your card has less than that: it used 15,417 MiB.
+**Short answer:** Take NVFP4. On a 16 GB card a part of its experts stays in RAM (its maker). Take Ora 3.5 to use less card memory: 15,417 MiB against 21,085 MiB in our test.
 
 | File | Experts (bits per weight) | Size | Card memory | Write, tokens/s | Read, tokens/s | Quality | Use it when |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Qwen4-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | NVFP4 (4.5) | 34.4 GB | 21,085 MiB | 661 | 30,595 | 81.9 | The default: fastest, and it has both drafters. Other weights: int8 (8) / IQ4_NL (4.5). |
-| [Qwen4-35B-A3B-MXFP8.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | MXFP8 (8.25) | 61.9 GB | not measured | not measured | not measured | not measured | You have a 96 GB card and want values closer to BF16: KLD 0.039, not 0.071 (its maker). It is slower. Other weights: Q8_0 (8.5). |
+| [Qwen4-35B-A3B-MXFP8.basalt](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) | MXFP8 (8.25) | 61.9 GB | not measured | not measured | not measured | not measured | You want values closer to BF16: KLD 0.039, not 0.071 (its maker). A 96 GB card holds every expert (its maker). It is slower. Other weights: Q8_0 (8.5). |
 | [Qwen4-35B-A3B-Ora-3.5bpw.basalt](https://huggingface.co/Dolerite-Models/Qwen4-35B-A3B-Ora-3.5bpw-Basalt) | 3.5 bits, Ora's mix | 29.2 GB | 15,417 MiB | 509 | 19,695 | 82.5 (llama.cpp) | Card memory is short. About the same score as NVFP4, slower. No MTP drafter. |
 | [Ora 2.6 bpw GGUF](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF) | 2.6 bits, Ora's mix | 23.4 GB | not measured | 546 | 18,817 | 80.5 (llama.cpp) | You want less memory again and convert it yourself. |
 | [Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 4.0 average | 32.5 GB | not measured | not measured | not measured | not measured | 16 to 24 GB cards (its maker). Experts: 15.15 GiB of card memory. Untested in Dolerite. |
@@ -20,12 +20,11 @@ widths. Runs on one Blackwell GPU with the same command as any model: `basalt se
 | [Qwen4-35B-A3B-STQ-2.750bpw-12GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.75 average | 27.5 GB | not measured | not measured | not measured | not measured | A 12 GB card (its maker). Experts: 10.46 GiB of card memory. Untested in Dolerite. |
 | [Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.5 average | 26.5 GB | not measured | not measured | not measured | not measured | An 8 GB card (its maker). Experts: 9.52 GiB of card memory. Untested in Dolerite. |
 | [Qwen4-35B-A3B-STQ-2.000bpw-6GB-8GB.basalt](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) | STQ, 2.0 average | 24.5 GB | not measured | not measured | not measured | not measured | A 6 to 8 GB card (its maker). Experts: 7.65 GiB of card memory. Untested in Dolerite. |
-| Other GGUF types | gate and up: IQ2 to IQ4, Q4_K, Q8_0; some mixes only | not recorded | not measured | not measured | not measured | not measured | may convert, not run |
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Card memory is at a context of 32K. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise. The llama.cpp runs cut off more long answers, so their scores can be a little low.
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Card memory is at a context of 32K, with `--vision dynamic`. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise. The llama.cpp runs cut off more long answers, so their scores can be a little low.
 <!-- files:end -->
 
-**In simple words.** The three sizes are like three camera settings. MXFP8 is the fine one for a big card. NVFP4 is the normal one and the fastest. Ora 3.5 bits needs less card memory and scored about the same in our test, but it is slower. Ora 2.6 bits is smaller again and gets a few more questions wrong. The STQ files are for small cards, and we did not run them.
+**In simple words.** The three sizes are like three camera settings. MXFP8 is the fine one for a big card. NVFP4 is the normal one and the fastest. Ora 3.5 bits needs less card memory and scored about the same in our test, but it is slower. Ora 2.6 bits is smaller again and scored one to two points lower in our test. The STQ files are for small cards, and we did not run them.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

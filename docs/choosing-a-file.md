@@ -69,8 +69,7 @@ on several cards.
 4. Then compare speed, and test the file on your own task.
 
 Our rule from what we measured: about 4 bits loses little. 3 bits is usually a good trade. At 2 bits and below, test your
-own task before you trust the file. The rule has exceptions: one 2-bit Muse Glimmer GGUF scored above the 4-bit file in
-llama.cpp, within a small test.
+own task before you trust the file.
 
 ## The numbers in the tables
 
