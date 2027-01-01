@@ -326,7 +326,7 @@ __device__ __forceinline__ const uint32_t* table_grid() {
 }
 
 // rows r0, r0 + 1 (gate or up rows r of `dst`; row A at rowA, row B row_bytes after it) for the n <= NC entries
-// from e: entry e + c's activation is xq + ent_tok[e + c] * KC (KC calls a row, one q8_1 block each: 80 or 160)
+// from e: entry e + c's activation is xq + ent_tok[e + c] * KC (KC calls a row, one q8_1 block each: 64, 80 or 160)
 template<int TY, int NC, int KC>
 __device__ __forceinline__ void rows2(const uint8_t* rowA, int row_bytes, int r, int e, int n,
                                       const int32_t* __restrict__ ent_tok, const block_q8_1* __restrict__ xq,
@@ -339,7 +339,7 @@ __device__ __forceinline__ void rows2(const uint8_t* rowA, int row_bytes, int r,
     float sA[NC], sB[NC];
 #pragma unroll
     for (int c = 0; c < NC; ++c) sA[c] = sB[c] = 0.0f;
-    static_assert(KC == 80 || KC == 160, "a row is 2560 or 5120 values");
+    static_assert(KC == 64 || KC == 80 || KC == 160, "a row is 2048, 2560 or 5120 values");
 #pragma unroll
     for (int it = 0; it < KC / 32; ++it) {
         const int k = lane + 32 * it;
@@ -478,8 +478,12 @@ __host__ __device__ inline bool gu2_usable(const NativeExpertLayout& L, int kc =
 }
 
 // The layers whose gate and up rows differ in type, as (gate, up) pairs: the kernels are built for these mixes only.
+// Each list is built for one row width, in calls of 32 values a row.
 // UD-IQ1_S: IQ2_S gate with IQ2_XXS up.
 #define GU_MIX(X) X(22, 16)
+// Ora's Qwen4-35B-A3B GGUFs: grouped kernels only.
+#define GU_MIX_NARROW(X) X(16, 17) X(17, 22) X(22, 17) X(22, 18) X(18, 21)
+constexpr int kGuMixCalls = 80, kGuMixNarrowCalls = 64;
 
 // ---------------------------------------------------------------- DEC_GU2=2: a programmatic chain
 // The SwiGLU pass and the down kernel launched as programmatic dependents (gate/up -> SwiGLU -> down), each grid
