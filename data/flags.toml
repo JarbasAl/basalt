@@ -94,7 +94,7 @@ gpu-plan.help = "print the GPU choice as one JSON line and exit (no model needed
 gpu-plan.doc = {binary = "engine", default = "", text = "Print the `--gpu`, `--gpu-mode` and `--gpu-share` choice as JSON, with what the start would place on each card and in RAM ([the memory section](gpus.md#what-fits-the-plans-memory-section)), and exit."}
 plan-reclaim-mib.flag = {value = "CARD:MIB,..", type = "custom", by_hand = true}
 plan-reclaim-mib.help = "--gpu-plan: count this much more of each card or host RAM as free (like\n0:21504,1:3100,host:32768): the memory of a running server the planned start replaces"
-plan-reclaim-mib.doc = {binary = "engine", default = "none", text = "With `--gpu-plan`: memory per card (by `--gpu` number) or in host RAM (`host:MIB`), in MiB, to count as free on top of what the OS and driver report, for a start that replaces processes running now (a server it restarts). [GPUs](gpus.md#a-start-that-replaces-a-running-server)"}
+plan-reclaim-mib.doc = {binary = "engine", default = "none", text = "With `--gpu-plan`: memory per card (by `--gpu` number) or in host RAM (`host:MIB`), in MiB, to count as free on top of what the OS and driver report, for a start that replaces running processes (a server it restarts). [GPUs](gpus.md#a-start-that-replaces-a-running-server)"}
 loops.flag = {value = "N", type = "int", default = 0, models = ["dory2"]}
 loops.help = "run the recurrent layers N times per token, 1 up to the count the model was\nreleased with (default {default}: that count); fewer loops take less time and KV memory"
 loops.doc = {type = "integer", default = "`0` (the release's count)", text = "Dory 2.0 only. How many times the recurrent layers run for each token. Fewer loops take less time and KV memory and change the output."}

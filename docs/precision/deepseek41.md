@@ -248,7 +248,7 @@ run: against main's second run the two width-3 PR runs are held, and the average
 widths (chosen after the planned results). The frozen row is held on these 20 windows: its top-1 lower bound is below
 -0.50, and its top-1 mean is more than one standard error below main's. A second frozen run of each build repeats its first bit for bit. The
 two builds also kept one different main-card copy in layer 19: when the prompt workspace borrows the card's copy slots, the
-copies used most recently stay, and routing decides which copy was used last. Diagnostic builds of both revisions, not part
+copies with the latest use stay, and routing decides which copy was used last. Diagnostic builds of both revisions, not part
 of this change, keep the lowest expert ids instead, and their placement logs show the same home for every expert in both.
 Frozen comparisons over the same 20 windows:
 
