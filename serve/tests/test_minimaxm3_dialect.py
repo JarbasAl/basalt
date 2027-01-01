@@ -83,6 +83,35 @@ class MiniMaxDialectTest(unittest.TestCase):
         events = run(call, 1000, [{"name": "f", "parameters": {"type": "object", "properties": props}}])
         self.assertEqual([e.call.arguments for e in events if e.kind == "tool_call"], [args])
 
+    def test_declared_strings_stay_text_in_every_schema_form(self):
+        """Maps, references and `allOf` declare a string as well as `properties` does."""
+        params = {"type": "object", "$defs": {
+            "User": {"type": "object", "properties": {"id": {"type": "string"}, "age": {"type": "integer"},
+                                                      "boss": {"anyOf": [{"$ref": "#/$defs/User"}, {"type": "null"}]}}},
+            "Loop": {"anyOf": [{"$ref": "#/$defs/Loop"}, {"type": "string"}]}},
+            "properties": {"headers": {"type": "object", "additionalProperties": {"type": "string"}},
+                           "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+                           "users": {"type": "array", "items": {"$ref": "#/$defs/User"}},
+                           "code": {"allOf": [{"type": "string"}, {"minLength": 1}]},
+                           "nested": {"type": "object", "properties": {"code": {"allOf": [{"type": "string"}]}}},
+                           "refined": {"type": "object", "properties": {"v": {"type": "string"}},
+                                       "allOf": [{"properties": {"v": {"minLength": 1}}}]},
+                           "loop": {"$ref": "#/$defs/Loop"}, "lost": {"$ref": "#/$defs/None"}}}
+        args = {"headers": {"a": "1e3", "b": "true"}, "counts": {"a": 2}, "code": "5", "nested": {"code": "7"}, "refined": {"v": "5"},
+                "users": [{"id": "null", "age": 3, "boss": {"id": "12", "age": 4, "boss": None}}], "loop": "1",
+                "lost": "text"}
+
+        def xml(value):
+            if isinstance(value, dict):
+                return "".join(f"{NS}<{k}>{xml(v)}{NS}</{k}>" for k, v in value.items())
+            if isinstance(value, list):
+                return "".join(f"{NS}<item>{xml(v)}{NS}</item>" for v in value)
+            return "null" if value is None else str(value)
+
+        call = f'{NS}<tool_call>\n{NS}<invoke name="f">{xml(args)}{NS}</invoke>\n{NS}</tool_call>'
+        events = run(call, 1000, [{"name": "f", "parameters": params}])
+        self.assertEqual([e.call.arguments for e in events if e.kind == "tool_call"], [args])
+
     def test_thinking_off_closes_the_block_in_the_prompt(self):
         template = MiniMaxM3().template("P")
         self.assertEqual(("P</mm:think>", "P", "P"),

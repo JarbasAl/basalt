@@ -174,6 +174,7 @@ inline int history_advance_regression() {
     float* history = history_storage + guard;
     float* norm = norm_storage + guard;
     ck(cudaMemcpy(history, expected.data(), count * sizeof(float), cudaMemcpyHostToDevice), "history initial values");
+    ck(cudaStreamSynchronize(nullptr), "history fills");   // the replay's stream is non-blocking
     cudaStream_t stream;
     cudaGraph_t graph;
     cudaGraphExec_t executable;

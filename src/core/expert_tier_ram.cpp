@@ -565,6 +565,7 @@ bool ExpertTier::open_route(std::string& err) {
         err = s_.name + ": cannot allocate the lossy routing flags' tables";
         return false;
     }
+    cudaStreamSynchronize(nullptr);   // the clears land before a stream's first publish writes the table
     held_pub_.assign(n, -1);
     route_tail_skip_ = s_.route_tail_skip;
     route_prior_ = s_.route_prior;

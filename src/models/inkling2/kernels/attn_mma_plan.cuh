@@ -130,6 +130,7 @@ const MmaDevice& mma_device(int dev) {
         std::sort(resident.begin(), resident.end());
         d.slices = slice_count(d.sms, resident, kKvHeads, kWindowMmaSplits, kMaxSplits);
         check_mma_probe(cudaMemcpyToSymbol(c_slices, &d.slices, sizeof(int)));
+        check_mma_probe(cudaStreamSynchronize(nullptr));   // a non-blocking stream's next launch reads it
         std::string per;
         for (const int r : resident) per += (per.empty() ? "" : "/") + std::to_string(r);
         basalt::log::info("basalt inkling2", "attention slices %d (SMs %d, resident %s)", d.slices, d.sms, per.c_str());
