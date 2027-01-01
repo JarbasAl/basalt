@@ -12,6 +12,7 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
     int failures = 0;
     const int64_t H = f.n_embd, FF = f.n_ff;   // the layer's own shape, not the file's default
     const float limit = f.swiglu_limit;
+    const float bite = f.oai ? 7.f : limit;   // SwiGLU-OAI's own limit
 
     // (a) the float reference
     float scales[4] = {1.f, 1.f, 1.f, 0.f};
@@ -33,7 +34,7 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
     std::normal_distribution<float> nd(0.f, 1.f);
     std::vector<float> x((size_t) NT * H);
     for (auto& v : x) v = nd(rng);
-    if (limit > 0.f) {   // scale x so the limit bites: token 0's median |gate| lands on it
+    if (bite > 0.f) {   // scale x so the limit bites: token 0's median |gate| lands on it
         std::vector<double> gmag((size_t) FF);
         for (int64_t r = 0; r < FF; ++r) {
             double g = 0.0;
@@ -43,7 +44,7 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
         std::nth_element(gmag.begin(), gmag.begin() + FF / 2, gmag.end());
         const double med = gmag[(size_t) (FF / 2)];
         if (med > 0.0) {
-            const double k = (double) limit / med;
+            const double k = (double) bite / med;
             for (auto& v : x) v = (float) ((double) v * k);
         }
     }
@@ -59,6 +60,11 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
             g *= scales[0];
             u *= scales[1];
             h0[r] = (float) (g / (1.0 + std::exp(-g)) * u);
+            if (f.oai) {   // SwiGLU-OAI: min(g, 7) sigmoid(1.702 min(g, 7)) (clamp(u, -7, 7) + 1)
+                g = (std::min)(g, 7.0);
+                h[r] = (float) (g / (1.0 + std::exp(-1.702 * g)) * (std::clamp(u, -7.0, 7.0) + 1.0));
+                continue;
+            }
             if (limit > 0.f) {   // native_expert_grouped_clamped: gate capped above, up clamped to +-limit
                 g = (std::min)(g, (double) limit);
                 u = std::clamp(u, (double) -limit, (double) limit);
@@ -298,7 +304,8 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
     }
     // (c) the GPU: one group holding the NT entries
     {
-        const auto L = basalt::kernels::native_expert_layout(f.gu_type, f.d_type, H, FF, limit);
+        auto L = basalt::kernels::native_expert_layout(f.gu_type, f.d_type, H, FF, limit);
+        L.oai = f.oai;
         if (L.bytes != blob.size()) return 1;
         void *dblob, *dx, *dxq, *dscr;
         float* dout;
@@ -423,7 +430,7 @@ int check_blob(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, int se
         gpu_abs_max = (std::max)(gpu_abs_max, std::fabs((double) got_g[i]));
     }
     const bool ok = ec < 3e-2 && eg < 3e-2 && std::isfinite(ec) && std::isfinite(eg);
-    const std::string mode = limit > 0.f ? "clamp " + std::to_string((int) limit) : "no clamp";
+    const std::string mode = f.oai ? std::string("oai") : limit > 0.f ? "clamp " + std::to_string((int) limit) : "no clamp";
     std::printf("%-9s %-8s/%-7s blob %8zu H %4ld FF %4ld %-11s cpu rel %.2e rel0 %.2e  gpu rel %.2e rel0 %.2e  "
                 "cpu-gpu %.2e  maxabs ref %.3g ref0 %.3g cpu %.3g gpu %.3g  %s\n",
                 label.c_str(), ggml_type_name((ggml_type) f.gu_type), ggml_type_name((ggml_type) f.d_type),

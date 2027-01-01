@@ -31,11 +31,12 @@ and follows the original's `main`. The original project does not support this fo
 | [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
 | [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one. The first answer after a start no longer depends on old bytes in memory | this fork ([#5](https://github.com/TigreGotico/dolerite/pull/5), [#11](https://github.com/TigreGotico/dolerite/pull/11)) |
+| [Ora's GGUFs](docs/model-file/qwen4-35b-a3b.md#pack-from-a-gguf-with-mixed-expert-types) | Runs the 2-bit and 3-bit GGUFs of Qwen4-35B-A3B, and of [Inkling 2 Mini](docs/model-file/inkling2.md#from-a-gguf), from packs that `convert.py` makes | this fork |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
 | [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
 | [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The model file reader keeps JSON arrays of up to 1,024 items | this fork |
 | [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
-| [Xing4.1 Flash](docs/models/xing41.md) | Runs DeepSeek V3.2 style models with a lightning indexer, on one card. Tested on tiny packs only | this fork |
+| [Xing4.1 Flash](docs/models/xing41.md) | Runs MLA attention with a lightning indexer, on one card. Tested on tiny packs only | this fork |
 | [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
 | [`qwen35moe` experts off the card](docs/models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](docs/configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |

@@ -111,6 +111,17 @@ class Step35GgufTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "sigmoid"):
             self.convert(gating=1)
 
+    def test_a_tensor_of_another_width_than_the_metadata_is_refused(self):
+        step5 = dict(head=192, heads_full=32, rope_dims=64, indexer=1)
+        for over, name, shape in (({}, "blk.0.attn_q_norm.weight", (64,)), ({}, "blk.1.attn_k_norm.weight", (64,)),
+                                  ({}, "blk.2.attn_k.weight", (128, 512)),
+                                  (step5, "blk.0.indexer.k_norm.weight", (64,)),
+                                  (step5, "blk.0.indexer.q_proj.weight", (256, 512)),
+                                  ({"arch": "ergo", "layers": "SSSFSS", "dense_layers": 1}, "blk.0.attn_qkv.weight",
+                                   (128, 512))):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " has the shape"):
+                self.convert(**over, reshape={name: shape})
+
     def test_refusals(self):
         for over, text in (({"drop": ("rope_freqs.weight",)}, "rope_freqs"),
                            ({"drop": ("blk.3.attn_gate.weight",)}, "attn_gate"),

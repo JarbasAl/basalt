@@ -1,8 +1,9 @@
 # Xing4.1 Flash
 
-The `mladsa` adapter runs models of the DeepSeek V3.2 form (GGUF architecture `deepseek32`). Xing4.1 Flash is one of
-them: 45 layers, 128 heads of MLA attention, a lightning indexer that selects 2,048 cells, 3 dense layers, and 256
-sigmoid-routed experts with 8 in use and one shared expert.
+The `mladsa` adapter runs Xing4.1 Flash, from a GGUF of architecture `deepseek32`. The adapter reads each such file
+with Xing4.1's `llama-bpe` pre-tokenizer, so it does not support a model that has another one.
+Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that selects 2,048 cells, 3 dense layers, and
+256 sigmoid-routed experts with 8 in use and one shared expert.
 
 ## Pack
 
