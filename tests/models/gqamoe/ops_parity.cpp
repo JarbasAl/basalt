@@ -109,6 +109,70 @@ void check_swiglu(float limit) {
     report(limit > 0 ? "swiglu 9 x 11264, limit 7" : "swiglu 9 x 11264, no limit", host(dh, n), ref, 1e-6);
 }
 
+// MiniMax M3's SwiGLU-OAI on rows `ld` apart: min(g, 7) sigmoid(1.702 min(g, 7)) (clamp(u, -7, 7) + 1)
+void check_swiglu_oai() {
+    const int rows = 9, width = 1536, ld = 2 * width;
+    const auto gu = rnd((size_t) rows * ld, 6.f);
+    float *d = dev(gu), *dh = dev(std::vector<float>((size_t) rows * width));
+    basalt::kernels::swiglu_oai(d, d + width, dh, rows, width, ld, nullptr);
+    std::vector<double> ref((size_t) rows * width);
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < width; ++c) {
+            const double g = std::min((double) gu[(size_t) r * ld + c], 7.0);
+            const double u = std::clamp((double) gu[(size_t) r * ld + width + c], -7.0, 7.0);
+            ref[(size_t) r * width + c] = g * sig(1.702 * g) * (u + 1.0);
+        }
+    report("swiglu_oai 9 x 1536 of 3072", host(dh, ref.size()), ref, 1e-6);
+}
+
+// The block sparse indexer's rows: RMS norm by the weight, then the first `rot` values rotated NeoX style at the row's
+// position; queries in fp32, keys (one head) into the fp16 cache at their cells.
+void check_index_rows() {
+    const int T = 5, HD = 128, rot = 64;
+    const int64_t pos0 = 1000;
+    const float eps = 1e-6f;
+    std::vector<float> freq(rot / 2), w = rnd(HD, 0.5f);
+    for (int i = 0; i < rot / 2; ++i) freq[(size_t) i] = (float) std::pow(5e6, -2.0 * i / rot);
+    float *dw = dev(w), *dfreq = dev(freq);
+    for (const int H : {4, 1}) {
+        const auto x = rnd((size_t) T * H * HD, 3.f);
+        std::vector<double> ref(x.size());
+        for (int t = 0; t < T; ++t)
+            for (int h = 0; h < H; ++h) {
+                const size_t at = ((size_t) t * H + h) * HD;
+                double sq = 0.0, row[HD];
+                for (int i = 0; i < HD; ++i) sq += (double) x[at + i] * x[at + i];
+                for (int i = 0; i < HD; ++i) ref[at + i] = row[i] = x[at + i] / std::sqrt(sq / HD + eps) * w[(size_t) i];
+                for (int i = 0; i < rot / 2; ++i) {
+                    const double a = (double) (pos0 + t) * freq[(size_t) i], c = std::cos(a), s = std::sin(a);
+                    ref[at + i] = row[i] * c - row[i + rot / 2] * s;
+                    ref[at + i + rot / 2] = row[i + rot / 2] * c + row[i] * s;
+                }
+            }
+        float* dx = dev(x);
+        if (H > 1) {
+            float* out = dev(std::vector<float>(x.size()));
+            index_rows(dx, dw, eps, dfreq, rot, pos0, T, H, out, nullptr, nullptr);
+            report("index_rows, 5 x 4 query heads", host(out, ref.size()), ref, 1e-5);
+            cudaFree(out);
+        } else {
+            std::vector<uint16_t> cache((size_t) (pos0 + T) * HD);
+            uint16_t* d = nullptr;
+            cudaMalloc((void**) &d, cache.size() * 2);
+            index_rows(dx, dw, eps, dfreq, rot, pos0, T, 1, nullptr, d, nullptr);
+            cudaDeviceSynchronize();
+            cudaMemcpy(cache.data(), d, cache.size() * 2, cudaMemcpyDeviceToHost);
+            std::vector<float> got(ref.size());
+            for (size_t i = 0; i < got.size(); ++i) got[i] = __half2float(__ushort_as_half(cache[(size_t) pos0 * HD + i]));
+            report("index_rows, 5 keys into their cells", got, ref, 5e-4);
+            cudaFree(d);
+        }
+        cudaFree(dx);
+    }
+    cudaFree(dw);
+    cudaFree(dfreq);
+}
+
 // attn_qk_prepare with inv_freq_given against the same call with theta: the same spec must rotate the same way
 void check_given_frequencies() {
     const int T = 8, H = 4, KV = 2, HD = 128, ROT = 64;
@@ -533,6 +597,8 @@ int main() {
     check_gate();
     check_swiglu(0.f);
     check_swiglu(7.f);
+    check_swiglu_oai();
+    check_index_rows();
     check_given_frequencies();
     check_indexer_norm(false);
     check_indexer_norm(true);

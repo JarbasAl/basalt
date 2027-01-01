@@ -61,6 +61,22 @@ class MiniMaxGgufTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, name.replace(".", "[.]")):
                 self.convert(drop=(name,))
 
+    def test_metadata_the_engine_does_not_compute_is_refused(self):
+        for over, message in (({"gating": 1}, "expert_gating_func is not sigmoid"),
+                              ({"weights_norm": False}, "expert_weights_norm is off"),
+                              ({"drop_keys": ("attention.indexer.top_k",)}, "lacks minimax-m3.attention.indexer.top_k"),
+                              ({"block": 0}, "block_size is 0"), ({"block": 48}, "block_size is 48")):
+            with self.subTest(over=over), self.assertRaisesRegex(SystemExit, message):
+                self.convert(**over)
+
+    def test_a_tensor_of_another_width_than_the_metadata_is_refused(self):
+        for name, shape in (("blk.1.attn_q_norm.weight", (64,)), ("blk.1.attn_k_norm.weight", (64,)),
+                            ("blk.2.indexer.q_norm.weight", (64,)), ("blk.2.indexer.k_norm.weight", (64,)),
+                            ("blk.0.attn_k.weight", (128, 512)), ("blk.3.indexer.q_proj.weight", (128, 512)),
+                            ("blk.3.indexer.k_proj.weight", (64, 512))):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " has the shape"):
+                self.convert(reshape={name: shape})
+
     def test_bf16_products_need_blocks_of_16(self):
         with self.assertRaisesRegex(SystemExit, "is BF16 with .* rows"):
             self.convert(dense="BF16", ff=776)

@@ -35,7 +35,8 @@ Inputs
   --verify PACK      read PACK back against its source --gguf (a mistral5 or museglimmer pack: its release, --checkpoint DIR): every section's SHA-256, and every source tensor's
                      bytes (type, shape and SHA-256) at the place the pack's index and layout name; writes nothing.
                      A Hy4 BF16 conversion is checked by repeating its roundings
-  --dspark FILE|DIR  deepseek41 only: the drafter GGUF or the matching release directory with its mtp.* shards
+  --dspark FILE|DIR  deepseek41: the drafter GGUF or the matching release directory with its mtp.* shards. An Inkling 2
+                     GGUF: a directory with the release's config.json and mtp.safetensors
   --mtp-source DIR   the draft layer's BF16 tensors from `mtp_fetch.py fetch --out DIR`; without it there is no drafter
   --mtp-dense FILE   a tuned `mtp/dense` section (raw bytes, same layout as the source; needs --mtp-source); the packs
                      with a self-distilled MTP layer carry one. Its size is checked and its SHA-256 goes to meta.mtp.
@@ -814,6 +815,9 @@ def main():
         import inkling2_gguf as IG
         IG.build(a, Job, source_paths, export_tokenizer, fingerprint, die)
         return
+    if src_arch not in A.known():
+        ap.error(f"{a.gguf[0]}: architecture {src_arch!r} has no GGUF conversion; it is one of "
+                 f"{', '.join(sorted([*A.known(), 'inkling2_loop']))}")
     arch = A.for_architecture(src_arch)
     if arch.side_sections:
         a.name = a.name or arch.default_name(a.gguf[0], {}, bool(a.sections_from))
