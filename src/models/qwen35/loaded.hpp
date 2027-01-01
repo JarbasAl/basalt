@@ -41,11 +41,19 @@ namespace basalt::models::qwen35 {
 void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p);
 bool block_meta(const GgufFile& gg, dense::BlockDrafter& d, int H, int n_layers, std::string& err);
 /// A one-card start, sized from the pack's tensor table (memory_plan.cpp); `tiered`: the routed experts off the card.
-void plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Options& o, const dense::BlockDrafter& bd,
+/// True when the start is refused because the weights with every routed expert do not fit the card.
+bool plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Options& o, const dense::BlockDrafter& bd,
                    const model::LoadRequest& req, const model::CardRoom& card, bool tiered, model::MemoryPlan& p);
 /// The flags that keep routed experts off the card even where they fit: a number of card slots, a RAM budget.
 inline bool experts_forced(const model::LoadRequest& req) {
     return req.expert_cache > 0 || req.resident_budget > 0 || req.diag_tier_ram >= 0 || req.diag_tier_vram >= 0;
+}
+
+/// Why --kv-pool's floor cannot be held with the routed experts off the card, where one conversation runs; empty when it is.
+inline std::string tiered_floor_refusal(int64_t floor, int slots, int64_t context) {
+    if (core::kv_floor_size(floor, slots, context, [](int64_t p) { return (uint64_t) p; }) <= (uint64_t) context) return {};
+    return core::refuse_settings("qwen35moe: --kv-pool " + core::kv_floor_asked(floor, slots, context) +
+                                 " cannot be held: with routed experts off the card one conversation runs; use --kv-pool on");
 }
 
 class Loaded final : public model::LoadedModel, private model::PeerHooks, private model::SplitHooks {

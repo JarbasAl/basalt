@@ -217,13 +217,14 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         card.free = free_b;
         card.total = total_b;
         model::MemoryPlan all;
-        plan_one_card(gg, g, o, dense::BlockDrafter{}, req, card, false, all);
-        tiered_ = experts_forced(req) || !all.why.empty();
+        const bool experts_short = plan_one_card(gg, g, o, dense::BlockDrafter{}, req, card, false, all);
+        tiered_ = experts_forced(req) || experts_short;
         if (tiered_)
             basalt::log::info("basalt qwen35", "routed experts off the card: %s",
-                              all.why.empty() ? "asked by --expert-cache or --resident-budget" : all.why.c_str());
+                              experts_short ? all.why.c_str() : "asked by --expert-cache or --resident-budget-gib");
     }
     if (tiered_) {
+        if (err = tiered_floor_refusal(req.kv_floor, req.sessions, o.max_context); !err.empty()) return false;
         tier_geo_ = g;
         if (req.sessions > 1)
             basalt::log::info("basalt qwen35", "experts off the card: one conversation at a time (%d slots asked)", req.sessions);
