@@ -455,10 +455,10 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
                 if ti.expected_bytes() != n_expert * eb:
                     die(f"layer {l} {kind} experts: {ti.expected_bytes()} bytes, expected {n_expert} x {eb}")
             layer_types.append((gt, dt, NVFP4, NVFP4, 0, 0, "quant"))
-        elif gt != "NVFP4" and l in expert_gu_scale and l in expert_dn_scale:
+        elif gt != "NVFP4" and (dt == "NVFP4" or (l in expert_gu_scale and l in expert_dn_scale)):
             # Unsloth's UD i-quant builds: stored blocks in units of the per-expert scale (`.scale`), which the
             # stored path would drop; the scale goes into each block's d. An NVFP4 down is copied as stored with
-            # its per-expert scale in the blob's FP32 tail.
+            # its per-expert scale in the blob's FP32 tail; beside it a gate/up without a `.scale` has scale 1.
             if dt == "NVFP4":
                 if gt not in STORED_MIXED_GU_TYPES:
                     die(f"layer {l}: scaled experts gate_up {gt} / down {dt} are not types the engine runs")
@@ -467,8 +467,10 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
                 if gt not in STORED_GATE_UP_TYPES or dt not in STORED_DOWN_TYPES:
                     die(f"layer {l}: scaled experts gate_up {gt} / down {dt} are not types the engine runs")
                 mode = "scaled"
+            if l not in expert_dn_scale:
+                die(f"blk.{l}.ffn_down_exps.scale is missing: an NVFP4 layer needs one FP32 scale per expert")
             for tbl, kind in ((expert_gu_scale, "ffn_gate_up_exps"), (expert_dn_scale, "ffn_down_exps")):
-                if tuple(tbl[l][1].shape) != (n_expert,):
+                if l in tbl and tuple(tbl[l][1].shape) != (n_expert,):
                     die(f"blk.{l}.{kind}.scale: expected one FP32 scale per expert")
             try:
                 gu_eb = 2 * inter * _row_bytes(gt, hidden)
@@ -523,6 +525,16 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
     mmproj = pathlib.Path(a.mmproj) if a.mmproj else None
     if mmproj and not mmproj.is_file():
         die(f"missing --mmproj: {mmproj}")
+    drafter = None
+    if a.dspark:
+        import checkpoint_inkling2 as I
+        try:
+            drafter = I.Drafter(a.dspark)
+            if drafter.n_vocab != unpadded_vocab:
+                raise S.ConvertError(f"--dspark: its vocabulary has {drafter.n_vocab} ids, the GGUF's {unpadded_vocab}")
+        except S.ConvertError as e:
+            die(str(e))
+        kv.update(drafter.kv)
 
     t0 = time.monotonic()
     workers = max(1, a.workers)
@@ -578,7 +590,8 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
                                 tasks.append((gu_p, gu_off, src_gt, gu_eb, dn_p, dn_off, src_dt, dn_eb, gu_sc, dn_sc,
                                               inter, hidden, e0, e1))
                         elif mode == "scaled_nvfp4":
-                            gu_sc, dn_sc = _scales(expert_gu_scale, l), _scales(expert_dn_scale, l)
+                            gu_sc = _scales(expert_gu_scale, l) if l in expert_gu_scale else np.ones(n_expert, dtype="<f4")
+                            dn_sc = _scales(expert_dn_scale, l)
                             fn = _expert_scaled_nvfp4_job
                             for e0 in range(0, n_expert, EXPERTS_PER_JOB):
                                 e1 = min(e0 + EXPERTS_PER_JOB, n_expert)
@@ -654,6 +667,8 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
                     else:
                         data = _read_f32(pstr, foff, nbytes, ti.type_name).tobytes()
                 prepared.append((dname, shape, form, data))
+            for dname, t in (drafter.tensors.items() if drafter else []):
+                prepared.append((dname, list(t.ne), t.type_name, drafter.float_bytes(dname)))
 
             # Write gguf section
             gguf_tmp = tmp_dir / "model.gguf"
@@ -707,6 +722,9 @@ def build(a, Job, source_paths, export_tokenizer, fingerprint, die) -> None:
             }
             if vision_meta:
                 meta["vision"] = vision_meta
+            if drafter:
+                meta["dspark"] = {"source": "mtp.safetensors", "form": "BF16 and F32 as stored"}
+                meta["sources"] += [fingerprint(drafter.ck.dir / "mtp.safetensors")]
             job.bytes("meta", json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
             mw.close()
         except BaseException:

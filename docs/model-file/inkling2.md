@@ -11,6 +11,29 @@ hf download thinkingmachines/Inkling-2-Mini --local-dir Inkling-2-Mini
 python3 tools/convert/convert.py --checkpoint Inkling-2-Mini --out Inkling-2-Mini-NVFP4-MX8.basalt --name "Inkling 2 Mini"
 ```
 
+## From a GGUF
+
+`convert.py --gguf` also takes an `inkling2_loop` GGUF. Routed experts stay as stored where the engine has kernels for their
+types, a type per layer. The dense projections are rounded to Q8_0. An NVFP4 `ffn_down_exps` needs its `.scale`; an i-quant
+`ffn_gate_up_exps` beside it can have a `.scale` or none (scale 1), as in the GGUFs of
+[Ora Computing](https://huggingface.co/oracomputing/Inkling-2-Mini-Ora-GGUF).
+
+```sh
+hf download oracomputing/Inkling-2-Mini-Ora-GGUF Inkling-2-Mini-Ora-2.4bpw.gguf --local-dir gguf
+python3 tools/convert/convert.py --gguf gguf/Inkling-2-Mini-Ora-2.4bpw.gguf --no-vision --out Inkling-2-Mini-Ora-2.4bpw.basalt
+```
+
+A GGUF holds no drafter. `--dspark DIR` adds the release's DSpark drafter, the same tensors as in a pack from the checkpoint.
+`DIR` holds the release's `config.json` and `mtp.safetensors`:
+
+```sh
+hf download thinkingmachines/Inkling-2-Mini config.json mtp.safetensors --local-dir drafter
+python3 tools/convert/convert.py --gguf gguf/Inkling-2-Mini-Ora-2.4bpw.gguf --no-vision --dspark drafter \
+  --out Inkling-2-Mini-Ora-2.4bpw.basalt
+```
+
+## Sections
+
 - `experts` and `experts.layout`: the routed experts of each of the 24 layers, 128 to a layer, one blob per expert in the order
   `[gate | up | down]` (the checkpoint's `w13` rows alternate gate and up; they are separated). `experts.layout` is a text file with
   one `layer gu_type d_type offset blob_bytes` line per layer after a header line.

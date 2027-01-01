@@ -386,17 +386,21 @@ class Plan:
             name = f"blk.{self.core[0] + i}.loop_msg_query.weight"
             self.tensors[name] = Tensor(name, "F32", None, "stack", [self.h, 4])
         if not self.skip_dspark:
-            for k in sorted((k for k in ck.t if k.startswith("mtp.")), key=lambda k: ck.t[k][1]):
-                _, _, dt, shape, _ = ck.t[k]
-                m = re.fullmatch(r"mtp\.layers\.(\d+)\.(.+)", k)
-                rule = DRAFTER_LAYER.get(m.group(2)) if m else DRAFTER_GLOBAL.get(k[len("mtp."):])
-                if rule is None:
-                    raise S.ConvertError(f"mtp.safetensors: {k[len('mtp.'):]} has no counterpart")
-                gname = "dspark." + (f"blk.{m.group(1)}.{rule[0]}" if m else rule[0])
-                how = "vocab" if k == "mtp.markov_head.markov_w1.weight" else "id"
-                ne = [shape[1], self.n_vocab] if how == "vocab" else list(reversed(shape))
-                self._add(gname, rule[1], k, how, ne, dt)
+            self._add_dspark()
         self._check_complete(tc)
+
+    def _add_dspark(self):
+        ck = self.ck
+        for k in sorted((k for k in ck.t if k.startswith("mtp.")), key=lambda k: ck.t[k][1]):
+            _, _, dt, shape, _ = ck.t[k]
+            m = re.fullmatch(r"mtp\.layers\.(\d+)\.(.+)", k)
+            rule = DRAFTER_LAYER.get(m.group(2)) if m else DRAFTER_GLOBAL.get(k[len("mtp."):])
+            if rule is None:
+                raise S.ConvertError(f"mtp.safetensors: {k[len('mtp.'):]} has no counterpart")
+            gname = "dspark." + (f"blk.{m.group(1)}.{rule[0]}" if m else rule[0])
+            how = "vocab" if k == "mtp.markov_head.markov_w1.weight" else "id"
+            ne = [shape[1], self.n_vocab] if how == "vocab" else list(reversed(shape))
+            self._add(gname, rule[1], k, how, ne, dt)
 
     def _add(self, gname, form, src, how, ne, dt):
         if dt not in ("BF16", "F32") or (form == "BF16" and dt != "BF16"):
@@ -427,7 +431,11 @@ class Plan:
         missing = [n for n in need if n not in self.tensors]
         if missing:
             raise S.ConvertError(f"the checkpoint lacks {len(missing)} tensors the engine reads: " + ", ".join(missing[:8]))
-        mc = None if self.skip_dspark else (self.ck.config.get("mtp_config") or {})
+        if not self.skip_dspark:
+            self._check_dspark()
+
+    def _check_dspark(self):
+        mc = self.ck.config.get("mtp_config") or {}
         if mc:
             n = int(mc["num_hidden_layers"])
             dneed = ["dspark." + r[0] for r in DRAFTER_GLOBAL.values()]
@@ -615,6 +623,43 @@ class Dflash2:
 
 
 # ------------------------------------------------------------------ metadata
+def dspark_kv(mc: dict) -> dict:
+    """The DSpark drafter's metadata from config.json's mtp_config."""
+    if mc.get("markov_head_type") != "rnn_hidden" or mc.get("q_bias") or mc.get("o_bias"):
+        raise S.ConvertError("config.json: a DSpark drafter other than the rnn_hidden one without biases")
+    D = ARCH + ".dspark."
+    return {
+        D + "block_count": int(mc["num_hidden_layers"]),
+        D + "block_size": int(mc["block_size"]),
+        D + "target_layers": [int(x) for x in mc["target_layer_ids"]],
+        D + "sliding_window_pattern": [l in set(mc["local_layer_ids"]) for l in range(int(mc["num_hidden_layers"]))],
+        D + "sliding_window": int(mc["sliding_window_size"]),
+        D + "attention.head_count": int(mc["num_attention_heads"]),
+        D + "attention.head_count_kv": int(mc["num_key_value_heads"]),
+        D + "attention.key_length": int(mc["head_dim"]),
+        D + "feed_forward_length": int(mc["intermediate_size"]),
+        D + "rope.freq_base": C.f32(mc["rope_theta"]),
+        D + "attention.layer_norm_rms_epsilon": C.f32(mc["rms_norm_eps"]),
+        D + "markov_rank": int(mc["markov_rank"]),
+    }
+
+
+class Drafter(Plan):
+    """The DSpark drafter alone, for a pack whose model comes from elsewhere: `dspark.*` from a directory that holds
+    Inkling 2's config.json and mtp.safetensors."""
+
+    def __init__(self, d):
+        self.ck = C.Checkpoint(d, side={"mtp.safetensors": "mtp."}, side_only=True)
+        mc = self.ck.config.get("mtp_config")
+        if not mc or not any(k.startswith("mtp.") for k in self.ck.t):
+            raise S.ConvertError(f"{d}: no DSpark drafter (config.json's mtp_config and mtp.safetensors)")
+        self.n_vocab = int(self.ck.text["unpadded_vocab_size"])
+        self.tensors = {}
+        self._add_dspark()
+        self._check_dspark()
+        self.kv = dspark_kv(mc)
+
+
 def model_kv(ck: C.Checkpoint, name: str | None, dflash2: Dflash2 | None = None) -> dict:
     c, tc = ck.config, ck.text
     A = ARCH + "."
@@ -678,23 +723,7 @@ def model_kv(ck: C.Checkpoint, name: str | None, dflash2: Dflash2 | None = None)
     if dflash2 is not None:
         kv.update(dflash2.kv())
     elif mc:
-        D = A + "dspark."
-        kv.update({
-            D + "block_count": int(mc["num_hidden_layers"]),
-            D + "block_size": int(mc["block_size"]),
-            D + "target_layers": [int(x) for x in mc["target_layer_ids"]],
-            D + "sliding_window_pattern": [l in set(mc["local_layer_ids"]) for l in range(int(mc["num_hidden_layers"]))],
-            D + "sliding_window": int(mc["sliding_window_size"]),
-            D + "attention.head_count": int(mc["num_attention_heads"]),
-            D + "attention.head_count_kv": int(mc["num_key_value_heads"]),
-            D + "attention.key_length": int(mc["head_dim"]),
-            D + "feed_forward_length": int(mc["intermediate_size"]),
-            D + "rope.freq_base": C.f32(mc["rope_theta"]),
-            D + "attention.layer_norm_rms_epsilon": C.f32(mc["rms_norm_eps"]),
-            D + "markov_rank": int(mc["markov_rank"]),
-        })
-        if mc.get("markov_head_type") != "rnn_hidden" or mc.get("q_bias") or mc.get("o_bias"):
-            raise S.ConvertError("config.json: a DSpark drafter other than the rnn_hidden one without biases")
+        kv.update(dspark_kv(mc))
     kv.update(C.tokenizer_kv(ck, "inkling2", INKLING2_HF_SPLIT, int(tc["unpadded_vocab_size"])))
     return kv
 
