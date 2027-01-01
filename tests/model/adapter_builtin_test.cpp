@@ -147,6 +147,11 @@ int main(int argc, char** argv) {
 #else
     expect("glm5next", false);
 #endif
+#ifdef BASALT_MODEL_DORY2
+    expect("dory2", true);
+#else
+    expect("dory2", false);
+#endif
 #ifdef BASALT_MODEL_MISTRAL5
     expect("mistral5", true);
 #else
@@ -265,6 +270,18 @@ int main(int argc, char** argv) {
         else if (!a.apply_flag(*row, value, args, o, code)) return false;
         return code == 0;
     };
+    {   // a negative count reaches Dory 2.0, which refuses it at load, rather than being read as the default
+        char name[] = "--loops", draft[] = "--loop-draft", minus[] = "-1";
+        for (char* flag : {name, draft}) {
+            char* argv[] = {flag, minus};
+            int i = 0, code = 0;
+            model::FlagArgs args(2, argv, i);
+            const model::FlagRow* row = model::find_flag(flag, "dory2");
+            model::FlagValue value;
+            check(row != nullptr && model::read_flag(*row, "dory2", args, value, code) && value.number == -1,
+                  (std::string("dory2: ") + flag + " -1 is kept as -1").c_str());
+        }
+    }
     // the flags as the command line gives them, then the model's finish_flags
     const auto lossy_of = [&](const model::ModelAdapter& a, std::vector<std::string> words) {
         const auto o = a.make_options();

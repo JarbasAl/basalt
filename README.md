@@ -30,6 +30,7 @@ and follows the original's `main`. The original project does not support this fo
 | [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/dolerite/pull/2)) |
 | [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
 | [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
+| [Dory 2.0 4B](docs/models/dory2.md) | Runs NVIDIA's 4B looped model from a pack made from its NVFP4 or BF16 release, with 1 to 4 loops | indicozy ([#4612](https://github.com/jesdga95/basalt/pull/4612), with the kernels of [#4610](https://github.com/jesdga95/basalt/pull/4610), [#4611](https://github.com/jesdga95/basalt/pull/4611) and [#4647](https://github.com/jesdga95/basalt/pull/4647)); the server's tokenizer rule by this fork |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one. The first answer after a start no longer depends on old bytes in memory | this fork ([#5](https://github.com/TigreGotico/dolerite/pull/5), [#11](https://github.com/TigreGotico/dolerite/pull/11)) |
 | [Ora's GGUFs](docs/model-file/qwen4-35b-a3b.md#pack-from-a-gguf-with-mixed-expert-types) | Runs the 2-bit and 3-bit GGUFs of Qwen4-35B-A3B, and of [Inkling 2 Mini](docs/model-file/inkling2.md#from-a-gguf), from packs that `convert.py` makes | this fork |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
@@ -216,6 +217,7 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [GLM-5.4](docs/models/glm54.md) | 1M | none | no | [convert from a GGUF](docs/models/glm54.md#pack) | none |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
 | [Ling 3.3 Flash](docs/models/ling-3-3-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/ling-3-3-flash.md#pack) | none |
+| [Dory 2.0 4B](docs/models/dory2.md) | 262K | its own weights at 1 loop, off by default | no | [convert from NVIDIA's release](docs/models/dory2.md#pack) | [precision](docs/precision/dory2.md) |
 
 Every model reads documents (PDF, text), and its drafter is on by default unless the table says otherwise.
 
@@ -239,7 +241,7 @@ See [video requests and limits](docs/running.md#video).
   [diagnostics](docs/configuration/diagnostics.md), [platforms](docs/platforms.md).
 - **Models:** [models](docs/models/index.md), [Flash-Next](docs/models/qwen38-flash-next.md), [DeepSeek](docs/models/deepseek41.md),
   [Qwen3.8-27B](docs/models/qwen38-27b.md), [Qwen4-35B-A3B](docs/models/qwen4-35b-a3b.md), [Qwen3.6-35B-A3B](docs/models/qwen36-35b-a3b.md), [Hy4.1-flash](docs/models/hy41-flash.md), [Hy4-flash](docs/models/hy4-flash.md), [Inkling 2 Mini](docs/models/inkling2.md),
-  [ERNIE-5.5-Flash](docs/models/ernie55.md), [Gemma 4](docs/models/gemma4.md), [Mistral 5 Nano](docs/models/mistral5.md), [Muse Glimmer 1.5](docs/models/museglimmer.md),
+  [ERNIE-5.5-Flash](docs/models/ernie55.md), [Gemma 4](docs/models/gemma4.md), [Mistral 5 Nano](docs/models/mistral5.md), [Muse Glimmer 1.5](docs/models/museglimmer.md), [Dory 2.0 4B](docs/models/dory2.md),
   [GLM-5.3-Flash](docs/models/glm-5-3-flash.md), [Ling 3.3 Flash](docs/models/ling-3-3-flash.md), [the `.basalt` file](docs/model-file.md), [file format changes](docs/basalt-file-changelog.md).
 - **Quality:** [precision](docs/precision/index.md), [method](docs/precision/quality-suite.md).
 - **Build and develop:** [building](docs/building.md), [adding a model](docs/architecture/adding-a-model.md), [community runs](docs/community.md),

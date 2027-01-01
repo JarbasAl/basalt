@@ -317,7 +317,10 @@ bool PromptPath::unpark(std::string& err) {
     c = Carve{static_cast<uint8_t*>(base_)};
     layout(c, m_->geo(), use_draft, has_stq, cells, mx8, min_stage_bytes, split, has_stq_drafter, drafter_blas);
     base_bytes_ = c.at;
-    if (zero_) cudaMemset(zero_, 0, sizeof(float));
+    if (zero_) {   // cleared before the prompt's streams read it
+        cudaMemset(zero_, 0, sizeof(float));
+        cudaStreamSynchronize(nullptr);
+    }
     return true;
 }
 
