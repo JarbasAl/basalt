@@ -8,7 +8,7 @@ routed experts go to `experts` as [gate | up | down] blobs.
 from __future__ import annotations
 
 from . import Arch, gguf_stem, register
-from .gqamoe import GLOBAL_TENSORS, GqaMoe, check_widths
+from .gqamoe import GLOBAL_TENSORS, GqaMoe
 
 P = "minimax-m3."
 SIGMOID = 2
@@ -32,10 +32,24 @@ class MiniMaxM3(Arch):
     sampling_kv = {}
     check_tensors = GqaMoe.check_tensors
     attn_matrices = GqaMoe.attn_matrices
-    attn_shapes = GqaMoe.attn_shapes
+    shapes = GqaMoe.shapes
+    check_widths = GqaMoe.check_widths
+    prefix = P
+
+    def stack(self, kv):
+        return int(kv[P + "block_count"])
+
+    def shared_width(self, kv):
+        return int(kv[P + "expert_feed_forward_length"]) * int(kv[P + "expert_shared_count"])
+
+    def indexer_shapes(self, kv, E):
+        D, heads = int(kv[P + "attention.indexer.key_length"]), int(kv[P + "attention.indexer.head_count"])
+        return {"indexer.q_proj.weight": [E, heads * D], "indexer.k_proj.weight": [E, D],
+                "indexer.q_norm.weight": [D], "indexer.k_norm.weight": [D]}
 
     def split_source(self, model, kv):
         self.present = set(model.where)
+        self.check_widths(model, kv)
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_up_exps.weight"))
@@ -89,14 +103,6 @@ class MiniMaxM3(Arch):
                                                          int(kv[P + "expert_shared_count"]))
         geometry["swiglu_oai"] = 1
         geometry["vocab_size"] = int(tensors["output.weight"].shape[1])
-        E, hd = int(geometry["embedding_length"]), int(geometry["attention.indexer.key_length"])
-        heads = int(geometry["attention.indexer.head_count"])
-        shapes = self.attn_shapes(dict(geometry, block_count=n), [])
-        for l in range(n):
-            p = f"blk.{l}.indexer."
-            shapes.update({p + "q_proj.weight": [E, heads * hd], p + "k_proj.weight": [E, hd],
-                           p + "q_norm.weight": [hd], p + "k_norm.weight": [hd]})
-        check_widths(tensors, shapes)
         return {"arch": self.name, "geometry": geometry}
 
 

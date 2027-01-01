@@ -35,16 +35,6 @@ INDEXER = {"indexer.head_count": 16, "indexer.key_length": 256, "indexer.rope_di
            "indexer.block_size": 8, "indexer.top_k": 512}
 
 
-def check_widths(tensors, shapes: dict) -> None:
-    """Refuses a tensor whose GGUF shape (row width first) is not the one the metadata gives: the engine's kernels read
-    that many values."""
-    from model_sections import ConvertError
-    for name, want in shapes.items():
-        have = [int(x) for x in tensors[name].shape]
-        if have != want:
-            raise ConvertError(f"{name} is {have}, and the metadata gives {want}")
-
-
 def _indexed_layers(names, kinds: str) -> list[int]:
     """The full layers that carry a sparse indexer: all of them or none."""
     from model_sections import ConvertError
@@ -86,6 +76,14 @@ class GqaMoe(Arch):
         for name in [x for x in model.where if x.startswith("blk.") and int(x.split(".")[1]) >= n]:
             del model.where[name]
         self.present = set(model.where)
+        self.check_widths(model, kv)
+
+    def check_widths(self, model, kv: dict) -> None:
+        """The kernels read each tensor at the size the metadata gives.  A tensor that is absent is refused by name
+        elsewhere."""
+        from model_sections import check_shapes
+        self.check(kv, {})
+        check_shapes(model, {n: s for n, s in self.shapes(kv).items() if n in model.where})
 
     def needed(self, kv: dict) -> list[str]:
         """Every tensor the engine reads for this GGUF's stack."""
@@ -165,21 +163,50 @@ class GqaMoe(Arch):
         """The attention's matrices and their rows."""
         return {"attn_q.weight": h * hd, "attn_k.weight": k * hd, "attn_v.weight": k * hd}
 
-    def attn_shapes(self, geometry: dict, indexed: list[int]) -> dict:
-        E, hd = int(geometry["embedding_length"]), int(geometry["attention.key_length"])
-        per_layer = lambda v, l: int(v[l] if isinstance(v, list) else v)
-        shapes = {}
-        for l in range(int(geometry["block_count"])):
-            h = per_layer(geometry["attention.head_count"], l)
-            k = per_layer(geometry["attention.head_count_kv"], l)
-            shapes.update({f"blk.{l}.{n}": [E, rows] for n, rows in self.attn_matrices(h, k, hd).items()})
-            shapes.update({f"blk.{l}.{n}": [hd] for n in ("attn_q_norm.weight", "attn_k_norm.weight")})
-        for l in indexed:
-            D = INDEXER["indexer.key_length"]
-            p = f"blk.{l}.indexer."
-            shapes.update({p + "q_proj.weight": [E, INDEXER["indexer.head_count"] * D], p + "k_proj.weight": [E, D],
-                           p + "q_norm.weight": [D], p + "k_norm.weight": [D]})
+    def shapes(self, kv: dict) -> dict:
+        """The shape each tensor of the stack has, in the GGUF's dimension order."""
+        P = self.prefix
+
+        def v(key):
+            return int(kv.get(P + key, 0) or 0)
+
+        def per_layer(key, l):
+            x = kv[P + key]
+            return int(x[l] if isinstance(x, list) else x)
+
+        E, hd, ne = v("embedding_length"), v("attention.key_length"), v("expert_count")
+        ff, eff, sff = v("feed_forward_length"), v("expert_feed_forward_length"), self.shared_width(kv)
+        V = len(kv["tokenizer.ggml.tokens"])
+        shapes = {"token_embd.weight": [E, V], "output.weight": [E, V], "output_norm.weight": [E],
+                  "rope_freqs.weight": [hd // 2]}
+        norms = ("attn_norm.weight", "ffn_norm.weight", "post_attention_norm.weight", "attn_resid_scale.weight",
+                 "post_ffw_norm.weight", "ffn_resid_scale.weight", "ffn_post_shexp_norm.weight")
+        for l in range(self.stack(kv)):
+            h, k = per_layer("attention.head_count", l), per_layer("attention.head_count_kv", l)
+            layer = {n: [E] for n in norms}
+            layer.update({n: [E, rows] for n, rows in self.attn_matrices(h, k, hd).items()})
+            layer.update({
+                "attn_q_norm.weight": [hd], "attn_k_norm.weight": [hd], "attn_gate.weight": [E, h],
+                "attn_output.weight": [h * hd, E],
+                "ffn_gate.weight": [E, ff], "ffn_up.weight": [E, ff], "ffn_down.weight": [ff, E],
+                "ffn_gate_inp.weight": [E, ne], "exp_probs_b.bias": [ne], "ffn_post_exp_norm.weight": [E, ne],
+                "ffn_gate_exps.weight": [E, eff, ne], "ffn_up_exps.weight": [E, eff, ne],
+                "ffn_down_exps.weight": [eff, E, ne],
+                "ffn_gate_shexp.weight": [E, sff], "ffn_up_shexp.weight": [E, sff], "ffn_down_shexp.weight": [sff, E],
+            })
+            layer.update(self.indexer_shapes(kv, E))
+            shapes.update({f"blk.{l}.{n}": s for n, s in layer.items()})
         return shapes
+
+    def shared_width(self, kv: dict) -> int:
+        return int(kv.get(self.prefix + "expert_shared_feed_forward_length", 0))
+
+    def indexer_shapes(self, kv: dict, E: int) -> dict:
+        """Step 5's indexer, whose numbers no GGUF key gives."""
+        D, heads, p = INDEXER["indexer.key_length"], INDEXER["indexer.head_count"], "indexer."
+        return {p + "q_proj.weight": [E, heads * D], p + "k_proj.weight": [E, D], p + "z_proj.weight": [E, D],
+                p + "proj.weight": [E, heads], p + "q_norm.weight": [D], p + "k_norm.weight": [D],
+                p + "k_norm.bias": [D]}
 
     def meta_extra(self, kv, tensors, own):
         P, n = self.prefix, self.stack(kv)
@@ -192,7 +219,6 @@ class GqaMoe(Arch):
         geometry["dropped_mtp_layers"] = int(kv.get(P + "nextn_predict_layers", 0) or 0)
         if indexed:
             geometry.update(INDEXER)
-        check_widths(tensors, self.attn_shapes(geometry, indexed))
         return {"arch": self.name, "geometry": geometry}
 
 
