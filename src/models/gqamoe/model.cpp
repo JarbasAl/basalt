@@ -1,5 +1,6 @@
 // src/models/gqamoe/model.cpp - loads a gqamoe pack onto the GPU and opens the expert tier, then makes one session.
 #include "basalt/prefill/expert_prompt.hpp"
+#include "basalt/kernels/cpu/exl3_cpu.hpp"
 #include "models/gqamoe/model.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name
@@ -208,6 +209,10 @@ bool GqaMoeModel::check_expert_layouts(std::string& err) {
         const std::string types = std::string(ggml_type_name((uint32_t) e.gu_type)) + (g.ergo ? " up, " : " gate and up, ") +
                                   ggml_type_name((uint32_t) e.d_type) + " down";
         const float limit = g.clamp_exp[(size_t) l];
+        if (g.oai && (kernels::cpu::exl3_supported(e.gu_type) || kernels::cpu::stq_pair_supported(e.gu_type))) {
+            err = "gqamoe: layer " + std::to_string(l) + "'s experts (" + types + ") have no SwiGLU-OAI kernel";
+            return false;
+        }
         if (!kernels::native_expert_supported(e.gu_type, e.d_type, g.n_embd, g.n_ff_exp)) {
             err = "gqamoe: layer " + std::to_string(l) + "'s experts (" + types + ", " + std::to_string(g.n_embd) + " x " +
                   std::to_string(g.n_ff_exp) + ") have no grouped kernel for the card";

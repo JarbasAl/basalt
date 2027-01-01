@@ -312,7 +312,7 @@ std::vector<int32_t> download_i(const Dev& d, size_t n) {
 }
 
 // part 1: against the double-precision reference (and batch-width / token-position invariance)
-void reference_part(const Pair& p, cudaStream_t s) {
+void reference_part(const Pair& p, cudaStream_t s, bool mmq_only = false) {
     constexpr int T = 256, E = 64, ZERO = 77;
     const Geo geo(p);
     const int N = geo.N, FF = geo.FF, K = geo.K;
@@ -341,17 +341,24 @@ void reference_part(const Pair& p, cudaStream_t s) {
     mmq::Context ctx;
     MmqBufs mb(p, geo, rows, E);
     run_mmq(p, geo, ctx, mb, r, x_dev.as<float>(), src_dev.as<int32_t>(), blob, rows, s);
-    FusedBufs fb(geo, T, rows, E);
-    ck(cudaMemcpy(fb.ids.p, ids.data(), ids.size() * 4, cudaMemcpyHostToDevice), "ids");
-    ck(cudaMemset(fb.dm.p, 0xff, (size_t) rows * N * 4), "sentinel");   // an unwritten row is NaN
-    ck(cudaDeviceSynchronize(), "uploads");
-    fused::native_v2_override(p.v2_only ? 1 : 0);
-    run_fused(p, geo, fb, x_dev.as<float>(), T, E, {0, 1, 20, E}, blob, s);
     ck(cudaStreamSynchronize(s), "sync");
-    const std::vector<float> y_mmq = download(mb.dm, (size_t) rows * N), y_f = download(fb.dm, (size_t) rows * N);
-    const std::vector<int32_t> slot = download_i(fb.slot, (size_t) rows), fsrc = download_i(fb.src, (size_t) rows);
-    for (int64_t i = 0; i < rows; ++i)
-        if (fsrc[(size_t) slot[(size_t) i]] != (int32_t) (i / K)) throw std::runtime_error("group: slot/src disagree");
+    const std::vector<float> y_mmq = download(mb.dm, (size_t) rows * N);
+    FusedBufs fb(geo, T, rows, E);
+    std::vector<float> y_f;
+    std::vector<int32_t> slot;
+    if (!mmq_only) {
+        ck(cudaMemcpy(fb.ids.p, ids.data(), ids.size() * 4, cudaMemcpyHostToDevice), "ids");
+        ck(cudaMemset(fb.dm.p, 0xff, (size_t) rows * N * 4), "sentinel");   // an unwritten row is NaN
+        ck(cudaDeviceSynchronize(), "uploads");
+        fused::native_v2_override(p.v2_only ? 1 : 0);
+        run_fused(p, geo, fb, x_dev.as<float>(), T, E, {0, 1, 20, E}, blob, s);
+        ck(cudaStreamSynchronize(s), "sync");
+        y_f = download(fb.dm, (size_t) rows * N);
+        slot = download_i(fb.slot, (size_t) rows);
+        const std::vector<int32_t> fsrc = download_i(fb.src, (size_t) rows);
+        for (int64_t i = 0; i < rows; ++i)
+            if (fsrc[(size_t) slot[(size_t) i]] != (int32_t) (i / K)) throw std::runtime_error("group: slot/src disagree");
+    }
 
     // the reference, an expert at a time on all cores
     std::vector<float> ref((size_t) rows * N);
@@ -387,6 +394,11 @@ void reference_part(const Pair& p, cudaStream_t s) {
     auto mrow = [&](size_t i) { return (int64_t) r.row_of[i]; };
     auto frow = [&](size_t i) { return (int64_t) slot[i]; };
     const Err em = compare(y_mmq, mrow, ref, pair, (size_t) rows, N);
+    if (mmq_only) {
+        std::printf("  MMQ   vs FP64 reference: rel RMS %.3e  worst row max rel %.3e  max abs %.3e\n", em.rms, em.worst, em.max_abs);
+        if (em.rms > 0.05) throw std::runtime_error(std::string(p.name) + ": MMQ disagrees with the reference");
+        return;
+    }
     const Err ef = compare(y_f, frow, ref, pair, (size_t) rows, N);
     const Err efm = compare(y_f, frow, y_mmq, mrow, (size_t) rows, N);
     const char* label = p.v2_only ? "v2   " : "fused";
@@ -680,6 +692,15 @@ int main(int argc, char** argv) {
                !fused::native_supported(GGML_TYPE_IQ4_XS, GGML_TYPE_Q2_0, -1, 2560, 640),
                "v1-covered 2560 x 640 pairs must stay supported when v2 is off");
         fused::native_v2_override(-1);
+        // mixes at 2048 x 512: no fused kernel takes them, so their prompt path is MMQ, a product per half
+        const std::vector<Pair> mmq_mixes = {
+            {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, "IQ2_XXS+IQ2_XS / IQ2_XS", GGML_TYPE_IQ2_XS, 2048, 512, 8},
+            {GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, "IQ2_XS+IQ2_S / IQ2_S", GGML_TYPE_IQ2_S, 2048, 512, 8},
+            {GGML_TYPE_IQ2_S, GGML_TYPE_IQ2_XS, "IQ2_S+IQ2_XS / IQ2_XS", GGML_TYPE_IQ2_XS, 2048, 512, 8},
+            {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_XXS, "IQ2_XXS+IQ2_XS / IQ3_XXS", GGML_TYPE_IQ2_XS, 2048, 512, 8},
+            {GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_S, "IQ2_S+IQ3_XXS / IQ3_S", GGML_TYPE_IQ3_XXS, 2048, 512, 8},
+            {GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S, "IQ3_XXS+IQ3_S / IQ3_S", GGML_TYPE_IQ3_S, 2048, 512, 8},
+        };
         const char* only = nullptr;   // --only=NAME: the pairs whose name contains NAME
         for (int i = 1; i < argc; ++i)
             if (std::strncmp(argv[i], "--only=", 7) == 0) only = argv[i] + 7;
@@ -704,6 +725,12 @@ int main(int argc, char** argv) {
             if (!fused::native_supported((int) p.gu, (int) p.d, (int) p.up(), p.n_embd, p.n_ff))
                 throw std::runtime_error(std::string(p.name) + ": not covered by the native kernels");
             if (ref) reference_part(p, s);
+        }
+        for (const Pair& p : mmq_mixes) {
+            if (only && std::string(p.name).find(only) == std::string::npos) continue;
+            if (fused::native_supported((int) p.gu, (int) p.d, (int) p.up(), p.n_embd, p.n_ff))
+                throw std::runtime_error(std::string(p.name) + ": a fused kernel claims this mix; test it as one");
+            if (ref) reference_part(p, s, true);
         }
         if (timing) {
             for (const Pair& p : {pairs[0], pairs[1], pairs[4], pairs[3], pairs[2], pairs[5], pairs[9], pairs[10], pairs[11], pairs[12]}) {

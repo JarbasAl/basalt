@@ -163,7 +163,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
             return false;
         }
     }
-    if (g.sparse() && (g.index_heads != g.full.n_head_kv || g.index_dim != kSparseHead || g.block % 32 || g.block > 1024 ||
+    if (g.sparse() && (g.index_heads != g.full.n_head_kv || g.index_dim != kSparseHead || g.index_heads > 32 || g.block < 32 || g.block % 32 || g.block > 1024 ||
                        g.full.n_head / g.full.n_head_kv > kSparseGroupHeads || g.top_k < 1 || g.top_k > kSparseMaxBlocks ||
                        g.local_blocks < 0 || g.local_blocks > g.top_k)) {
         err = path + ": the indexer (" + std::to_string(g.index_heads) + " heads of " + std::to_string(g.index_dim) + ", " +
@@ -201,6 +201,30 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     }
     p.experts_range = p.file.range("experts");
     if (!read_expert_layout(p.file, g.n_layers, p.experts, err)) return false;
+    // the head norms and the sparse indexer's matrices: kernels read as many values as the geometry says
+    for (int l = 0; l < g.n_layers; ++l) {
+        const Attention& a = g.attention(l);
+        const uint64_t E = (uint64_t) g.n_embd, hd = (uint64_t) g.head_dim;
+        auto has = [&](const char* suffix, std::vector<uint64_t> shape, bool f32) {
+            const TensorRef* t = p.find("blk." + std::to_string(l) + "." + suffix);
+            if (!err.empty() || !t || (t->shape == shape && (!f32 || t->type == 0))) return;
+            err = path + ": blk." + std::to_string(l) + "." + suffix + " does not have the shape the geometry gives";
+        };
+        has("attn_q.weight", {E, (uint64_t) a.n_head * hd}, false);
+        has("attn_k.weight", {E, (uint64_t) a.n_head_kv * hd}, false);
+        has("attn_v.weight", {E, (uint64_t) a.n_head_kv * hd}, false);
+        has("attn_qkv.weight", {E, (uint64_t) (a.n_head + 2 * a.n_head_kv) * hd}, false);
+        has("attn_q_norm.weight", {hd}, true);
+        has("attn_k_norm.weight", {hd}, true);
+        if (g.sparse()) {
+            const uint64_t D = (uint64_t) g.index_dim;
+            has("indexer.q_proj.weight", {E, (uint64_t) g.index_heads * D}, true);
+            has("indexer.k_proj.weight", {E, D}, true);
+            has("indexer.q_norm.weight", {D}, true);
+            has("indexer.k_norm.weight", {D}, true);
+        }
+        if (!err.empty()) return false;
+    }
     // the dense layers lead the stack, and Step 5's last layer is dense too: the tensors say which they are
     for (int l = 0; l < g.n_layers; ++l) {
         const bool listed = l < (int) p.experts.size() && p.experts[(size_t) l].blob_bytes != 0;

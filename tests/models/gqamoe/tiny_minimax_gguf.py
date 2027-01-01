@@ -30,7 +30,8 @@ def options(**over) -> argparse.Namespace:
     o = argparse.Namespace(layers=4, dense_layers=1, n_embd=512, heads=8, kv_heads=2, ff=768, experts_n=8,
                            experts_used=4, ff_expert=256, shared_count=1, experts="Q8_0", experts_down="",
                            dense="F32", context=4096, seed=7, block=32, top_k=4, local=1, rope=10000000.0, rot=64,
-                           bias=0.2, gate=1.0, output="", down_types="", last_type="", drop=())
+                           bias=0.2, gate=1.0, output="", down_types="", last_type="", drop=(), gating=2, weights_norm=True,
+                           drop_keys=(), reshape=None)
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -47,6 +48,8 @@ def write(path, o, quantize=None) -> dict:
         if name in o.drop:
             return
         arr = np.asarray(arr, dtype=np.float32)
+        if name in (o.reshape or {}):   # a tensor of another shape than the metadata gives, for the refusals
+            arr = np.ones(o.reshape[name], np.float32)
         shape = list(reversed(arr.shape))
         if type_name == "F32":
             data = arr.tobytes()
@@ -78,15 +81,16 @@ def write(path, o, quantize=None) -> dict:
                    ("attention.head_count_kv", o.kv_heads), ("attention.key_length", hd),
                    ("attention.value_length", hd), ("expert_count", o.experts_n), ("expert_used_count", o.experts_used),
                    ("expert_feed_forward_length", o.ff_expert), ("expert_shared_count", o.shared_count),
-                   ("expert_gating_func", 2), ("leading_dense_block_count", o.dense_layers),
+                   ("expert_gating_func", o.gating), ("leading_dense_block_count", o.dense_layers),
                    ("rope.dimension_count", o.rot), ("attention.indexer.head_count", o.kv_heads),
                    ("attention.indexer.key_length", hd), ("attention.indexer.top_k", o.top_k),
                    ("attention.indexer.block_size", o.block), ("attention.indexer.local_blocks", o.local)):
-        g.add(P + key, v, "u32")
+        if key not in o.drop_keys:
+            g.add(P + key, v, "u32")
     g.add(P + "attention.layer_norm_rms_epsilon", 1e-6, "f32")
     g.add(P + "rope.freq_base", o.rope, "f32")
     g.add(P + "expert_weights_scale", 2.0, "f32")
-    g.add(P + "expert_weights_norm", True)
+    g.add(P + "expert_weights_norm", o.weights_norm)
 
     tokens = [T.BYTE_TO_UNICODE[b] for b in range(256)] + SPECIAL + ["ab"]
     tokens += [f"<t{i}>" for i in range(T.N_VOCAB - len(tokens))]
@@ -150,10 +154,10 @@ def main() -> int:
     ap.add_argument("out")
     ap.add_argument("--lib")
     for k, v in vars(options()).items():
-        if k != "drop":
+        if k not in ("drop", "drop_keys", "reshape"):
             ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
     a = ap.parse_args()
-    o = options(**{k: getattr(a, k) for k in vars(options()) if k != "drop"})
+    o = options(**{k: getattr(a, k) for k in vars(options()) if k not in ("drop", "drop_keys", "reshape")})
     write(a.out, o, T.Ggml(a.lib) if a.lib else None)
     print(a.out)
     return 0
