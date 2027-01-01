@@ -19,8 +19,7 @@
 #include "models/glm5next/kernels/cell_expand.hpp"
 #include "models/glm5next/kernels/expert_sum.hpp"
 #include "models/glm5next/kernels/head_transpose.hpp"
-#include "models/glm5next/kernels/idx_score.hpp"
-#include "models/glm5next/kernels/idx_select.hpp"
+#include "basalt/kernels/indexer.hpp"
 #include "models/glm5next/kernels/kda.hpp"
 #include "models/glm5next/kernels/kda_front.hpp"
 #include "models/glm5next/kernels/kda_norm.hpp"
@@ -189,9 +188,9 @@ bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_
     if (n_pool > 0) {
         n_top = std::max(1, std::min(n_pool, geo_.idx_top_k / KP));
         const float w_scale = 1.0f / std::sqrt((float) (IDD * geo_.idx_heads));
-        idx_score(s->iq, s->iw, pooled, s->pos_i32, s->scores, T, n_pool, geo_.idx_heads, IDD, KP, w_scale,
+        kernels::idx_score(s->iq, s->iw, pooled, s->pos_i32, s->scores, T, n_pool, geo_.idx_heads, IDD, KP, w_scale,
                   session_.stream());
-        idx_select(s->scores, s->sel_pools, s->out_n, T, n_pool, n_top, session_.stream());
+        kernels::idx_select(s->scores, s->sel_pools, s->out_n, T, n_pool, n_top, session_.stream());
         // A pool's member cells are `pool * kpool + slot`, which is how the latent cache is laid out, so the member
         // table is the identity over the pools that exist: the same table for every sparse layer of the window, and it
         // only grows when a pool completes.

@@ -74,7 +74,7 @@ class MiniMaxGgufTest(unittest.TestCase):
                             ("blk.2.indexer.q_norm.weight", (64,)), ("blk.2.indexer.k_norm.weight", (64,)),
                             ("blk.0.attn_k.weight", (128, 512)), ("blk.3.indexer.q_proj.weight", (128, 512)),
                             ("blk.3.indexer.k_proj.weight", (64, 512))):
-            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " is "):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " has the shape"):
                 self.convert(reshape={name: shape})
 
     def test_bf16_products_need_blocks_of_16(self):

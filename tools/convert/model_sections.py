@@ -262,6 +262,19 @@ class SourceModel:
         return p, g.data_start + t.offset, self.size_of(name, t)
 
 
+def check_shapes(model, want: dict) -> None:
+    """Refuses a source that lacks a tensor of `want` or has it in another shape: the engine's kernels read each tensor at
+    the size its metadata gives, past the end of a shorter one.  `want` is {name: dimensions in GGUF order}."""
+    for name, dims in want.items():
+        if name not in model.where:
+            raise ConvertError(f"the GGUF has no {name}")
+        # a dimension of 1 does not move an element, and a GGUF writes some of them
+        have = [int(d) for d in model.where[name][1].shape if int(d) != 1]
+        short = [int(d) for d in dims if int(d) != 1]
+        if have != short:
+            raise ConvertError(f"{name} has the shape {have}; the engine reads {short}")
+
+
 def is_expert(name: str) -> bool:
     return bool(EXPERT_RE.match(name))
 

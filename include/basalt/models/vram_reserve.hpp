@@ -68,6 +68,16 @@ inline constexpr VramReserveDefault kNemotronhReserve = {
     "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
     "3 GiB on Nemotron 3"};
 
+inline constexpr VramReserveDefault kMladsaReserve = {
+    "mladsa", 1024, 1024,
+    "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
+    "1 GiB on MLA-DSA models"};
+
+/// The looped layout (GLM-5.4): its prompts allocate memory that the plan does not count.
+inline constexpr VramReserveDefault kMladsaLoopReserve = {
+    "mladsa-loop", 1536, 1536,
+    "what the prompts of a looped model allocate after the expert arena's plan",
+    "1.5 GiB on GLM-5.4"};
 inline constexpr VramReserveDefault kGqamoeReserve = {
     "gqamoe", 3072, 3072,
     "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
@@ -98,6 +108,7 @@ inline constexpr VramReserveDefault kQwen35Reserve = {
 inline constexpr const VramReserveDefault* kVramReserveDefaults[] = {
     &kQwen4expReserve, &kQwen4A3bReserve, &kGemma4Reserve, &kInkling2Reserve, &kMuseglimmerReserve, &kHy4flashReserve,
     &kGlm5nextReserve, &kDeepseek41Reserve, &kErnie55Reserve, &kMistral5Reserve, &kFlintReserve, &kQwen35Reserve,
-    &kNemotronhReserve, &kGqamoeReserve, &kGqamoeErgoReserve};
+    &kNemotronhReserve, &kMladsaReserve, &kMladsaLoopReserve,
+    &kGqamoeReserve, &kGqamoeErgoReserve};
 
 }  // namespace basalt::models

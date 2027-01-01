@@ -62,6 +62,7 @@ AREAS = (
     "nemotronh",
     "dory2",
     "gqamoe",
+    "mladsa",
     "multi-gpu",
     "serve",
     "kv-cache",

@@ -119,7 +119,7 @@ class Step35GgufTest(unittest.TestCase):
                                   (step5, "blk.0.indexer.q_proj.weight", (256, 512)),
                                   ({"arch": "ergo", "layers": "SSSFSS", "dense_layers": 1}, "blk.0.attn_qkv.weight",
                                    (128, 512))):
-            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " is "):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, name.replace(".", "[.]") + " has the shape"):
                 self.convert(**over, reshape={name: shape})
 
     def test_refusals(self):
