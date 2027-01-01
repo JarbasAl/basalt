@@ -208,7 +208,7 @@ void TieredExperts::window(Model& m, int layer, uint16_t* resid, const float* xn
         kernels::moe::combine_rows(resid + (size_t) t0 * H, rows, ms.wgt + (size_t) t0 * K, ms.logits + (size_t) t0 * ld + E, ld,
                                    shared + (size_t) t0 * H, nt, K, H, s);
         if (n_fetched) tier_->release_fetch(s);
-        if (cpu && !reading && n <= kRows && (ran_sizes_ >> n & 1) != 0) {
+        if (cpu && !reading && n <= kRows && (ran_sizes_[kind_] >> n & 1) != 0) {
             // the host goes on queueing what follows, all behind the word; the CPU's share ends before the next wait on the
             // host (finish)
             pend_.on = true;

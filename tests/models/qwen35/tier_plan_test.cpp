@@ -1,5 +1,6 @@
-// tests/models/qwen35/tier_plan_test.cpp - which refusal of a one-card qwen35moe start sends the routed experts off the
-// card: only "the weights with every routed expert do not fit". The dry run over a pack written here, no GPU.
+// tests/models/qwen35/tier_plan_test.cpp - where a one-card qwen35moe start puts the routed experts: on the card when the
+// whole start fits there, off it with one conversation when only that fits, else refused. The dry run over a pack written
+// here, no GPU.
 #include "models/qwen35/loaded.hpp"
 #include "basalt/core/kv_floor.hpp"
 #include "basalt/kernels/window_gemm.hpp"
@@ -96,8 +97,7 @@ struct Ask {
     int sessions = 1;
 };
 
-// `tiered`: the plan says that the experts stay off the card; `refused`: a part of the refusal, "" for none
-void expect(const std::string& pack, const Ask& a, bool tiered, const std::string& refused) {
+model::MemoryPlan plan(const std::string& pack, const Ask& a, uint64_t free) {
     model::MemoryAsk ask;
     ask.req.paths = {pack};
     ask.req.sessions = a.sessions;
@@ -106,17 +106,45 @@ void expect(const std::string& pack, const Ask& a, bool tiered, const std::strin
     ask.kv = "fp16";
     ask.context = a.context;
     model::CardRoom card;
-    card.free = card.total = a.free_gib << 30;
+    card.free = card.total = free;
     ask.cards = {card};
     ask.host_available = 64ull << 30;
     model::MemoryPlan p;
     models::qwen35::plan_memory(ask, p);
-    const bool off = p.reason.find("stay off the card") != std::string::npos;
+    return p;
+}
+
+bool off_card(const model::MemoryPlan& p) { return p.reason.find("stay off the card") != std::string::npos; }
+
+// `tiered`: the plan says that the experts stay off the card; `refused`: a part of the refusal, "" for none
+void expect(const std::string& pack, const Ask& a, bool tiered, const std::string& refused) {
+    const model::MemoryPlan p = plan(pack, a, a.free_gib << 30);
+    const bool off = off_card(p);
     const bool ok = off == tiered && (off || p.reason.empty()) &&
                     (refused.empty() ? p.why.empty() : p.why.find(refused) != std::string::npos);
     std::printf("  %-52s %s\n", a.what, ok ? "ok" : "FAIL");
     if (!ok) {
         std::printf("    experts off the card: %d, refusal: %s%s\n", (int) off, p.why.c_str(), p.reason.c_str());
+        ++g_fail;
+    }
+}
+// Free memory in small steps from too little for anything to room for everything: refused, then the experts off the card,
+// then on it. A card with more memory never refuses what one with less takes.
+void sweep(const std::string& pack, int64_t context) {
+    const Ask a{"", 0, context};
+    int last = 0, seen = 1;
+    uint64_t gap = 0;
+    for (uint64_t free = 0; free <= 40ull << 30 && !gap; free += 64ull << 20) {
+        const model::MemoryPlan p = plan(pack, a, free);
+        const int at = !p.why.empty() ? 0 : off_card(p) ? 1 : 2;
+        if (at < last) gap = free;
+        last = at;
+        seen |= 1 << at;
+    }
+    const bool ok = !gap && seen == 7;
+    std::printf("  context %-44lld %s\n", (long long) context, ok ? "ok" : "FAIL");
+    if (!ok) {
+        std::printf("    a step back at %llu MiB free (plans seen: %d)\n", (unsigned long long) (gap >> 20), seen);
         ++g_fail;
     }
 }
@@ -128,10 +156,12 @@ int main() {
     const std::string pack = path.string();
     expect(pack, {"experts on the card", 16}, false, "");
     expect(pack, {"experts do not fit: off the card", 5}, true, "");
-    expect(pack, {"context does not fit: refused", 16, 2 << 20}, false, "context 2097152");
-    expect(pack, {"64 slots of resident K/V do not fit: refused", 16, 262144, 262144, 0, 64}, false, "64 slot(s)");
+    expect(pack, {"64 slots of resident K/V do not fit: off the card", 16, 262144, 262144, 0, 64}, true, "");
+    expect(pack, {"one conversation does not fit either: refused", 16, 8 << 20}, false, "context 8388608");
     expect(pack, {"--kv-pool full does not fit: refused", 16, 65536, 0, core::kKvFloorFull, 64}, false, "--kv-pool");
     expect(pack, {"experts do not fit and --kv-pool full: refused", 5, 8192, 0, core::kKvFloorFull, 64}, false, "--kv-pool");
+    sweep(pack, 8192);
+    sweep(pack, 262144);
     std::filesystem::remove(path);
     return g_fail != 0;
 }

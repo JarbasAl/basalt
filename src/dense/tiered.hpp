@@ -22,14 +22,17 @@ public:
     bool attach(std::string& err) { return tier_->attach(err); }
     core::ExpertTier& tier() const { return *tier_; }
     /// A decode window of `rows` rows starts.
-    void begin_window(int rows) {
+    /// The kernels a window runs: one conversation's causal window, its tree of drafts, or a batch of conversations.
+    enum class Kind { Chain, Tree, Batch };
+    void begin_window(int rows, Kind kind) {
         rows_ = rows;
+        kind_ = (int) kind;
         tier_->begin_token(rows);
     }
     /// The window is queued to its end.
     void end_window() {
         finish();
-        ran_sizes_ |= 1ull << rows_;
+        ran_sizes_[kind_] |= 1ull << rows_;
     }
     /// A layer's routed experts of `n` window rows: the router's picks are on m.wmoe.idx and wgt.  `xn` FP32 [n][hidden],
     /// `shared` the shared expert's rows, ready at `shared_ready`.
@@ -80,9 +83,10 @@ private:
     Set set_[kSets];
     uint64_t rounds_ = 0;
     int rows_ = 0;              // of the window under way
-    // Window sizes a pass has run: their kernels are loaded, so a later one may queue layers behind the join word. A launch
+    int kind_ = 0;              // and its Kind
+    // Window sizes a pass has run, per Kind: their kernels are loaded, so a later one may queue layers behind the join word. A launch
     // that loads a kernel while the stream waits for the host never returns.
-    uint64_t ran_sizes_ = 0;
+    uint64_t ran_sizes_[3] = {};
     cudaStream_t copy_ = nullptr;
 };
 

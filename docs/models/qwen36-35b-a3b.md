@@ -28,11 +28,11 @@ The `qwen35moe` architecture: 40 layers (30 gated delta-net, 10 gated attention)
 
 ## Experts off the card
 
-The `qwen35moe` family also runs a pack whose routed experts do not fit on the card. The start selects this by itself when the weights with every routed expert do not fit the card. A start that fails on another limit (the context, the slots or the `--kv-pool` floor) is refused. `--expert-cache N` or `--resident-budget-gib N` forces the experts off the card.
+The `qwen35moe` family also runs a pack whose routed experts are not on the card. The start plans every expert on the card first. When that plan needs more card memory than is free (for the experts, the context, the slots or the workspace), the experts stay off the card and one conversation runs. The log gives the reason. The start is refused when one conversation of the whole `--max-context` does not fit that way either. `--expert-cache N` or `--resident-budget-gib N` forces the experts off the card.
 
 - The experts are in card slots, in page-locked RAM and, when RAM is short, in the pack file. The CPU computes the experts that are not on the card and do not cross the bus.
 - The dense weights, the MTP drafter and its experts stay on the card.
-- One conversation runs at a time, and its K/V for the whole `--max-context` is allocated at start.
+- One conversation runs at a time, and its K/V for the whole `--max-context` is allocated at start. `--max-running` is an upper limit.
 - A `--kv-pool` floor of more than one conversation is refused.
 - `--gpu-plan` gives no memory figures for such a start.
 - Drafting works. With `--diag-tier-frozen`, a drafted run and a plain run give the same tokens.

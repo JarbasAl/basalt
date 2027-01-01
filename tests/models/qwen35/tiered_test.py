@@ -1,6 +1,7 @@
 """A qwen35moe pack with its routed experts off the card gives the logits it gives with all of them on it (src/dense/tiered.cpp),
-and a --kv-pool floor that cannot be held refuses the start instead of moving the experts off the card. The pack's expert
-kernels are compared too (moe_parity_test.cpp).
+a --kv-pool floor that cannot be held refuses the start, and a card that holds the experts but not the rest of the start
+takes them off the card (--vram-reserve-mib sets the room; skipped when other programs move the card's free memory). The
+pack's expert kernels are compared too (moe_parity_test.cpp).
 
     python3 tiered_test.py BUILD/qwen35_logits BUILD/qwen35_moe_parity_test
 """
@@ -31,6 +32,46 @@ def run(*args, ok=True):
     if ok and p.returncode:
         sys.exit(f"FAILED: {args[:3]} exit {p.returncode}\n{(p.stdout + p.stderr)[-2000:]}")
     return p
+
+
+def free_mib():
+    gpu = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]
+    return int(run("nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits", "-i", gpu).stdout)
+
+
+def band(logits, d):
+    """A card that holds the experts but not the whole start beside them takes them off the card: the start with the largest
+    reserve that keeps them on the card is found, and the starts with a little more must start with them off it."""
+    run(sys.executable, HERE / "tiny_moe_checkpoint.py", d / "big", "--experts", "256")   # some 1.6 GB of experts
+    pack = d / "big.basalt"
+    run(sys.executable, ROOT / "tools/convert/convert.py", "--checkpoint", d / "big", "--out", pack)
+
+    def start(reserve):
+        p = run(logits, pack, d / "ids", d / "band.f32", "whole", "--context", "1024", "--reserve-mib", str(reserve), ok=False)
+        if p.returncode:
+            return "refused", (p.stdout + p.stderr)[-600:]
+        return ("off" if "routed experts off the card" in p.stdout + p.stderr else "card"), ""
+
+    free = free_mib()
+    low, high = 0, free   # the experts on the card with `low` MiB of reserve, not with `high`
+    if start(low)[0] != "card":
+        print("start in the band: skipped, the card is too busy")
+        return None
+    while high - low > 64:
+        mid = (low + high) // 2
+        if start(mid)[0] == "card":
+            low = mid
+        else:
+            high = mid
+    for reserve in (high, low + 256):   # the first start past the boundary, and one well inside the band
+        state, said = start(reserve)
+        if state != "off":
+            break
+    if abs(free_mib() - free) > 192:
+        print("start in the band: skipped, the card's free memory changed during the test")
+        return None
+    print(f"start in the band: reserve {reserve} MiB of {free} free: {'experts off the card ok' if state == 'off' else 'FAILED, ' + state + ' ' + said}")
+    return state == "off"
 
 
 def main():
@@ -66,6 +107,8 @@ def main():
             ok = p.returncode != 0 and "--kv-pool" in p.stdout + p.stderr
             failed |= not ok
             print(f"--kv-pool full, {name}: {'refused ok' if ok else 'FAILED, exit ' + str(p.returncode)}")
+        in_band = band(logits, d)
+        failed |= in_band is False
     sys.exit(failed)
 
 

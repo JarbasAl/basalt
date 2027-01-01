@@ -639,7 +639,7 @@ if(BUILD_TESTING)
   target_include_directories(qwen35_split_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(qwen35_split_plan_test PRIVATE warnings)
   basalt_cpu_test(NAME qwen35_split_plan_test COMMAND qwen35_split_plan_test)
-  # which refusal of a qwen35moe start sends the routed experts off the card (host only)
+  # where a qwen35moe start puts the routed experts over the card's free memory (host only)
   if(BASALT_MODEL_QWEN35MOE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")   # --wrap: the one size a card is asked for
     add_executable(qwen35_tier_plan_test tests/models/qwen35/tier_plan_test.cpp)
     target_include_directories(qwen35_tier_plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
