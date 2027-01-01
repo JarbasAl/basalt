@@ -32,9 +32,10 @@ inline bool any_integrated_device() {
 /// cudaMemcpy, whose host-to-device copy has landed when this returns.
 ///
 /// cudaMemcpy from pageable host memory may return once the bytes are staged, before they reach the device (the runtime's
-/// documentation says so), and a kernel on a non-blocking stream does not wait for them: it reads the old bytes, on a
-/// discrete card as on an integrated GPU (tests/core/device_copy_test.cu).  Every copy towards a device is therefore
-/// followed by a synchronize of the default stream, which waits for no non-blocking stream.
+/// documentation says so), and a kernel on a non-blocking stream does not wait for them: it can read the old bytes, on a
+/// discrete card as on an integrated GPU (tests/core/device_copy_test.cpp).  Every copy that may go towards a device
+/// (cudaMemcpyDefault in any direction) is therefore followed by a synchronize of the default stream, which waits for the
+/// default and the blocking streams, never for a non-blocking one.
 inline cudaError_t device_copy(void* dst, const void* src, size_t count, cudaMemcpyKind kind) {
     const cudaError_t e = cudaMemcpy(dst, src, count, kind);
     if (e != cudaSuccess || kind == cudaMemcpyDeviceToHost || kind == cudaMemcpyDeviceToDevice)
