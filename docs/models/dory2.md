@@ -20,7 +20,7 @@ bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 2 --max-running 32 --max-conte
 
 ## Pack
 
-No pack is published. Build one from NVIDIA's release,
+Ready pack: [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt). To build one, take NVIDIA's release,
 [NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-NVFP4) or
 [BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16):
 

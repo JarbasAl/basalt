@@ -36,7 +36,7 @@ positions, and each position uses 135 KB of card memory for the 60 layers (4.5 G
 
 ## Pack
 
-No pack is published. The first command above converts a GGUF, split or whole.
+This fork publishes no pack. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are. The router and indexer tensors must be F32.
 Every layer must have its indexer: a GGUF without the indexers of the first layers, which attends those layers as a whole, is

@@ -60,7 +60,7 @@ everywhere. StepFun's released inference code does not read it, and the engine d
 
 ## Pack
 
-No pack is published. The first command above converts a GGUF, split or whole. The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The file is about 183 GB.
+This fork publishes no pack. The first command above converts a GGUF, split or whole. The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The file is about 183 GB.
 
 ## Running
 
