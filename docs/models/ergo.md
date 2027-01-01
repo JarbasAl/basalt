@@ -37,7 +37,6 @@ have an MMQ product for the prompt path (without it the engine reads prompts in 
 - The session keeps no checkpoints. A request that goes back further than 512 positions reads its prompt from the
   start.
 - No drafter.
-- No repetition, presence or frequency penalty: a request that sets one is refused with an error.
 - The default `--vram-reserve-mib` is 1 GiB.
 
 ## Memory on a 32 GB card

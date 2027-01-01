@@ -1,13 +1,15 @@
 // include/basalt/core/head_draws.hpp - the requests on a window's head rows that every model answers the same way: a
-// request's logit bias on the card, a row drawn again under a grammar mask, and the rows' log probabilities.
+// request's logit bias on the card, a row drawn again under a grammar mask, and the rows' log probabilities; and the window's
+// own draw for a session that keeps nothing of its own for it.
 //
 // A session holds one HeadDraws and forwards the engine's calls to it (model::ModelSession::set_logit_bias, resample_row,
 // row_logprobs). The session says where its head rows stand at each call (HeadRows) and keeps what is its own: the card
-// it makes current, its range checks and the wording of its errors. The window's own draw stays with the session; it
-// reads the request's bias through bias().
+// it makes current, its range checks and the wording of its errors. A window's own draw is draw() where the session's
+// head rows are all it needs; else it stays with the session, which reads the request's bias through bias().
 #pragma once
 
 #include "basalt/kernels/sampler.hpp"
+#include "basalt/model/adapter.hpp"
 
 #include <cuda_runtime.h>
 
@@ -40,6 +42,17 @@ struct HeadRows {
     const int* row_of = nullptr;        ///< a request's row -> its row of `logits` and `history`; null: the same row
 };
 
+/// The widest penalty window draw() takes: the server's (penalty_last_n).
+inline constexpr int kMaxPenaltyWindow = 4096;
+
+/// Why draw() cannot take a window that counts penalties: it has no history for them. Empty when it can. A session asks
+/// before it runs the window. The text starts with "sampling ", which the server answers with HTTP 400.
+inline std::string penalty_refusal(const model::DecodeRequest& r) {
+    if (!r.sampling || r.sampling->penalty_last_n <= 0 || (r.history && r.history_len > 0 && r.history_len <= kMaxPenaltyWindow))
+        return {};
+    return "sampling penalties need the window's token history (penalty_last_n up to " + std::to_string(kMaxPenaltyWindow) + ")";
+}
+
 class HeadDraws {
 public:
     /// Device memory the session owns from then on (it frees it with its other buffers); null when there is none.
@@ -56,6 +69,15 @@ public:
     /// The device copy of the request's bias while one is set, else null: what a window's draw adds to its logits.
     const float* bias() const { return bias_on_ ? d_bias_ : nullptr; }
     bool bias_on() const { return bias_on_; }
+
+    /// The picks of a window whose last `rows` rows have their logits at h.logits ([rows][n_vocab]): with the request's
+    /// bias, penalties and sampler (none: greedy), row i at the draw index of its window row. Fills r.row_tokens,
+    /// r.next_token and r.logits, synced. `kept` is the sampler redraw() takes for these rows, and history() / history_len()
+    /// their penalties' tokens. `d_pick`: [rows] on the card; `max_rows`: the widest window, which sizes the history.
+    bool draw(const HeadRows& h, const model::DecodeRequest& r, int rows, int max_rows, kernels::SamplerParams& kept,
+              int32_t* d_pick, std::string& err);
+    const int32_t* history() const { return history_len_ > 0 ? d_history_ : nullptr; }
+    int history_len() const { return history_len_; }
 
     /// Row `row` of the last window drawn again with the window's sampler `sp` at draw
     /// `redraw_counter(sp.counter + row, mask != nullptr, bias != nullptr)`, under `mask`
@@ -82,6 +104,8 @@ private:
     float* d_resample_bias_ = nullptr;   // one redraw's own bias
     uint32_t* d_mask_ = nullptr;         // one redraw's grammar mask
     bool bias_on_ = false;
+    int32_t* d_history_ = nullptr;       // [max_rows][kMaxPenaltyWindow]: the drawn rows' penalty tokens
+    int history_len_ = 0;
 };
 
 }  // namespace basalt::core

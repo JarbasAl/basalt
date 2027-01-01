@@ -445,6 +445,13 @@ if(BASALT_MODEL_MLADSA)
   include(src/models/mladsa/mladsa.cmake)
 endif()
 
+# a decode window's draws under penalties, for tests/models/*/penalty_request.py
+if(BUILD_TESTING AND (BASALT_MODEL_GQAMOE OR BASALT_MODEL_NEMOTRONH OR BASALT_MODEL_MLADSA))
+  add_executable(penalty_window tests/models/penalty_window.cpp)
+  target_link_libraries(penalty_window PRIVATE models ${_gpu_runtime_target} warnings)
+  basalt_embed_manifest(penalty_window)
+endif()
+
 if(BASALT_MODEL_MISTRAL5)
   include(src/models/mistral5/mistral5.cmake)
 endif()
