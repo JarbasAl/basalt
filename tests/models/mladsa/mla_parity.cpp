@@ -216,7 +216,7 @@ void check_heads_gemv() {
                         double wv = w[i];
                         if (bf) {
                             __nv_bfloat16 v;
-                            std::memcpy(&v, &wb[i], 2);
+                            std::memcpy(static_cast<void*>(&v), &wb[i], 2);
                             wv = __bfloat162float(v);
                         }
                         acc += wv * x[(size_t) h * ldx + k];

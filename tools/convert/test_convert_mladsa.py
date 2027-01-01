@@ -83,6 +83,50 @@ class MlaDsaGgufTest(unittest.TestCase):
             self.convert(path)
         self.assertIn("blk.4.indexer.attn_k.weight", str(cm.exception))
 
+    def patched(self, patch):
+        """The tiny GGUF with `patch(method, name, *args)` in front of the writer's tensor and key calls."""
+        real = {m: getattr(GGUFWriter, m) for m in ("add_f32", "add_raw", "add")}
+        for meth, call in real.items():
+            setattr(GGUFWriter, meth, lambda w, name, *a, meth=meth, call=call, **k: patch(meth, call, w, name, *a, **k))
+        try:
+            return tiny.build(self.t / "patched.gguf")
+        finally:
+            for meth, call in real.items():
+                setattr(GGUFWriter, meth, call)
+
+    def refused(self, path, word):
+        with self.assertRaises(SystemExit) as cm:
+            self.convert(path, "refused.basalt")
+        self.assertIn(word, str(cm.exception))
+
+    def test_a_tensor_of_another_shape_is_refused_by_name(self):
+        names = json.loads(self.convert(tiny.build(self.t / "tiny.gguf")).read("meta"))["tensors"]
+        names = sorted(set(names) | {f"blk.{l}.ffn_{r}_exps.weight" for l in range(tiny.LEAD, len(tiny.FULL))
+                                     for r in ("gate", "up", "down")})
+        # the file's own tensors, a dense layer and a routed layer that has an indexer
+        routed = next(l for l in range(tiny.LEAD, len(tiny.FULL)) if tiny.FULL[l])
+        names = [n for n in names if not n.startswith("blk.") or n.split(".")[1] in ("0", str(routed))]
+        self.assertGreater(len(names), 30)
+
+        for name in names:
+            def cut(meth, call, w, n, *a):
+                if n == name and meth == "add_f32":
+                    return call(w, n, a[0][:-1])
+                if n == name and meth == "add_raw":     # one row, or one expert, fewer
+                    shape, type_name, data = a
+                    return call(w, n, [*shape[:-1], shape[-1] - 1], type_name,
+                                data[:len(data) // shape[-1] * (shape[-1] - 1)])
+                return call(w, n, *a)
+            with self.subTest(name):
+                self.refused(self.patched(cut), name)
+
+    def test_another_router_gate_is_refused(self):
+        for key, value in (("expert_gating_func", 1), ("expert_weights_norm", False)):
+            def change(meth, call, w, n, *a, key=key, value=value):
+                return call(w, n, value, *a[1:]) if n == "deepseek32." + key else call(w, n, *a)
+            with self.subTest(key):
+                self.refused(self.patched(change), key)
+
     def test_a_truncated_gguf_is_refused(self):
         real = GGUFWriter.add_raw, GGUFWriter.add_f32
         for name in ("blk.5.ffn_gate_exps.weight", "blk.5.ffn_up_exps.weight", "blk.2.ffn_gate_inp.weight", "output.weight"):
