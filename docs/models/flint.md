@@ -1,13 +1,24 @@
 # Flint 1.1
+<!-- agent-hint
+covers: how to pack and run Flint 1.1
+source: src/models/flint, tools/convert/checkpoint_flint.py
+generated: no
+verify: python3 tools/check_docs.py docs/models/flint.md
+see: ../precision/flint.md
+-->
 
 Recursive's Flint 1.1 (Apache-2.0): a text model with routed experts, trained for 4-bit weights. It runs with the same command
-as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md).
+as any model. What it supports next to the others: [models](index.md).
+
+```sh
+python3 tools/convert/checkpoint_flint.py --gguf Flint-v1.1-NVFP4.gguf --embedding FILE.safetensors --out flint-v1.1-nvfp4.basalt
+bin/basalt serve flint-v1.1-nvfp4.basalt --max-context 32768
+```
 
 ## Pack
 
-Built from the release's NVFP4 GGUF and the token embedding of its BF16 checkpoint by
-`python3 tools/convert/checkpoint_flint.py --gguf Flint-v1.1-NVFP4.gguf --embedding FILE.safetensors --out flint-v1.1-nvfp4.basalt`.
-No weight is rounded.
+`tools/convert/checkpoint_flint.py` builds the pack from the release's NVFP4 GGUF and the token embedding of its BF16
+checkpoint. No weight is rounded.
 
 - Projections, the dense layers' MLP, the shared experts and the head: NVFP4 planes with one FP32 scale per matrix.
 - Routed experts: the GGUF's NVFP4 blocks, one blob per expert with its three scales at the end, the up
@@ -45,3 +56,6 @@ The `flint` architecture (code in `src/models/flint`):
 
 The model decides itself whether to think, so there are no effort levels. Tool calls use
 `<tool_call>NAME<arg_key>K</arg_key><arg_value>V</arg_value></tool_call>`.
+
+---
+[← Amazon Ergo](ergo.md) · [Home](../index.md) · [Flint 1.1 precision →](../precision/flint.md)

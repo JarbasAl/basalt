@@ -1,4 +1,11 @@
 # Dory 2.0 precision
+<!-- agent-hint
+covers: where Dory 2.0 rounds and what that costs
+source: src/models/dory2, tools/quality_suite
+generated: no
+verify: python3 tools/check_docs.py docs/precision/dory2.md
+see: ../models/ergo.md
+-->
 
 Where Dory 2.0 rounds and what that costs. Guide: [Dory 2.0 4B](../models/dory2.md).
 
@@ -56,3 +63,6 @@ python3 $Q/score.py WORK/ref_assistant.safetensors --basalt DIR/conv_*.txt
 ```
 
 `--loop-draft 7` lets the scorer read 8 rows at a time. It does not change their bits.
+
+---
+[← Dory 2.0 4B](../models/dory2.md) · [Home](../index.md) · [Amazon Ergo →](../models/ergo.md)

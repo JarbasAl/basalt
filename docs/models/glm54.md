@@ -1,7 +1,21 @@
 # GLM-5.4
+<!-- agent-hint
+covers: what GLM-5.4 computes and how to pack and run it
+source: src/models/mladsa
+generated: no
+verify: python3 tools/check_docs.py docs/models/glm54.md
+see: minimax-m3-1-flash.md
+-->
 
-The `mladsa` adapter also runs GLM-5.4 (GGUF architecture `glm-loop`). This page first says what the model computes.
-The source is `src/models/glm-dsa.cpp` of llama.cpp and the metadata of `Xylolabs/GLM-5.4-GGUF` (`IQ2_M`).
+The `mladsa` adapter also runs GLM-5.4 (GGUF architecture `glm-loop`). This page gives the commands, then what the model
+computes.
+
+```sh
+python3 tools/convert/convert.py --gguf GLM-5.4-IQ2_M-00001-of-00007.gguf --out GLM-5.4-IQ2_M.basalt
+bin/basalt serve GLM-5.4-IQ2_M.basalt --max-context 32768
+```
+
+The source is `glm-dsa.cpp` of llama.cpp and the metadata of `Xylolabs/GLM-5.4-GGUF` (`IQ2_M`).
 
 ## Model
 
@@ -42,11 +56,7 @@ A position that is in both sets counts two times, with different keys and values
 
 ## Pack
 
-Make a pack from the GGUF. Give the first shard; the converter reads the others.
-
-```sh
-python3 tools/convert/convert.py --gguf GLM-5.4-IQ2_M-00001-of-00007.gguf --out GLM-5.4-IQ2_M.basalt
-```
+The first command above makes a pack from the GGUF. Give the first shard. The converter reads the others.
 
 The converter keeps the type of each tensor, so the pack has the size of the GGUF. The `IQ2_M` file is 268 GB. Its
 types are:
@@ -101,7 +111,10 @@ with llama.cpp (CPU, fp32 caches) on it. The differences of layer outputs are re
 
 The activations are rounded differently in the quantized products, and the difference grows with the layers of a
 random model. A token also takes another selected cell or expert where two scores are almost equal. With the
-experts of the real types, the final log-probabilities of such a model do not agree, in the engine or in llama.cpp.
-No real weights were run.
+experts of the released file's types, the final log-probabilities of such a model do not agree, in the engine or in llama.cpp.
+The quality on real weights is not measured.
 
 The `mladsa_parity` test compares the loop's kernels with a CPU reference.
+
+---
+[← Flint 1.1 precision](../precision/flint.md) · [Home](../index.md) · [MiniMax M3.1 Flash →](minimax-m3-1-flash.md)

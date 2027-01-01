@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Dolerite">
+<clipPath id="d"><path clip-rule="evenodd" d="M10,6 H32 C48,6 57,17 57,32 C57,47 48,58 32,58 H10 Z M25,21 H31 C38,21 42,25 42,32 C42,39 38,43 31,43 H25 Z"/></clipPath>
+<g clip-path="url(#d)">
+  <polygon points="0,0 39,0 31,31 0,35" fill="#2C6FB7"/>
+  <polygon points="39,0 64,0 64,35 31,31" fill="#E9A23B"/>
+  <polygon points="31,31 64,35 64,64 37,64" fill="#C8477F"/>
+  <polygon points="0,35 31,31 37,64 0,64" fill="#1F8F86"/>
+  <rect x="-17.5" y="27" width="70" height="6" transform="rotate(78 17.5 30)" fill="#F4F7F8" stroke="#14202B" stroke-width="1.7"/>
+  <rect x="19" y="13" width="50" height="6" transform="rotate(38 44 16)" fill="#DDE6EA" stroke="#14202B" stroke-width="1.7"/>
+  <rect x="10" y="48" width="60" height="6" transform="rotate(-24 40 51)" fill="#C6D2D9" stroke="#14202B" stroke-width="1.7"/>
+</g>
+</svg>

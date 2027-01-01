@@ -1,4 +1,19 @@
 # Amazon Ergo
+<!-- agent-hint
+covers: how to pack and run Amazon Ergo
+source: src/models/gqamoe
+generated: no
+verify: python3 tools/check_docs.py docs/models/ergo.md
+see: flint.md
+-->
+
+Amazon Ergo is a text model with routed experts that Dolerite runs from a pack made from a GGUF. This page gives the
+commands, the layers and the memory it needs.
+
+```sh
+python3 tools/convert/convert.py --gguf Ergo-IQ2_XXS-onecard-00001-of-00007.gguf --out Ergo-IQ2_XXS.basalt
+bin/basalt serve Ergo-IQ2_XXS.basalt --max-context 32768
+```
 
 Architecture id `gqamoe`, file architecture `ergo`. What it supports next to the others: [models](index.md).
 
@@ -18,11 +33,7 @@ The KV cache is FP16. A full layer keeps the whole context, a sliding layer keep
 
 ## Pack
 
-No published pack. Convert a GGUF, split or whole:
-
-```sh
-python3 tools/convert/convert.py --gguf Ergo-IQ2_XXS-onecard-00001-of-00007.gguf --out Ergo-IQ2_XXS.basalt
-```
+No pack is published. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are. The router tensors and the norms must be F32. The projections must
 have an MMQ product for the prompt path (without it the engine reads prompts in windows of 8 tokens).
@@ -62,3 +73,6 @@ is `<ctrl3>{"name":...,"arguments":...}<ctrl4>`.
 
 The GGUF holds a SentencePiece vocabulary without merges. The engine reads it as merges, ordered by the scores. Its
 ids differ from llama.cpp's for `<mask>` and `</th>` written as text, and for runs of more than 31 tabs.
+
+---
+[← Dory 2.0 precision](../precision/dory2.md) · [Home](../index.md) · [Flint 1.1 →](flint.md)

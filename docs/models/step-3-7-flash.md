@@ -1,4 +1,19 @@
 # Step 3.7 Flash
+<!-- agent-hint
+covers: how to pack and run Step 3.7 Flash
+source: src/models/gqamoe
+generated: no
+verify: python3 tools/check_docs.py docs/models/step-3-7-flash.md
+see: step-5-preview.md
+-->
+
+Step 3.7 Flash is a text model with gated experts that Dolerite runs from a pack made from a GGUF. This page gives the
+commands, the layers and the limits.
+
+```sh
+python3 tools/convert/convert.py --gguf Step-3.7-Flash-UD-IQ3_XXS-00001-of-00004.gguf --out Step-3.7-Flash-UD-IQ3_XXS.basalt
+bin/basalt serve Step-3.7-Flash-UD-IQ3_XXS.basalt --max-context 32768
+```
 
 Architecture id `gqamoe`, file architecture `step35`. What it supports next to the others: [models](index.md).
 
@@ -19,11 +34,7 @@ The KV cache is FP16. A full layer keeps the whole context, a sliding layer keep
 
 ## Pack
 
-No published pack. Convert a GGUF, split or whole:
-
-```sh
-python3 tools/convert/convert.py --gguf Step-3.7-Flash-UD-IQ3_XXS-00001-of-00004.gguf --out Step-3.7-Flash-UD-IQ3_XXS.basalt
-```
+No pack is published. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The router tensors must
 be F32. The projections must have an MMQ product for the prompt path (without it the engine reads prompts in windows
@@ -57,3 +68,6 @@ opens a `<think>` block: a request that turns thinking off gets effort `low`. `r
 A clamped routed expert computes `silu(min(g, L))`, and llama.cpp computes `min(silu(g), L)`. With `L = 7` they
 differ only when a gate value is above about 7.006, by less than 0.1 % of that value. The dense and shared-expert
 MLPs compute `min(silu(g), L)`.
+
+---
+[← Nemotron 3 precision](../precision/nemotron-3.md) · [Home](../index.md) · [Step 5 Preview →](step-5-preview.md)

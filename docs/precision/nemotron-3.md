@@ -1,4 +1,11 @@
 # Nemotron 3 precision
+<!-- agent-hint
+covers: where Nemotron 3 rounds
+source: src/models/nemotronh
+generated: no
+verify: python3 tools/check_docs.py docs/precision/nemotron-3.md
+see: ../models/step-3-7-flash.md
+-->
 
 Where Nemotron 3 rounds. Guide: [Nemotron 3](../models/nemotron-3.md). Method: the [quality suite](quality-suite.md).
 
@@ -47,3 +54,6 @@ the NVFP4 pack:
 | 1,775 tokens | one span | 16 | 16 | 0.0061 | 0.99985 |
 
 The prompt's token ids equal the release tokenizer's in every case.
+
+---
+[← Nemotron 3](../models/nemotron-3.md) · [Home](../index.md) · [Step 3.7 Flash →](../models/step-3-7-flash.md)
