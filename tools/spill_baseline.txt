@@ -37,6 +37,8 @@
 40	basalt::models::ernie55::(anonymous namespace)::split_sigmoid_route_sort_kernel(float const*, float const*, float const*, int, int, bool, int*, float*, basalt::kernels::ResidentTabs, float)
 256	basalt::models::glm5next::(anonymous namespace)::kda_norm_kernel(float const*, float const*, float const*, float*, int, int, float)
 32	basalt::models::glm5next::(anonymous namespace)::kpool_compress_kernel(float const*, float const*, float const*, float*, int, int, int)
+128	basalt::models::gqamoe::(anonymous namespace)::k_block_scores(float const*, unsigned short const*, long, int, int, int, float*)
+256	basalt::models::gqamoe::(anonymous namespace)::k_select_blocks(float const*, long, int, int, int, int, int, int, int*)
 64	basalt::models::hy4flash::(anonymous namespace)::l2_read_ahead_kernel(basalt::models::hy4flash::L2Ranges, unsigned int*, unsigned int)
 64	basalt::models::hy4flash::(anonymous namespace)::pool_kernel(float const*, float const*, float const*, float const*, basalt::models::hy4flash::IndexerArgs, int, int, __half*)
 32	basalt::models::hy4flash::(anonymous namespace)::rope_heads_kernel(float*, basalt::models::hy4flash::IndexerArgs, int)
