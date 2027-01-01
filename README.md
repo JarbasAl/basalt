@@ -33,7 +33,7 @@ and follows the original's `main`. The original project does not support this fo
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one. The first answer after a start no longer depends on old bytes in memory | this fork ([#5](https://github.com/TigreGotico/dolerite/pull/5), [#11](https://github.com/TigreGotico/dolerite/pull/11)) |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
 | [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
-| [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The JSON reader now keeps arrays of more than 64 items | this fork |
+| [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The model file reader keeps JSON arrays of up to 1,024 items | this fork |
 | [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
 | [Xing4.1 Flash](docs/models/xing41.md) | Runs DeepSeek V3.2 style models with a lightning indexer, on one card. Tested on tiny packs only | this fork |
 | [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
