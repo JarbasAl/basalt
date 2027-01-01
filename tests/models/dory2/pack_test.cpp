@@ -1,8 +1,10 @@
 // tests/models/dory2/pack_test.cpp - the dory2 pack reader against a tiny pack written here: the geometry, the tensor
 // table with absolute offsets, and each refusal with its message. The pack has all three layer kinds (GDP, attention,
 // MLP) and three conditioned layers.
+#include "models/dory2/model.hpp"
 #include "models/dory2/pack.hpp"
 
+#include "basalt/core/loader.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,8 +13,10 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -211,6 +215,21 @@ int main() {
               "only layers n_in.. are conditioned");
         check(p.find("blk.0.attn_q.weight") == nullptr, "the GDP layer has no attention");
     }
+
+    // The load refuses negative loop flags before it touches a card.
+    for (const auto& [loops, draft, want] : {std::tuple{-1, 0, "--loops -1"}, std::tuple{0, -1, "--loop-draft -1"}}) {
+        loops_flag() = loops;
+        loop_draft_flag() = draft;
+        basalt::model::LoadRequest req;
+        req.paths = {path};
+        core::LoadPlan reads;
+        std::vector<std::unique_ptr<basalt::model::ModelSession>> sessions;
+        Dory2Model m;
+        const basalt::model::Result r = m.plan(req, reads, sessions);
+        check(r.status == basalt::model::Status::Refused && r.message.find(want) != std::string::npos,
+              std::string("the load refuses ") + want + ": " + r.message);
+    }
+    loops_flag() = loop_draft_flag() = 0;
 
     // Refusals. Each case rewrites the good pack's meta or table.
     {
