@@ -38,7 +38,8 @@ hidden 2,688, 128 experts top-6, no latent projection, so the experts read the 2
 
 ## Pack
 
-No pack is published. The first command above makes one from NVIDIA's NVFP4 checkpoint, or from a BF16 one.
+Ready pack: [Cascade 3 30B-A3B, NVFP4](https://huggingface.co/ojas-consulting/Nemotron-Labs-Cascade-3-30B-A3B-NVFP4-Basalt), made by ojas-consulting, not by this fork. The speed figures of this fork use it.
+The first command above makes a pack from NVIDIA's NVFP4 checkpoint, or from a BF16 one.
 
 The routed experts keep the checkpoint's NVFP4 codes and scales bit for bit, stored at their width rounded up to
 whole 256-value tiles, which the grouped kernels read: zero columns on the up rows and zero rows on the down part
