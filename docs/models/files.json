@@ -996,5 +996,28 @@
    }
   ],
   "short": "There is no ready file. We ran IQ2_XS, which we made ourselves."
+ },
+ "ling-3-3-flash": {
+  "rows": [
+   {
+    "file": "IQ3_M GGUF",
+    "type": "IQ3_M, a 3-bit mix",
+    "gb": 255.2,
+    "speed": {
+     "write": 9.7,
+     "read": 190,
+     "engine": "dolerite",
+     "hardware": "RTX 5090, 96 GB RAM"
+    },
+    "use": "You convert it yourself. We ran it.",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF"
+   },
+   {
+    "file": "Other GGUF types",
+    "type": "gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1",
+    "use": "The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others."
+   }
+  ],
+  "short": "Take the IQ3_M GGUF, the only file that we ran. With 96 GB of RAM it wrote 10 tokens/s."
  }
 }
