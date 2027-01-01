@@ -97,7 +97,6 @@ __global__ void __launch_bounds__(kIdxDim) k_summaries(const float* __restrict__
 }
 
 constexpr int kSelThreads = 256;
-constexpr int kMaxGroupHeads = 16;   // indexer heads of one KV head
 
 // The key that orders scores as numbers (-0 equals +0).
 __device__ __forceinline__ unsigned score_key(float s) {

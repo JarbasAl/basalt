@@ -90,7 +90,9 @@ def run(a, arch, env) -> int:
                        check=True, env=env, stdout=subprocess.DEVNULL)
         cases = [(rows, "whole", name, held) for rows in (1, 4, 24)
                  for name, held in (("RAM and file", ram), ("RAM", options["experts_n"]))]
-        for rows, mode, name, held in cases + [(1500, "ring", "RAM", options["experts_n"])]:
+        # MiniMax M3 has no sliding layer, so there is no ring for a long read to overwrite
+        long_read = "whole" if arch == "minimaxm3" else "ring"
+        for rows, mode, name, held in cases + [(1500, long_read, "RAM", options["experts_n"])]:
             ids.write_text(" ".join(str(t * 7 % 500) for t in range(rows)))
             cmd = [a.logits, str(pack), str(ids), str(Path(d, "out.f32")), mode, "--context", "8192",
                    "--expert-vram", str(slots), "--expert-ram", str(held)]
