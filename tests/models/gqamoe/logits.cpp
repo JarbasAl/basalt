@@ -1,6 +1,7 @@
 // tests/models/gqamoe/logits.cpp - the logits a pack gives for token ids, for the comparison with llama.cpp.
 //
-//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--before OTHER.txt]
+//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--ram-mib N] [--before OTHER.txt]
+// (glm5next_logits is the same program.)
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
         else if (a == "--expert-vram") expert_vram = std::atoi(argv[i + 1]);
         else if (a == "--resident-gib") resident_gib = std::atof(argv[i + 1]);
         else if (a == "--bus-share") bus_share = std::atof(argv[i + 1]);
+        else if (a == "--ram-mib") resident_gib = std::atof(argv[i + 1]) / 1024.0;
         else if (a == "--before") before = argv[i + 1];
         else if (a == "--then") then = argv[i + 1];
         else require(false, "unknown option " + a);

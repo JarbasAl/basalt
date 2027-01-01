@@ -72,6 +72,29 @@ std::string fixture() {
     return make_pack("/tmp/glm5next_runnable.basalt", "");
 }
 
+/// The logits of every position of `tokens`, one token a window on a fresh model of `path`. Empty if it does not run.
+std::vector<float> decode_rows(const std::string& path, const std::vector<int32_t>& tokens) {
+    basalt::models::glm5next::GlmModel m;
+    basalt::core::LoadPlan plan;
+    std::vector<std::unique_ptr<basalt::model::ModelSession>> ss;
+    basalt::model::LoadRequest rq;
+    rq.paths = {path};
+    std::string e;
+    if (!m.plan(rq, plan, ss).ok() || !basalt::core::Loader{}.run(plan, e) || !m.attach(rq, ss).ok() || ss.empty())
+        return {};
+    const int vocab = m.desc().n_vocab;
+    std::vector<float> rows(tokens.size() * (size_t) vocab, 0.f);
+    for (size_t t = 0; t < tokens.size(); ++t) {
+        basalt::model::DecodeRequest dr;
+        dr.tokens = &tokens[t];
+        dr.n_tokens = 1;
+        dr.pos = (int64_t) t;
+        dr.logits = rows.data() + t * (size_t) vocab;
+        if (!ss[0]->decode_window(dr).ok()) return {};
+    }
+    return rows;
+}
+
 bool have_sm120() {
     int n = 0;
     if (cudaGetDeviceCount(&n) != cudaSuccess) return false;
@@ -93,6 +116,9 @@ int argmax(const std::vector<float>& v) {
     for (int i = 1; i < (int) v.size(); ++i) if (v[i] > v[best]) best = i;
     return best;
 }
+
+
+#include "forward_tail.hpp"   // tail_and_clamp_checks, over the helpers above
 
 }  // namespace
 
@@ -283,6 +309,8 @@ int main() {
                   "the dense block ignores swiglu_clamp_exp");
         }
     }
+
+    tail_and_clamp_checks(one);
 
     // --- the same session, asked for position 0 twice, must answer the same. A session outlives the conversations it
     // serves and this model keeps no checkpoint to restore, so position 0 is the only signal that the KDA state and

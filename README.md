@@ -41,6 +41,7 @@ and follows the original's `main`. The original project does not support this fo
 | [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
 | [`qwen35moe` experts off the card](docs/models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](docs/configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
+| [GLM-5.3-Flash files with mixed expert types](docs/models/glm-5-3-flash.md) | Loads GGUF files whose layers differ in expert block type, and reads file experts in parallel during a prompt | this fork |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).

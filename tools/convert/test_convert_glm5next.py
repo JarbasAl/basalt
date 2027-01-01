@@ -2,9 +2,11 @@
 layer, the drafter block's own sections, and what the converter refuses."""
 import json
 import math
+import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,7 @@ import ggufq  # noqa: E402
 from gguf_reader import GGUFFile  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 import iq_fixture  # noqa: E402
+import model_sections  # noqa: E402
 from model_file import SECTION_ALIGN, ModelFile  # noqa: E402
 
 N_EXPERT = 32             # expert_count: the router takes a multiple of 32 and throws otherwise
@@ -112,16 +115,27 @@ def base_name(name: str) -> str:
 P = "glm5-next."
 
 
+class _Shapes(dict):
+    """Stands in for a GGUFWriter and keeps only each tensor's shape."""
+
+    def add_raw(self, name, shape, ty, data):
+        self[name] = list(shape)
+
+    def write(self, path):
+        return None
+
+
 class Glm5NextTest(unittest.TestCase):
     def gguf(self, path, kinds=KINDS, kinds_meta=None, nextn=1, drop=(), runnable=False, quant_dense=False,
-             embed_type="F32", dense_clamp_exp=CLAMP_EXP,
-             kpool=KPOOL, top_k=2):
+             embed_type="F32", dense_clamp_exp=CLAMP_EXP, clamp_exp=CLAMP_EXP, clamp_shexp=CLAMP_SHEXP,
+             kpool=KPOOL, top_k=2, n_ff_shexp=N_FF_SHEXP, q8_experts=False):
         rng = np.random.default_rng(3)
         g = GGUFWriter()
-        self.kpool = kpool
         self.raw = {}
+        self.kpool, self.n_ff_shexp, self.q8_experts = kpool, n_ff_shexp, q8_experts
 
         def raw(name, shape, ty):
+            shape = real[name]
             vals, bpb = BLOCK[ty]
             data = rng.bytes(math.prod(shape) // vals * bpb)
             self.raw[name] = data
@@ -132,6 +146,7 @@ class Glm5NextTest(unittest.TestCase):
             the runnable fixture multiplies them, and a plain standard normal inflates this fixture's residual about
             a thousandfold per block - which turns every comparison between two slightly different arithmetic paths
             into chaos, and makes the forward test's agreement assertions meaningless."""
+            shape = real[name]
             vals = rng.standard_normal(shape)
             if len(shape) > 1:
                 vals = vals / math.sqrt(shape[-1])
@@ -166,9 +181,10 @@ class Glm5NextTest(unittest.TestCase):
         g.add(P + "expert_used_count", 2, "u32")
         g.add(P + "expert_shared_count", N_SHARED, "u32")
         g.add(P + "expert_feed_forward_length", N_FF_EXP, "u32")
-        g.add(P + "expert_shared_feed_forward_length", N_FF_SHEXP, "u32")
-        g.add(P + "swiglu_clamp_exp", [dense_clamp_exp] * DENSE_LAYERS + [CLAMP_EXP] * (len(kinds) - DENSE_LAYERS))
-        g.add(P + "swiglu_clamp_shexp", [CLAMP_SHEXP] * len(kinds))
+        g.add(P + "expert_shared_feed_forward_length", n_ff_shexp, "u32")
+        g.add(P + "swiglu_clamp_exp", [dense_clamp_exp] * DENSE_LAYERS + [clamp_exp] * (len(kinds) - DENSE_LAYERS))
+        if clamp_shexp is not None:
+            g.add(P + "swiglu_clamp_shexp", [clamp_shexp] * len(kinds))
         g.add(P + "expert_gating_func", 2, "u32")
         g.add(P + "expert_weights_scale", 2.5, "f32")
         g.add(P + "expert_weights_norm", True)
@@ -181,6 +197,9 @@ class Glm5NextTest(unittest.TestCase):
         g.add("tokenizer.ggml.tokens", TOKENS)
         if runnable:
             return self._runnable_tensors(g, rng, kinds, path, quant_dense, embed_type)
+        # the placeholders' contents are random, their shapes are the runnable form's
+        real = _Shapes()
+        self._runnable_tensors(real, np.random.default_rng(3), kinds, path)
         raw("token_embd.weight", [256, 3], "Q6_K")
         raw("output.weight", [256, 3], "Q6_K")
         f32("output_norm.weight", [8])
@@ -297,8 +316,14 @@ class Glm5NextTest(unittest.TestCase):
             lands the dequantized blob at 1/sqrt(fan-in), the convention f32() uses: without it a repaired block
             dequantizes to an RMS of tens and every block's expert FFN sums them into a runaway residual."""
             scale = 1.0 / (IQ_DEQ_RMS[ty] * math.sqrt(shape[0])) if ty in IQ_DEQ_RMS else 1.0
-            data, _ref = iq_fixture.blocks(ty, int(np.prod(shape[1:])), shape[0], next(iq_seed), scale)
-            self.iq[name] = data.tobytes()
+            seed = next(iq_seed)
+            if self.q8_experts:
+                vals = np.random.default_rng(seed).standard_normal([shape[0], int(np.prod(shape[1:]))])
+                # quiet: the activations either engine quantizes to multiply a Q8_0 expert stay below what a comparison sees
+                ty, self.iq[name] = "Q8_0", q8_0_blocks(vals * 0.01 / math.sqrt(shape[0]))
+            else:
+                data, _ref = iq_fixture.blocks(ty, int(np.prod(shape[1:])), shape[0], seed, scale)
+                self.iq[name] = data.tobytes()
             g.add_raw(name, list(shape), ty, self.iq[name])
 
         # A lookup reads a single column. Its scale should not depend on the vocabulary size.
@@ -361,7 +386,7 @@ class Glm5NextTest(unittest.TestCase):
                 for role, ty in (("gate", IQ_GU), ("up", IQ_GU), ("down", IQ_DOWN)):
                     shape = [N_FF_EXP, E, N_EXPERT] if role == "down" else [E, N_FF_EXP, N_EXPERT]
                     iq(b + f"ffn_{role}_exps.weight", shape, ty)
-                sh = N_FF_SHEXP * N_SHARED
+                sh = self.n_ff_shexp * N_SHARED
                 f32(b + "ffn_gate_shexp.weight", [E, sh])
                 f32(b + "ffn_up_shexp.weight", [E, sh])
                 f32(b + "ffn_down_shexp.weight", [sh, E])
@@ -482,6 +507,18 @@ class Glm5NextTest(unittest.TestCase):
         self.assertEqual(g["attention.indexer.kpool"], 2)
         self.assertEqual(g["hyper_connection.count"], 4)
 
+    def test_a_tensor_of_another_shape_is_refused_by_name(self):
+        src = self.gguf(self.t / "cut.gguf")
+        writer_add = GGUFWriter.add_f32
+        for name in ("output_norm.weight", "blk.0.ssm_norm.weight", "blk.2.indexer.k_norm.weight",
+                     "blk.2.exp_probs_b.bias"):
+            def cut(g, n, vals, name=name):
+                writer_add(g, n, vals[:-1] if n == name else vals)
+
+            with self.subTest(name), mock.patch.object(GGUFWriter, "add_f32", cut):
+                with self.assertRaisesRegex(SystemExit, re.escape(name) + " has the shape"):
+                    self.convert(gguf=[str(self.gguf(src))])
+
     def test_experts_section_skips_the_dense_layer(self):
         m = self.convert()
         lines = m.read("experts.layout").decode().splitlines()
@@ -492,7 +529,7 @@ class Glm5NextTest(unittest.TestCase):
         self.assertEqual([int(c[0]) for c in mtp_lines], [MTP])
         out, off = m.read("experts"), 0
         for l in range(DENSE_LAYERS, MTP):
-            per = {r: math.prod([256, 2]) // BLOCK[ty][0] * BLOCK[ty][1]
+            per = {r: E * N_FF_EXP // BLOCK[ty][0] * BLOCK[ty][1]
                    for r, ty in (("gate", GU[l]), ("up", GU[l]), ("down", DOWN[l]))}
             blob = sum(per.values())
             for e in range(N_EXPERT):
@@ -582,6 +619,28 @@ class Glm5NextTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             convert.convert(self.args(gguf=[str(bad)]))
         self.assertIn("indexer_compressor_gate", str(cm.exception))
+
+    def without(self, gone):
+        """The tiny GGUF with one tensor left out."""
+        real = {m: getattr(GGUFWriter, m) for m in ("add_f32", "add_raw")}
+        for meth, add in real.items():
+            setattr(GGUFWriter, meth, lambda w, name, *a, add=add: None if name == gone else add(w, name, *a))
+        try:
+            return self.gguf(self.t / "short.gguf")
+        finally:
+            for meth, add in real.items():
+                setattr(GGUFWriter, meth, add)
+
+    def test_a_file_without_any_one_of_its_tensors_is_refused_by_name(self):
+        whole = self.gguf(self.t / "whole.gguf")
+        names = sorted(model_sections.SourceModel([whole], frozenset(), size_of=lambda n, t: 0).where)
+        self.assertGreater(len(names), 90)
+        for name in names:
+            with self.subTest(name):
+                short = self.without(name)
+                with self.assertRaises(SystemExit) as cm:
+                    convert.convert(self.args(gguf=[str(short)], force=True))
+                self.assertIn(name, str(cm.exception))
 
     def test_no_drafter_block_is_refused(self):
         bad = self.gguf(self.t / "bad-nextn.gguf", nextn=0)
