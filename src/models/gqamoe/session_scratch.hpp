@@ -36,6 +36,10 @@ struct GqaMoeSession::Scratch {
     float* rweights = nullptr;  // [T][n_used]
     int32_t* rids = nullptr;    // [T][n_used]
     int32_t* pos = nullptr;     // [T][3]
+    float* iq = nullptr;        // block sparse layers: the indexer's queries [T][H][128]
+    float* ik = nullptr;        // and keys before their norm [T][128]
+    float* scores = nullptr;    // [T][H][blocks of the context]
+    int32_t* picked = nullptr;  // the blocks a row attends [T][H][top_k]
     std::vector<void*> blocks;
 };
 

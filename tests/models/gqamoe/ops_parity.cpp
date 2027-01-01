@@ -1,12 +1,14 @@
 // tests/models/gqamoe/ops_parity.cpp - the gqamoe kernels against double CPU references at Step 3.7 Flash's geometry (the
 // positions, the head gate, the clamped and unclamped SwiGLU), and the rotation with the frequencies given by the caller
 // against the same rotation computed from theta. Step 5's sparse indexer kernels and the attention over a list of cells
-// against CPU references, with a time for one selection and attention at a 100,000-token context.
+// against CPU references, with a time for one selection and attention at a 100,000-token context, and MiniMax M3.1's block sparse attention: the
+// block scores, the blocks picked and the attention over them.
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
 #include "basalt/platform/clock.hpp"
 #include "models/gqamoe/kernels/indexer.hpp"
 #include "models/gqamoe/kernels/ops.hpp"
+#include "models/gqamoe/kernels/sparse_attn.hpp"
 
 #include <cuda_bf16.h>
 
@@ -105,6 +107,70 @@ void check_swiglu(float limit) {
         ref[i] = a * v;
     }
     report(limit > 0 ? "swiglu 9 x 11264, limit 7" : "swiglu 9 x 11264, no limit", host(dh, n), ref, 1e-6);
+}
+
+// MiniMax M3's SwiGLU-OAI on rows `ld` apart: min(g, 7) sigmoid(1.702 min(g, 7)) (clamp(u, -7, 7) + 1)
+void check_swiglu_oai() {
+    const int rows = 9, width = 1536, ld = 2 * width;
+    const auto gu = rnd((size_t) rows * ld, 6.f);
+    float *d = dev(gu), *dh = dev(std::vector<float>((size_t) rows * width));
+    basalt::kernels::swiglu_oai(d, d + width, dh, rows, width, ld, nullptr);
+    std::vector<double> ref((size_t) rows * width);
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < width; ++c) {
+            const double g = std::min((double) gu[(size_t) r * ld + c], 7.0);
+            const double u = std::clamp((double) gu[(size_t) r * ld + width + c], -7.0, 7.0);
+            ref[(size_t) r * width + c] = g * sig(1.702 * g) * (u + 1.0);
+        }
+    report("swiglu_oai 9 x 1536 of 3072", host(dh, ref.size()), ref, 1e-6);
+}
+
+// The block sparse indexer's rows: RMS norm by the weight, then the first `rot` values rotated NeoX style at the row's
+// position; queries in fp32, keys (one head) into the fp16 cache at their cells.
+void check_index_rows() {
+    const int T = 5, HD = 128, rot = 64;
+    const int64_t pos0 = 1000;
+    const float eps = 1e-6f;
+    std::vector<float> freq(rot / 2), w = rnd(HD, 0.5f);
+    for (int i = 0; i < rot / 2; ++i) freq[(size_t) i] = (float) std::pow(5e6, -2.0 * i / rot);
+    float *dw = dev(w), *dfreq = dev(freq);
+    for (const int H : {4, 1}) {
+        const auto x = rnd((size_t) T * H * HD, 3.f);
+        std::vector<double> ref(x.size());
+        for (int t = 0; t < T; ++t)
+            for (int h = 0; h < H; ++h) {
+                const size_t at = ((size_t) t * H + h) * HD;
+                double sq = 0.0, row[HD];
+                for (int i = 0; i < HD; ++i) sq += (double) x[at + i] * x[at + i];
+                for (int i = 0; i < HD; ++i) ref[at + i] = row[i] = x[at + i] / std::sqrt(sq / HD + eps) * w[(size_t) i];
+                for (int i = 0; i < rot / 2; ++i) {
+                    const double a = (double) (pos0 + t) * freq[(size_t) i], c = std::cos(a), s = std::sin(a);
+                    ref[at + i] = row[i] * c - row[i + rot / 2] * s;
+                    ref[at + i + rot / 2] = row[i + rot / 2] * c + row[i] * s;
+                }
+            }
+        float* dx = dev(x);
+        if (H > 1) {
+            float* out = dev(std::vector<float>(x.size()));
+            index_rows(dx, dw, eps, dfreq, rot, pos0, T, H, out, nullptr, nullptr);
+            report("index_rows, 5 x 4 query heads", host(out, ref.size()), ref, 1e-5);
+            cudaFree(out);
+        } else {
+            std::vector<uint16_t> cache((size_t) (pos0 + T) * HD);
+            uint16_t* d = nullptr;
+            cudaMalloc((void**) &d, cache.size() * 2);
+            index_rows(dx, dw, eps, dfreq, rot, pos0, T, 1, nullptr, d, nullptr);
+            cudaDeviceSynchronize();
+            cudaMemcpy(cache.data(), d, cache.size() * 2, cudaMemcpyDeviceToHost);
+            std::vector<float> got(ref.size());
+            for (size_t i = 0; i < got.size(); ++i) got[i] = __half2float(__ushort_as_half(cache[(size_t) pos0 * HD + i]));
+            report("index_rows, 5 keys into their cells", got, ref, 5e-4);
+            cudaFree(d);
+        }
+        cudaFree(dx);
+    }
+    cudaFree(dw);
+    cudaFree(dfreq);
 }
 
 // attn_qk_prepare with inv_freq_given against the same call with theta: the same spec must rotate the same way
@@ -429,6 +495,101 @@ void time_sparse() {
     std::printf("32 rows at 100000 tokens: indexer_select %.3f ms, gqa_sparse_attn %.3f ms\n", ms[0], ms[1]);
 }
 
+// Position p in cell p; `local` 2, so the block before the row's own is forced too. The rows start at pos0, past
+// top_k blocks, and cross a block boundary.
+void check_sparse(int block, int top_k, int group) {
+    const int T = 6, KV = 2, H = group * KV, HD = 128, local = 2;
+    const int64_t pos0 = (int64_t) block * (top_k + 3) - 3, cells = pos0 + T;
+    const int n_blocks = (int) ((cells - 1) / block) + 1;
+    auto q = rnd((size_t) T * H * HD), iq = rnd((size_t) T * KV * HD);
+    std::vector<uint16_t> k((size_t) cells * KV * HD), v(k.size()), idx((size_t) cells * HD);
+    std::vector<float> kf(k.size()), vf(v.size()), ix(idx.size());
+    std::normal_distribution<float> nd(0.f, 0.5f);
+    auto fill = [&](std::vector<uint16_t>& h, std::vector<float>& f) {
+        for (size_t i = 0; i < h.size(); ++i) {
+            const __half x = __float2half_rn(nd(rng));
+            h[i] = __half_as_ushort(x);
+            f[i] = __half2float(x);
+        }
+    };
+    fill(k, kf);
+    fill(v, vf);
+    fill(idx, ix);
+    auto dev16 = [](const std::vector<uint16_t>& h) {
+        uint16_t* d = nullptr;
+        cudaMalloc((void**) &d, h.size() * 2);
+        cudaMemcpy(d, h.data(), h.size() * 2, cudaMemcpyHostToDevice);
+        return d;
+    };
+    uint16_t *dk = dev16(k), *dv = dev16(v), *di = dev16(idx);
+    float *dq = dev(q), *diq = dev(iq), *ds = dev(std::vector<float>((size_t) T * KV * n_blocks));
+    float* dout = dev(std::vector<float>(q.size()));
+    int32_t* dids = nullptr;
+    cudaMalloc((void**) &dids, (size_t) T * KV * top_k * 4);
+    block_scores(diq, di, pos0, T, KV, block, n_blocks, ds, nullptr);
+    select_blocks(ds, pos0, T, KV, block, n_blocks, top_k, local, dids, nullptr);
+    sparse_attend(dq, dk, dv, dids, pos0, T, H, KV, block, top_k, dout, nullptr);
+    std::vector<int32_t> ids((size_t) T * KV * top_k);
+    cudaDeviceSynchronize();
+    cudaMemcpy(ids.data(), dids, ids.size() * 4, cudaMemcpyDeviceToHost);
+
+    std::vector<float> scores = host(ds, (size_t) T * KV * n_blocks);
+    std::vector<double> sref(scores.size()), oref(q.size());
+    std::vector<float> sgot;
+    std::vector<double> swant;
+    int bad = 0;
+    for (int t = 0; t < T; ++t)
+        for (int h = 0; h < KV; ++h) {
+            const int64_t pos = pos0 + t;
+            const int own = (int) (pos / block);
+            std::vector<std::pair<double, int>> order;
+            for (int b = 0; b <= own; ++b) {
+                double best = -1e300;
+                for (int64_t c = (int64_t) b * block; c <= std::min<int64_t>(pos, (int64_t) (b + 1) * block - 1); ++c) {
+                    double dot = 0;
+                    for (int d = 0; d < HD; ++d) dot += (double) iq[((size_t) t * KV + h) * HD + d] * ix[(size_t) c * HD + d];
+                    best = std::max(best, dot);
+                }
+                sgot.push_back(scores[((size_t) t * KV + h) * n_blocks + b]);
+                swant.push_back(best);
+                if (b <= own - local) order.push_back({-best, b});
+            }
+            std::sort(order.begin(), order.end());
+            std::vector<int> want = {own - 1, own};
+            for (int i = 0; i < top_k - local; ++i) want.push_back(order[(size_t) i].second);
+            std::sort(want.begin(), want.end());
+            for (int i = 0; i < top_k; ++i) bad += ids[((size_t) t * KV + h) * top_k + i] != want[(size_t) i];
+            for (int g = 0; g < group; ++g) {
+                const size_t at = ((size_t) t * H + h * group + g) * HD;
+                std::vector<double> logit, out((size_t) HD, 0.0);
+                std::vector<int64_t> seen;
+                for (int b : want)
+                    for (int64_t c = (int64_t) b * block; c <= std::min<int64_t>(pos, (int64_t) (b + 1) * block - 1); ++c) {
+                        double dot = 0;
+                        for (int d = 0; d < HD; ++d) dot += (double) q[at + d] * kf[((size_t) c * KV + h) * HD + d];
+                        logit.push_back(dot / std::sqrt((double) HD));
+                        seen.push_back(c);
+                    }
+                const double mx = *std::max_element(logit.begin(), logit.end());
+                double sum = 0;
+                for (size_t i = 0; i < logit.size(); ++i) {
+                    const double p = std::exp(logit[i] - mx);
+                    sum += p;
+                    for (int d = 0; d < HD; ++d) out[(size_t) d] += p * vf[((size_t) seen[i] * KV + h) * HD + d];
+                }
+                for (int d = 0; d < HD; ++d) oref[at + d] = out[(size_t) d] / sum;
+            }
+        }
+    char what[96];
+    std::snprintf(what, sizeof what, "block_scores, blocks of %d", block);
+    report(what, sgot, swant, 1e-6);
+    std::printf("%-44s %d wrong  %s\n", "select_blocks", bad, bad ? "FAIL" : "ok");
+    failures += bad != 0;
+    std::snprintf(what, sizeof what, "sparse_attend, %d x %d, %d heads a KV head", top_k, block, group);
+    report(what, host(dout, oref.size()), oref, 1e-5);
+    for (void* d : {(void*) dk, (void*) dv, (void*) di, (void*) dq, (void*) diq, (void*) ds, (void*) dout, (void*) dids}) cudaFree(d);
+}
+
 }  // namespace
 
 int main() {
@@ -436,6 +597,8 @@ int main() {
     check_gate();
     check_swiglu(0.f);
     check_swiglu(7.f);
+    check_swiglu_oai();
+    check_index_rows();
     check_given_frequencies();
     check_indexer_norm(false);
     check_indexer_norm(true);
@@ -448,6 +611,8 @@ int main() {
     check_window_192(512, false);
     check_window_192(512, true);
     time_sparse();
+    check_sparse(32, 4, 4);
+    check_sparse(128, 16, 16);
     std::printf("%s\n", failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;
 }

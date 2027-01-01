@@ -102,6 +102,16 @@ __global__ void swiglu_clamped_kernel(const float* g, const float* u, float limi
     h[i] = gv / (1.0f + expf(-gv)) * uv;
 }
 
+__global__ void swiglu_oai_kernel(const float* g, const float* u, float* h, int64_t rows, int64_t width, int64_t ld) {
+    pdl_launch_dependents();
+    pdl_wait();
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= rows * width) return;
+    const int64_t r = i / width, c = i % width;
+    const float gv = fminf(g[r * ld + c], cpu::kOaiLimit), uv = fminf(fmaxf(u[r * ld + c], -cpu::kOaiLimit), cpu::kOaiLimit);
+    h[i] = gv / (1.0f + expf(-cpu::kOaiAlpha * gv)) * (uv + 1.0f);
+}
+
 __device__ __forceinline__ void swiglu_clamped_q8_1_stage(const float* g, const float* u, float limit, Q81Fm* y,
                                                           int64_t n, int64_t i) {
     if (i >= n) return;   // n is a multiple of 32: whole warps return

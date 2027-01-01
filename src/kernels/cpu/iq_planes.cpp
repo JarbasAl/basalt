@@ -16,7 +16,7 @@ bool iq_planes_fits(const NativeFmt& f) {
     static const bool cpu = cpu_avx512_novbmi_ok() && cpu_bmi2_fast_ok() && !cpu_avx512_ok();
     return cpu && iq_plane_block(f.gu_type) > 0 && iq_plane_block(f.d_type) > 0 && f.up_type == f.gu_type && f.n_embd > 0 &&
            f.n_embd % kBlock == 0 && f.n_ffk > 0 && f.n_ffk % kBlock == 0 && f.tail == 0 && f.gate_softcap <= 0.f &&
-           f.up_softcap <= 0.f && !f.gelu && !f.relu2 && !f.down_sectors && !f.sparse_down;
+           f.up_softcap <= 0.f && !f.gelu && !f.oai && !f.relu2 && !f.down_sectors && !f.sparse_down;
 }
 
 IqPlanesLayout iq_planes_layout(const NativeFmt& f) {

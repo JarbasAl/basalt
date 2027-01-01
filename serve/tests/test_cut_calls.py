@@ -14,6 +14,8 @@ from serve.models.glm5next import Glm5Next
 from serve.models.hy4flash import OFFICIAL_SUFFIX, Hy4Flash, Tags
 from serve.models.inkling2 import END, HEADER, TOOL_JSON, Inkling2
 from serve.models.gqamoe import GqaMoe
+from serve.models.minimaxm3 import CALL, CALL_END, NS, MiniMaxM3
+from serve.models.minimaxm3 import INVOKE_END as MINIMAX_INVOKE_END
 from serve.models.mistral5 import Mistral5
 from serve.models.museglimmer import MuseGlimmer
 from serve.models.nemotronh import NemotronH
@@ -59,6 +61,8 @@ def whole_calls():
         (GqaMoe(), qwen),
         (Ergo(), "<ctrl3>" + json.dumps({"name": "write", "arguments": ARGS}) + "<ctrl4>"),
         (Qwen4(), qwen),
+        (MiniMaxM3(), f'{CALL}\n{NS}<invoke name="write">' + params(NS + "<{k}>{v}" + NS + "</{k}>")
+                      + f"{MINIMAX_INVOKE_END}\n{CALL_END}"),
         (Dory2(), qwen),
     ):
         for tag in dialect.marked_controls:         # the control tokens its parser reads by id

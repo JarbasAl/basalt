@@ -626,6 +626,7 @@ bool ExpertTier::finish_open(OpenProbe& p, core::policy::Homes homes, int ram_sl
         f.gate_softcap = el.gate_softcap;
         f.up_softcap = el.up_softcap;
         f.gelu = el.gelu;
+        f.oai = el.oai;
         if (el.relu2) kernels::cpu::native_fmt_gateless(f, el.relu2_cap);
         fmt_.push_back(f);
     }
@@ -647,6 +648,7 @@ bool ExpertTier::finish_open(OpenProbe& p, core::policy::Homes homes, int ram_sl
                 f.gate_softcap = el.gate_softcap;
                 f.up_softcap = el.up_softcap;
                 f.gelu = el.gelu;
+                f.oai = el.oai;
                 if (el.relu2) kernels::cpu::native_fmt_gateless(f, el.relu2_cap);
                 fmt_at_[(size_t) l * (size_t) n_expert_ + (size_t) e] = f;
             }

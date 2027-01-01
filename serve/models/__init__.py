@@ -8,7 +8,7 @@ from serve import frontend
 
 
 CHAT_PROTOCOL_KEY = "tokenizer.chat_protocol"      # the pack's gguf_kv key naming the protocol its chat is written in
-PROTOCOL_PRETOKENIZERS = {"qwen4": "qwen4"}         # a pre-tokenizer only one chat protocol's models use -> that protocol
+PROTOCOL_PRETOKENIZERS = {"qwen4": "qwen4", "minimax-m2": "minimax-m3"}         # a pre-tokenizer only one chat protocol's models use -> that protocol
 
 
 def chat_protocol(kv: dict) -> str | None:
@@ -45,6 +45,7 @@ class Dialect:
     thinks_in_blocks = False                # its thinking is a block of its reply: the grammar is told when it is off
     closes_message_for_call = False         # a reply of messages: a forced call after an open text message first closes it
     grammar_bans_thinking = False           # thinking off: a request's grammar is told, so its think tag never opens
+    tool_grammar = True                     # the engine holds its calls to a grammar (false: the adapter has no tool form)
     minimal_effort = False                  # the template has a `minimal` level (else minimal is thinking off)
     terse_block = False                     # the template has the Qwen Sharp terse block switch (`terse`)
     none_effort = False                     # the template has a `none` level that still opens a short thinking block
@@ -138,6 +139,9 @@ def dialect_for(arch: str | None, template: str | None = None, protocol: str | N
     if arch == "flint":
         from serve.models.flint import Flint
         return Flint()
+    if arch == "minimax-m3" or (arch == "gqamoe" and protocol == "minimax-m3"):
+        from serve.models.minimaxm3 import MiniMaxM3
+        return MiniMaxM3()
     if arch in ("gqamoe", "step35"):
         from serve.models.gqamoe import GqaMoe
         return GqaMoe()

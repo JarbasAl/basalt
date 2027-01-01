@@ -1,6 +1,6 @@
 """A short first request returns. A kernel loads at its first launch, and a launch that loads one while the stream waits for the
 host (the experts' join word) never returns. Each case is its own process with a time limit, over tiny packs of Step 3.7,
-Ergo and Step 5 whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no
+Ergo, Step 5 and MiniMax M3 whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no
 other layer uses. Then a resume over sliding cells a longer read overwrote is refused. BF16 dense weights run with head
 counts of whole 16s, and a BF16 head gate of 4 rows is refused at load (the converter's own refusal switched off to make
 that pack).
@@ -18,6 +18,7 @@ from pathlib import Path
 
 try:
     import tiny_gguf
+    import tiny_minimax_gguf
 except ImportError as e:
     print(f"skipped: {e}")
     sys.exit(77)
@@ -31,6 +32,8 @@ SHAPES = {
              120, 3),
     "step5": (tiny_gguf, dict(BASE, dense_layers=3, head=192, heads_full=64, heads_sliding=8, kv_heads=4, experts_n=352,
                               experts_used=8, rope_full=1e7, indexer=1, rope_dims=64), 175, 15),
+    "minimaxm3": (tiny_minimax_gguf, dict(layers=8, dense_layers=3, experts_n=352, experts_used=8, context=8192, dense="Q8_0",
+                                          output="BF16"), 175, 15),
 }
 
 
@@ -87,7 +90,9 @@ def run(a, arch, env) -> int:
                        check=True, env=env, stdout=subprocess.DEVNULL)
         cases = [(rows, "whole", name, held) for rows in (1, 4, 24)
                  for name, held in (("RAM and file", ram), ("RAM", options["experts_n"]))]
-        for rows, mode, name, held in cases + [(1500, "ring", "RAM", options["experts_n"])]:
+        # MiniMax M3 has no sliding layer, so there is no ring for a long read to overwrite
+        long_read = "whole" if arch == "minimaxm3" else "ring"
+        for rows, mode, name, held in cases + [(1500, long_read, "RAM", options["experts_n"])]:
             ids.write_text(" ".join(str(t * 7 % 500) for t in range(rows)))
             cmd = [a.logits, str(pack), str(ids), str(Path(d, "out.f32")), mode, "--context", "8192",
                    "--expert-vram", str(slots), "--expert-ram", str(held)]

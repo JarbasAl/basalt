@@ -80,6 +80,7 @@ int main(int argc, char** argv) {
         {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, ""},
         {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, ""},
         {"Step-5-Preview", "gqamoe", "step35", 92, 4096, 352, ""},
+        {"MiniMax-M3.1-Flash", "gqamoe", "minimax-m3", 60, 6144, 128, ""},
     };
     basalt::models::register_model_table();
     size_t n = 0;
