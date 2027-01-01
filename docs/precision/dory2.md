@@ -17,6 +17,8 @@ alone and beside other chats. `dory2_batch_test` and `dory2_forward_test` compar
 
 ## Quality against BF16
 
+The model's contributor measured these numbers, with another NVFP4 row kernel than this build has.
+
 Method: the [quality suite](quality-suite.md). The reference is NVIDIA's BF16 release in vLLM, once per loop count. It wrote its own
 greedy assistant turns at 4 loops (thinking off) for the suite's 417 conversations, 184,951 assistant tokens, and both references
 score that text. Every conversation is scored, the long ones included (`--max-context 34000`).
@@ -33,8 +35,8 @@ distance comes from the release's quantized weights.
 
 ## GDP state in bf16
 
-`--gdp-state bf16` rounds the state after every token, which costs a little quality. It is off by default. The same suite and
-references, NVFP4 pack:
+`--gdp-state bf16` rounds the state after every token, which costs a little quality. It is off by default. The model's contributor
+measured the cost with the same suite and references on the NVFP4 pack, with another NVFP4 row kernel than this build has:
 
 | Loops | KLD mean | KLD median | KLD p99 | Top-1 | PPL ratio | KLD against fp32, paired | Top-1 against fp32, paired |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

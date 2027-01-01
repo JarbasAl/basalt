@@ -2,8 +2,8 @@
 
 NVIDIA's Nemotron-Labs Dory 2.0 4B (OpenMDW-1.1): a small text model that runs its middle layers 1 to 4 times per token. More loops
 take more time and give better answers. NVIDIA recommends 2 loops as a start. The other models: [models](index.md). Rounding and
-accuracy: [precision](../precision/dory2.md). Against NVIDIA's BF16 weights, the NVFP4 pack picks the same top token in 95% of the
-steps (mean KLD 0.019).
+accuracy: [precision](../precision/dory2.md). The model's contributor measured, with another NVFP4 row
+kernel, that the NVFP4 pack picks the same top token as NVIDIA's BF16 weights in 95% of the steps (mean KLD 0.019).
 
 ```sh
 bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 2 --max-context 32768
@@ -53,20 +53,21 @@ The model runs on one card and reads text only. `<tool_call>` tools and thinking
 With `--max-running`, each chat takes 1.9 MB (2 loops) or 3.1 MB (4 loops) more: with four or more chats, the engine logs a token's
 change of the GDP state and writes the state every second token.
 
-The engine allocates the K/V of the whole context at start, for each chat of `--max-running`. When the context does not fit, the engine
-refuses to start and names the longest one that does.
+The engine allocates the K/V of the whole context at start, for each chat of `--max-running`. When the context does not fit, the engine does
+not load the model and names the longest one that does. `basalt serve` stays up and answers requests with status 503.
 
 ## Server requests
 
 A request uses the OpenAI or Anthropic form, as for the other models. `enable_thinking` in
 `chat_template_kwargs` turns thinking off. `reasoning_effort` takes `none`, `low` and `medium`; higher values are the default.
+`logit_bias` needs `--max-running 1`.
 
 ## Speed
 
-The model's contributor (indicozy) measured these numbers, with a faster NVFP4 kernel for windows of 25 to 32 rows. This
+The model's contributor measured these numbers, with a faster NVFP4 kernel for windows of 25 to 32 rows. This
 build does not have that kernel, so it can be slower with 25 chats or more.
 
-One RTX 5060 Ti 16 GB at a 150 W limit, the NVFP4 pack, greedy, through `basalt serve`. Tokens per second while every chat writes,
+One 16 GB card at a 150 W limit, the NVFP4 pack, greedy, through `basalt serve`. Tokens per second while every chat writes,
 100-token prompts:
 
 | Chats | 2 loops | 2 loops, `--gdp-state bf16` | 4 loops | 4 loops, `--gdp-state bf16` |
