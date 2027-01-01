@@ -24,12 +24,15 @@ and [configuration](configuration/index.md).
 Basalt is a hobby project that Jesus Gulfo ([@jesdga95](https://github.com/jesdga95)) founded and builds with its
 [contributors](https://github.com/jesdga95/basalt/graphs/contributors) and the community: people who send pull requests,
 report issues, and share benchmark runs from their own cards ([community runs](community.md)). It started from the code
-of [Strata](https://github.com/Niko1221/Strata) and adapts work from other open projects. `THIRD_PARTY_LICENSES` names
-them.
+of [Strata](https://github.com/Niko1221/Strata), has since been almost entirely rewritten, and adapts work from other
+open projects. `THIRD_PARTY_LICENSES` names them.
 
 Basalt's code and releases are at [github.com/jesdga95/basalt](https://github.com/jesdga95/basalt), and its website is
-[basaltllm.com](https://basaltllm.com). To support its author, use
-[Basalt's sponsor page](https://github.com/sponsors/jesdga95).
+[basaltllm.com](https://basaltllm.com). Basalt has a [Discord](https://discord.gg/HMakYWw9G6). It is Basalt's, and it
+gives no support for Dolerite. Basalt's rules for contributions are in its
+[CONTRIBUTING.md](https://github.com/jesdga95/basalt/blob/main/CONTRIBUTING.md). To support its author, use
+[GitHub Sponsors](https://github.com/sponsors/jesdga95), [Ko-fi](https://ko-fi.com/jesdga) or
+[PayPal](https://paypal.me/jesdga).
 
 ## Who builds Dolerite
 
@@ -47,6 +50,11 @@ Each model has the licence on its card.
   [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash), [Google](https://huggingface.co/google) (Gemma 4),
   [Mistral AI](https://huggingface.co/mistralai) (Mistral 5 Nano) and [Meta](https://huggingface.co/meta-models)
   (Muse Glimmer 1.5).
+- The models that only Dolerite has: [RecursiveSI](https://huggingface.co/RecursiveSI) (Flint 1.1),
+  [NVIDIA](https://huggingface.co/nvidia) (Nemotron 3 and Dory 2.0), [StepFun](https://huggingface.co/stepfun-ai)
+  (Step 3.7 Flash and Step 5 Preview), [Amazon](https://huggingface.co/Amazon-FMR) (Ergo),
+  [MiniMax](https://huggingface.co/MiniMaxAI) (MiniMax M3.1 Flash), [Z.ai](https://huggingface.co/zai-org) (GLM-5.4)
+  and [XingChen-AGI](https://huggingface.co/XingChen-AGI) (Xing4.1 Flash).
 - [Unsloth](https://huggingface.co/unsloth)'s GGUFs and [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints.
 - [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0) and
   [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.

@@ -92,7 +92,7 @@ set to zero, the two paths give the same log-probabilities.
 The table above has F32 matrices. A 2-bit file has Q8_0 matrices, and each product then rounds its input. On such a
 file the output of the first attention layer is 1.1e-2 from the F32 one, in both paths. The difference grows with
 the layers in the random model: the final log-probabilities of the engine and of llama.cpp are each 0.41 from
-llama.cpp's on F32 weights (mean of the top 8). The parity comparison uses no real weights.
+llama.cpp's on F32 weights (mean of the top 8). The quality on real weights is not measured.
 
 The `mladsa_parity` test compares each kernel with a double-precision CPU reference.
 

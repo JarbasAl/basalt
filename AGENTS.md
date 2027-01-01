@@ -31,6 +31,10 @@ python3 docs/img/speed_table.py
 benchmark hygiene, commit messages and docs. It applies here, with the exceptions below.
 
 - Open a pull request against `dev` of `TigreGotico/dolerite`, as a draft. Report a problem in this repository.
+- Never push to `dev` or `main`, and open no pull request against `main`.
+- Each pull request needs an independent review before it merges.
+- Commit messages and pull request titles are conventional commits. Use `feat:` only for a change that a user sees.
+  This replaces Basalt's `area: what it does` style.
 - Pull requests are squashed. A merge of Basalt's `main` into `dev` uses a merge commit.
 - Basalt's limits on open pull requests and on stale labels do not run here. Its release and community workflows do
   not run here either.
@@ -40,6 +44,7 @@ benchmark hygiene, commit messages and docs. It applies here, with the exception
   of Basalt conflicts with a rewrite.
 - A table of measured numbers comes from a file in `benchmarks/results/`. A script writes it.
 - Design the end state first. Read similar code, and reuse or share what another model has.
+- Do not propose features or improvements before testing them and checking the architecture.
 - Sanity-check each result before you report it, and report an odd number with its suspected cause.
 - Check the code, the docs and the results before you state a fact about the engine.
 - Before you open a pull request, search the open ones and the issues for the same work.

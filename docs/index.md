@@ -11,6 +11,9 @@ Dolerite runs large language models on your own NVIDIA Blackwell GPU. It is a fo
 
 ![Write speed on NVIDIA RTX 5090 (32 GB), 96 GB RAM: Dolerite is faster than llama.cpp in 21 of 27 cases, llama.cpp in 6.](img/speed-write.png)
 
+Some rows compare different file types, and some models are Basalt's, measured with Basalt or Dolerite.
+[Benchmarks](benchmarks.md) gives each file.
+
 ## Quickstart
 
 ```sh
@@ -23,26 +26,27 @@ Then [load a model](quickstart.md#load-qwen4).
 
 ## Dolerite pages
 
+The model pages are for models that only Dolerite has. A model with no precision page has no quality measurement.
+
 | Page | What you get there |
 | :--- | :--- |
 | [Quickstart](quickstart.md) | build, check, first chat, Docker, video |
 | [The fork](fork.md) | what Dolerite adds, what stays compatible, how to report a problem |
 | [Benchmarks](benchmarks.md) | read and write speed against llama.cpp |
+| [Dory 2.0 4B](models/dory2.md) | pack, loop options, memory and speed |
+| [Dory 2.0 precision](precision/dory2.md) | where it rounds and its quality against BF16 |
+| [Amazon Ergo](models/ergo.md) | pack, layers and memory on a 32 GB card |
+| [Flint 1.1](models/flint.md) | pack, architecture and chat form |
+| [Flint 1.1 precision](precision/flint.md) | where it rounds and its quality against BF16 |
+| [GLM-5.4](models/glm54.md) | the looped model, its pack and parity checks |
+| [MiniMax M3.1 Flash](models/minimax-m3-1-flash.md) | pack, block sparse attention and limits |
+| [Mistral 5 (Nano and Flash)](models/mistral5.md) | the packs of both; Flash precision is not measured |
+| [Nemotron 3](models/nemotron-3.md) | layers, pack and drafting |
+| [Nemotron 3 precision](precision/nemotron-3.md) | where it rounds and how it compares with a reference |
+| [Step 3.7 Flash](models/step-3-7-flash.md) | pack, limits and differences from llama.cpp |
+| [Step 5 Preview](models/step-5-preview.md) | pack, sparse indexer and memory |
+| [Xing4.1 Flash](models/xing41.md) | pack, limits and parity checks |
 | [About](about.md) | who builds Dolerite and Basalt, and the model credits |
-
-Models that only Dolerite has:
-
-| Guide | Precision |
-| :--- | :--- |
-| [Dory 2.0 4B](models/dory2.md) | [precision](precision/dory2.md) |
-| [Amazon Ergo](models/ergo.md) | not measured |
-| [Flint 1.1](models/flint.md) | [precision](precision/flint.md) |
-| [GLM-5.4](models/glm54.md) | not measured |
-| [MiniMax M3.1 Flash](models/minimax-m3-1-flash.md) | not measured |
-| [Nemotron 3](models/nemotron-3.md) | [precision](precision/nemotron-3.md) |
-| [Step 3.7 Flash](models/step-3-7-flash.md) | not measured |
-| [Step 5 Preview](models/step-5-preview.md) | not measured |
-| [Xing4.1 Flash](models/xing41.md) | not measured |
 
 ## Pages from Basalt
 

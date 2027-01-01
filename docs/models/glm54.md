@@ -112,7 +112,7 @@ with llama.cpp (CPU, fp32 caches) on it. The differences of layer outputs are re
 The activations are rounded differently in the quantized products, and the difference grows with the layers of a
 random model. A token also takes another selected cell or expert where two scores are almost equal. With the
 experts of the released file's types, the final log-probabilities of such a model do not agree, in the engine or in llama.cpp.
-The parity comparison uses no real weights.
+The quality on real weights is not measured.
 
 The `mladsa_parity` test compares the loop's kernels with a CPU reference.
 
