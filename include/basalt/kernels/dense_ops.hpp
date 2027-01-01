@@ -70,6 +70,7 @@ struct RopeSpec {
     RopeScaling scaling;       // its freq_base is theta's
     float inv_freq[128] = {};  // filled by attn_qk_prepare from theta, rot and scaling (the kernels read the table)
     float mscale = 1.0f;       // likewise: the magnitude correction
+    bool inv_freq_given = false;  // the caller filled inv_freq (per-frequency factors); theta and scaling are not read
 };
 
 /// One window's or chunk's query and key heads: q_full [T][n_head][2 hd] (query | gate per head; `gated` false:

@@ -151,3 +151,8 @@ private:
 };
 
 }  // namespace basalt::program
+
+namespace basalt::program::tokenizer {
+/// The joyai-llm split (also llama.cpp's deepseek-v3 and hy_v4): digit runs of up to three, CJK runs, then words and punctuation.
+void pretok_joyai(const char* text, size_t size, std::vector<size_t>& ends);
+}  // namespace basalt::program::tokenizer

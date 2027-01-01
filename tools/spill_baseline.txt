@@ -7,6 +7,8 @@
 88	basalt::kernels::(anonymous namespace)::copy_seg_kernel(basalt::kernels::QsaSegTable, basalt::kernels::QsaShapes)
 128	basalt::kernels::(anonymous namespace)::copy_selected_history(basalt::kernels::(anonymous namespace)::Runs, basalt::kernels::(anonymous namespace)::ResidentRuns, unsigned int const*, int, int, int, int)
 288	basalt::kernels::(anonymous namespace)::dm_test_kernel(basalt::kernels::NativeExpertLayout, unsigned long long const*, int const*, int, int const*, int const*, block_q8_1 const*, float*, float*, float*, unsigned int*, bool)
+256	basalt::kernels::(anonymous namespace)::k_norm_rows(float*, float const*, int, float)
+256	basalt::kernels::(anonymous namespace)::k_norm_rows_by_expert(basalt::kernels::RowPtrs, int const*, float const*, float, int, float*)
 192	basalt::kernels::(anonymous namespace)::mtp_draft_cond_kernel(basalt::kernels::(anonymous namespace)::CondHandles, int, float const*, int const*, int const*, float const*, int)
 192	basalt::kernels::(anonymous namespace)::mtp_step_end_kernel(int const*, int const*, int*, int*, int, float const*, float*, basalt::kernels::(anonymous namespace)::StepEndCond, int, int const*, float const*)
 128	basalt::kernels::(anonymous namespace)::partition_kernel(float const*, int const*, long, long, int, unsigned long*, int*)

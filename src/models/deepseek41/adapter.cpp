@@ -4,6 +4,7 @@
 
 #include "basalt/log.hpp"
 #include "basalt/program/options.hpp"
+#include "basalt/program/tokenizer.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/diag.hpp"
@@ -72,10 +73,10 @@ public:
         return f;
     }
 
-    PreTokenizer pretokenizer() const override { return {"joyai-llm", pretok_joyai}; }
+    PreTokenizer pretokenizer() const override { return {"joyai-llm", program::tokenizer::pretok_joyai}; }
     // GGUF-converted packs may name the same split `deepseek-v3` or `deepseek3`
     std::vector<PreTokenizer> pretokenizers() const override {
-        return {pretokenizer(), {"deepseek-v3", pretok_joyai}, {"deepseek3", pretok_joyai}};
+        return {pretokenizer(), {"deepseek-v3", program::tokenizer::pretok_joyai}, {"deepseek3", program::tokenizer::pretok_joyai}};
     }
 
     /// Peer: the second cards hold experts, each a contiguous block of layers. Split: the layers divide between two cards.
