@@ -35,7 +35,7 @@ and follows the original's `main`. The original project does not support this fo
 | [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
 | [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The model file reader keeps JSON arrays of up to 1,024 items | this fork |
 | [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
-| [Xing4.1 Flash](docs/models/xing41.md) | Runs DeepSeek V3.2 style models with a lightning indexer, on one card. Tested on tiny packs only | this fork |
+| [Xing4.1 Flash](docs/models/xing41.md) | Runs MLA attention with a lightning indexer, on one card. Tested on tiny packs only | this fork |
 | [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
 | [`qwen35moe` experts off the card](docs/models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](docs/configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |

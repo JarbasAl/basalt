@@ -39,7 +39,7 @@ answers and what it does not is on its [page](glm-5-3-flash.md), in
 the engine measured against llama.cpp over the same IQ1_S bytes, and what its expert tier does to the
 reproducibility of any measurement in this table.
 
-Xing4.1 Flash (`mladsa`, the DeepSeek V3.2 form) is MLA attention over the cells a lightning indexer selects, with
+Xing4.1 Flash (`mladsa`) is MLA attention over the cells a lightning indexer selects, with
 sigmoid-routed experts in the expert tier, on one card and one slot; its [guide](xing41.md) says what it runs and what
 it does not. The same adapter runs GLM-5.4, whose middle layers run two times; see its [guide](glm54.md).
 
