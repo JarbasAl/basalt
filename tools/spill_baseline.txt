@@ -35,6 +35,7 @@
 128	basalt::models::ernie55::(anonymous namespace)::norm_q8_ptrs_kernel(float const* const*, float const*, int, float const*, int, float, float*, basalt::models::ernie55::(anonymous namespace)::Q81*)
 40	basalt::models::ernie55::(anonymous namespace)::split_sigmoid_route_kernel(float const*, float const*, float const*, int, int, bool, int*, float*, basalt::kernels::ResidentTabs, float)
 40	basalt::models::ernie55::(anonymous namespace)::split_sigmoid_route_sort_kernel(float const*, float const*, float const*, int, int, bool, int*, float*, basalt::kernels::ResidentTabs, float)
+80	basalt::models::glm5next::(anonymous namespace)::group_route_kernel(float const*, float const*, int, int, int, int, float, int*, float*)
 256	basalt::models::glm5next::(anonymous namespace)::kda_norm_kernel(float const*, float const*, float const*, float*, int, int, float)
 32	basalt::models::glm5next::(anonymous namespace)::kpool_compress_kernel(float const*, float const*, float const*, float*, int, int, int)
 128	basalt::models::gqamoe::(anonymous namespace)::k_block_scores(float const*, unsigned short const*, long, int, int, int, float*)
