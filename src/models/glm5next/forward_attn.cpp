@@ -24,6 +24,7 @@
 #include "models/glm5next/kernels/kda_front.hpp"
 #include "models/glm5next/kernels/kda_norm.hpp"
 #include "models/glm5next/kernels/kpool.hpp"
+#include "models/glm5next/kernels/ling.hpp"
 #include "models/glm5next/kernels/mla_sparse.hpp"
 #include "models/glm5next/model.hpp"
 #include "models/glm5next/prefill_plan.hpp"
@@ -58,7 +59,7 @@ bool GlmForward::kda_attention(int layer, int kda_layer, float* normed, int T, s
     float* vout = qn + 2 * D;
     float* gdec = qn + 3 * D;
     float* beta = qn + 4 * D;
-    const float* ssm_a = weight(layer, "ssm_a", err);
+    const float* ssm_a = neg_ssm_a_ ? neg_ssm_a_ + (size_t) kda_layer * nH : weight(layer, "ssm_a", err);
     const float* dt = weight(layer, "ssm_dt.bias", err);
     const float* wnorm = weight(layer, "ssm_norm.weight", err);
     if (!ssm_a || !dt || !wnorm) return false;
@@ -75,11 +76,15 @@ bool GlmForward::kda_attention(int layer, int kda_layer, float* normed, int T, s
         !proj(model_.tensor(layer, "attn_k.weight"), normed, s->qkv + TD, T, D, E, err, q8) ||
         !proj(model_.tensor(layer, "attn_v.weight"), normed, s->qkv + 2 * TD, T, D, E, err, q8)) return false;
 
-    if (!proj(model_.tensor(layer, "ssm_f_a.weight"), normed, s->a_mid, T, HD, E, err, q8)) return false;
-    if (!proj(model_.tensor(layer, "ssm_g_a.weight"), normed, s->z_mid, T, HD, E, err, q8)) return false;
+    // bailingmoe3's two gates are one full matrix each (ssm_f_a, ssm_g_a), without the low-rank second half
+    const bool low_rank = geo_.hc_count > 0;
+    if (!proj(model_.tensor(layer, "ssm_f_a.weight"), normed, low_rank ? s->a_mid : s->a, T, low_rank ? HD : D, E, err, q8))
+        return false;
+    if (!proj(model_.tensor(layer, "ssm_g_a.weight"), normed, low_rank ? s->z_mid : s->z, T, low_rank ? HD : D, E, err, q8))
+        return false;
     if (!proj(model_.tensor(layer, "ssm_beta.weight"), normed, s->b_raw, T, nH, E, err, q8)) return false;
-    if (!proj(model_.tensor(layer, "ssm_f_b.weight"), s->a_mid, s->a, T, D, HD, err)) return false;
-    if (!proj(model_.tensor(layer, "ssm_g_b.weight"), s->z_mid, s->z, T, D, HD, err)) return false;
+    if (low_rank && (!proj(model_.tensor(layer, "ssm_f_b.weight"), s->a_mid, s->a, T, D, HD, err) ||
+                     !proj(model_.tensor(layer, "ssm_g_b.weight"), s->z_mid, s->z, T, D, HD, err))) return false;
 
     float* state = session_.caches().kda_state(0, kda_layer);
     // The cache's conv window is the window the front reads: it shifts and takes each arriving row in place.
@@ -165,8 +170,17 @@ bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_
     if (n_new > 0) {
         const float* ape = weight(layer, "indexer_compressor_ape.weight", err);
         if (!ape) return false;
-        kpool_compress(s->stage_k, s->stage_g, ape, pooled + (size_t) (n_pool - n_new) * IDD, n_new, KP, IDD,
-                       session_.stream());
+        float* out = pooled + (size_t) (n_pool - n_new) * IDD;
+        kpool_compress(s->stage_k, s->stage_g, ape, out, n_new, KP, IDD, session_.stream());
+        // bailingmoe3 pools the raw keys: the pooled key is normed, then rotated at its pool's first position
+        if (geo_.rope) {
+            const float* kw = weight(layer, "indexer.k_norm.weight", err);
+            const float* kb = weight(layer, "indexer.k_norm.bias", err);
+            if (!kw || !kb || !layernorm_rows(out, kw, kb, s->ln_key, n_new, IDD, geo_.ln_eps, err) ||
+                !ck(cudaMemcpyAsync(out, s->ln_key, (size_t) n_new * IDD * sizeof(float), cudaMemcpyDeviceToDevice,
+                                    session_.stream()), "pooled keys", err)) return false;
+            rope_rows(out, IDD, 0, n_new, 1, (int64_t) (n_pool - n_new) * KP, KP, geo_.rope_base, false, session_.stream());
+        }
     }
 
     // the tail: each token's own cell, then the cells of its own pool before it. Held on the host because the cells
@@ -215,31 +229,59 @@ bool GlmForward::dsa_cells(int layer, int idx_layer, int T, int64_t pos, int& n_
 /// projection into the output.
 bool GlmForward::mla_latents(int layer, float* normed, int T, int64_t first_pos, float* latent, std::string& err) {
     const int E = geo_.n_embd, nH = geo_.n_head, QL = geo_.q_lora, KV = geo_.kv_lora, QK = geo_.qk_dim;
+    const int R = geo_.rope, KR = geo_.latent_row();
     Scratch* s = s_;
     // The query latent and the compressed latent read the same input: one quantization serves both, before the query's
     // own projection quantizes its normed row over the same block.
     const bool q8 = T <= kMmvqCols;
     if (q8 && !quantize_act(normed, T, E, err)) return false;
     if (!proj(model_.tensor(layer, "attn_q_a.weight"), normed, s->q_lat, T, QL, E, err, q8)) return false;
-    if (!proj(model_.tensor(layer, "attn_kv_a_mqa.weight"), normed, s->latent_row, T, KV, E, err, q8)) return false;
+    if (!proj(model_.tensor(layer, "attn_kv_a_mqa.weight"), normed, s->latent_row, T, KR, E, err, q8)) return false;
     kernels::rms_norm_rows(s->q_lat, weight(layer, "attn_q_a_norm.weight", err), T, QL, geo_.rms_eps, s->q_norm,
                            session_.stream());
     if (err.size()) return false;
     if (!proj(model_.tensor(layer, "attn_q_b.weight"), s->q_norm, s->q, T, nH * QK, QL, err)) return false;
-    kernels::rms_norm_rows(s->latent_row, weight(layer, "attn_kv_a_norm.weight", err), T, KV, geo_.rms_eps,
+    const float* latent_in = s->latent_row;
+    if (R) {
+        // the rows are the latent and the key's rotary tail: both heads' tails turn, and the norm reads the latent alone
+        rope_rows(s->q, QK, QK - R, T * nH, nH, first_pos, 1, geo_.rope_base, geo_.rope_halves, session_.stream());
+        rope_rows(s->latent_row, KR, KV, T, 1, first_pos, 1, geo_.rope_base, geo_.rope_halves, session_.stream());
+        if (!ck(cudaMemcpy2DAsync(s->tmp, KV * sizeof(float), s->latent_row, KR * sizeof(float), KV * sizeof(float), T,
+                                  cudaMemcpyDeviceToDevice, session_.stream()), "latent rows", err)) return false;
+        latent_in = s->tmp;
+    }
+    kernels::rms_norm_rows(latent_in, weight(layer, "attn_kv_a_norm.weight", err), T, KV, geo_.rms_eps,
                            s->lat_norm, session_.stream());
     if (err.size()) return false;
-    return ck(cudaMemcpyAsync(latent + (size_t) first_pos * KV, s->lat_norm, (size_t) T * KV * sizeof(float),
-                              cudaMemcpyDeviceToDevice, session_.stream()), "latent cache", err);
+    float* dst = latent + (size_t) first_pos * KR;
+    if (!ck(cudaMemcpy2DAsync(dst, KR * sizeof(float), s->lat_norm, KV * sizeof(float), KV * sizeof(float), T,
+                              cudaMemcpyDeviceToDevice, session_.stream()), "latent cache", err)) return false;
+    return !R || ck(cudaMemcpy2DAsync(dst + KV, KR * sizeof(float), s->latent_row + KV, KR * sizeof(float),
+                                      R * sizeof(float), T, cudaMemcpyDeviceToDevice, session_.stream()),
+                    "key tails", err);
 }
 
 bool GlmForward::mla_read(int layer, int T, float* latent, const int32_t* ids, int n_sel, const int32_t* host_len,
-                          std::string& err) {
+                          const float* gate, std::string& err) {
     const int E = geo_.n_embd, nH = geo_.n_head, KV = geo_.kv_lora, QK = geo_.qk_dim, V = geo_.v_dim;
+    const int R = geo_.rope, KR = geo_.latent_row(), nope = QK - R;
     Scratch* s = s_;
     // Absorb the key projection into the query: q_abs[t][h] = W_kb[h] . q[t][h] over qk_dim, into kv_lora. W_kb is
     // [qk_dim][kv_lora][n_head], one matrix a head, so this is a per-head product, not one wide one.
-    if (!proj_heads(model_.tensor(layer, "attn_k_b.weight"), s->q, s->q_abs, T, nH, KV, QK, err)) return false;
+    // A rotary pack's matrix takes the dims ahead of the rotary ones, and the rotated tail follows the absorbed query
+    // in its row. `attn_h`, which the attention writes later, holds the products until they are laid out.
+    if (R) {
+        if (!ck(cudaMemcpy2DAsync(s->q_nope, nope * sizeof(float), s->q, QK * sizeof(float), nope * sizeof(float),
+                                  (size_t) T * nH, cudaMemcpyDeviceToDevice, session_.stream()), "query dims", err) ||
+            !proj_heads(model_.tensor(layer, "attn_k_b.weight"), s->q_nope, s->attn_h, T, nH, KV, nope, err) ||
+            !ck(cudaMemcpy2DAsync(s->q_abs, KR * sizeof(float), s->attn_h, KV * sizeof(float), KV * sizeof(float),
+                                  (size_t) T * nH, cudaMemcpyDeviceToDevice, session_.stream()), "absorbed query", err) ||
+            !ck(cudaMemcpy2DAsync(s->q_abs + KV, KR * sizeof(float), s->q + nope, QK * sizeof(float), R * sizeof(float),
+                                  (size_t) T * nH, cudaMemcpyDeviceToDevice, session_.stream()), "query tails", err))
+            return false;
+    } else if (!proj_heads(model_.tensor(layer, "attn_k_b.weight"), s->q, s->q_abs, T, nH, KV, QK, err)) {
+        return false;
+    }
     // run() uploads the window's lengths once; the drafter's own window still brings its own.
     if (host_len != host_len_.data() &&
         !ck(cudaMemcpyAsync(s->cache_len, host_len, (size_t) T * sizeof(int32_t), cudaMemcpyHostToDevice,
@@ -249,15 +291,16 @@ bool GlmForward::mla_read(int layer, int T, float* latent, const int32_t* ids, i
     // out the same however the window is cut, and the workspace stays the size of one read
     for (int t0 = 0; t0 < T; t0 += prefillp::kMlaRows) {
         const int nt = std::min(prefillp::kMlaRows, T - t0);
-        mla_sparse(s->q_abs + (size_t) t0 * nH * KV, latent, ids + (size_t) t0 * n_sel, s->cache_len + t0,
+        mla_sparse(s->q_abs + (size_t) t0 * nH * KR, latent, ids + (size_t) t0 * n_sel, s->cache_len + t0,
                    s->attn_h + (size_t) t0 * nH * KV, 1.0f / std::sqrt((float) QK), nt, nH, n_sel, s->mla_ws,
-                   session_.stream());
+                   session_.stream(), R);
     }
     if (!ck(cudaGetLastError(), "mla_sparse", err)) return false;
     // The attention's per-head latents, each through its own [kv_lora][v_dim] matrix, into the [n_head*v_dim] row
     // the output projection reads. `attn_h` is [T][n_head][kv_lora], so this is the same per-head product as the key
     // absorb above; multiplying it as one [n_head*kv_lora] row would give every head but the first the wrong slice.
     if (!proj_heads(model_.tensor(layer, "attn_v_b.weight"), s->attn_h, s->tmp, T, nH, V, KV, err)) return false;
+    if (gate) gate_heads(s->tmp, gate, T, nH, V, session_.stream());
     return proj(model_.tensor(layer, "attn_output.weight"), s->tmp, s->attn_out, T, E, nH * V, err);
 }
 
@@ -271,20 +314,22 @@ bool GlmForward::mla_attention(int layer, int mla_layer, float* normed, int T, i
     // its compressor gate from the hidden state
     if (!proj(model_.tensor(layer, "indexer.attn_q_b.weight"), s->q_norm, s->iq, T, geo_.idx_heads * geo_.idx_dim, QL,
               err)) return false;
+    if (geo_.rope)
+        rope_rows(s->iq, geo_.idx_dim, 0, T * geo_.idx_heads, geo_.idx_heads, pos, 1, geo_.rope_base, false, session_.stream());
     // The indexer's key, its compressor gate and its weight read this same activation: one quantization for the three.
     const bool q8 = T <= kMmvqCols;
     if (q8 && !quantize_act(normed, T, E, err)) return false;
     if (!proj(model_.tensor(layer, "indexer.attn_k.weight"), normed, s->ik, T, geo_.idx_dim, E, err, q8)) return false;
     if (!proj(model_.tensor(layer, "indexer_compressor_gate.weight"), normed, s->ig, T, geo_.idx_dim, E, err, q8))
         return false;
-    {
+    if (!geo_.rope) {   // a rotary pack norms the pooled keys instead (dsa_cells)
         const float* kw = weight(layer, "indexer.k_norm.weight", err);
         const float* kb = weight(layer, "indexer.k_norm.bias", err);
         if (!kw || !kb) return false;
         if (!layernorm_rows(s->ik, kw, kb, s->ln_key, T, geo_.idx_dim, geo_.ln_eps, err)) return false;
+        if (!ck(cudaMemcpyAsync(s->ik, s->ln_key, (size_t) T * geo_.idx_dim * sizeof(float), cudaMemcpyDeviceToDevice,
+                                session_.stream()), "indexer key", err)) return false;
     }
-    if (!ck(cudaMemcpyAsync(s->ik, s->ln_key, (size_t) T * geo_.idx_dim * sizeof(float), cudaMemcpyDeviceToDevice,
-                            session_.stream()), "indexer key", err)) return false;
     if (!proj(model_.tensor(layer, "indexer.proj.weight"), normed, s->iw, T, geo_.idx_heads, E, err, q8)) return false;
 
     int n_sel = 0;
@@ -292,7 +337,12 @@ bool GlmForward::mla_attention(int layer, int mla_layer, float* normed, int T, i
     // The drafter's block has no indexer of its own (the pack's `index_share_mtp`); it reads these cells after the
     // pass leaves them, so the last indexer's choice is the pass's to remember.
     last_n_sel_ = n_sel;
-    return mla_read(layer, T, latent, s->ids, n_sel, host_len_.data(), err);
+    const float* gate = nullptr;
+    if (geo_.attn_gate) {
+        if (!proj(model_.tensor(layer, "attn_gate.weight"), normed, s->head_gate, T, geo_.n_head, E, err)) return false;
+        gate = s->head_gate;
+    }
+    return mla_read(layer, T, latent, s->ids, n_sel, host_len_.data(), gate, err);
 }
 
 /// The drafter's block, in the shape the pack describes it: `eh_proj` over the normed embedding of the token that
@@ -331,7 +381,7 @@ bool GlmForward::mtp_block(const float* h, const float* emb_next, int T, int64_t
     if (err.size()) return false;
     float* latent = session_.caches().draft_latent(0, 0);
     if (!mla_latents(layer, s->normed, T, first_pos, latent, err)) return false;
-    if (!mla_read(layer, T, latent, ids, n_sel, host_mtp_len_.data(), err)) return false;
+    if (!mla_read(layer, T, latent, ids, n_sel, host_mtp_len_.data(), nullptr, err)) return false;
     kernels::add_inplace(s->cur, s->attn_out, (int64_t) T * E, session_.stream());
 
     const float* fw = weight(layer, "ffn_norm.weight", err);

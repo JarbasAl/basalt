@@ -680,7 +680,8 @@ add_library(model_glm5next STATIC src/models/glm5next/adapter.cpp src/models/glm
                                   src/models/glm5next/kernels/mla_sparse.cu
                                   src/models/glm5next/kernels/cell_expand.cu
                                   src/models/glm5next/kernels/head_transpose.cu
-                                  src/models/glm5next/kernels/expert_sum.cu)
+                                  src/models/glm5next/kernels/expert_sum.cu
+                                  src/models/glm5next/kernels/ling.cu)
 target_include_directories(model_glm5next PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
 target_link_libraries(model_glm5next PUBLIC model tokenizer core kernels expert_tier session_core ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
@@ -729,6 +730,11 @@ if(BUILD_TESTING)
   target_include_directories(head_transpose_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
   target_link_libraries(head_transpose_parity PRIVATE model_glm5next ${_gpu_runtime_target})
   basalt_gpu_test(NAME head_transpose_parity COMMAND head_transpose_parity)
+  # Ling's kernels (rotary dims, output gate, grouped expert choice, rotary sparse read) against host references (GPU)
+  add_executable(ling_parity tests/models/glm5next/kernels/ling_parity.cpp)
+  target_include_directories(ling_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
+  target_link_libraries(ling_parity PRIVATE model_glm5next ${_gpu_runtime_target})
+  basalt_gpu_test(NAME ling_parity COMMAND ling_parity)
   # the tier's weighted expert-row sum against a double reference, and the plan-word upload against its copy (GPU)
   add_executable(expert_sum_parity tests/models/glm5next/kernels/expert_sum_parity.cpp)
   target_include_directories(expert_sum_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
@@ -770,6 +776,11 @@ if(BUILD_TESTING)
   basalt_embed_manifest(glm5next_logits)
   find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    # Ling over a tiny pack against a numpy forward (GPU; needs numpy, else skipped)
+    basalt_gpu_test(NAME glm5next_ling_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/ling_request.py
+                            $<TARGET_FILE:glm5next_logits>)
+    set_tests_properties(glm5next_ling_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
     # a long prompt with experts in the file, over a tiny pack (GPU; needs numpy, else skipped)
     basalt_gpu_test(NAME glm5next_ring_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/ring_request.py

@@ -11,6 +11,8 @@
 //   ids      [n_tokens][n_sel] int32  the cells each token attends (any order); -1 is a hole (masked)
 //   cache_len[n_tokens] int32          cells of `latent` valid for that token (causal); id >= cache_len[t] is masked
 //   out      [n_tokens][n_head][512]  the weighted latent, pre value-projection
+// With `rope` 64 (bailingmoe3) a query row and a latent row are 576 wide: 64 rotated dims behind the 512, which only the
+// scores read.
 // `scale` is 1/sqrt(n_embd_head_k_mla). `workspace` must hold at least mla_sparse_workspace_floats floats.
 //
 // `stream` may be null (the call then synchronises). n_head must be 8 or 16 divisible (64 works); n_sel >= 1.
@@ -24,7 +26,7 @@
 namespace basalt::models::glm5next {
 
 void mla_sparse(const float* q_abs, const float* latent, const int32_t* ids, const int32_t* cache_len, float* out,
-                float scale, int n_tokens, int n_head, int n_sel, float* workspace, cudaStream_t stream);
+                float scale, int n_tokens, int n_head, int n_sel, float* workspace, cudaStream_t stream, int rope = 0);
 
 size_t mla_sparse_workspace_floats(int n_tokens, int n_head, int n_sel);
 

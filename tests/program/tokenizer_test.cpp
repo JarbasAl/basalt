@@ -33,6 +33,7 @@ using PreTok = void (*)(const char*, size_t, std::vector<size_t>&);
 constexpr PreTok kJoyai = basalt::program::tokenizer::pretok_joyai;
 constexpr PreTok kQwen35 = basalt::program::tokenizer::pretok_qwen35;
 constexpr PreTok kGlm4 = basalt::program::tokenizer::pretok_glm4;
+constexpr PreTok kBailing = basalt::program::tokenizer::pretok_bailing;
 void pretok_pixtral(const char* text, size_t size, std::vector<size_t>& ends) {
     basalt::program::tokenizer::pretok_cased(text, size, ends, {false, false, true});
 }
@@ -613,6 +614,7 @@ int parity(const std::string& dir, const std::string& golden) {
                        : cfg.find("\"pre\": \"hy_v4\"") != std::string::npos      ? kJoyai
                        : cfg.find("\"pre\": \"glm4\"") != std::string::npos       ? kGlm4
                        : cfg.find("\"pre\": \"glm5\"") != std::string::npos       ? kGlm4
+                       : cfg.find("\"pre\": \"bailingmoe2\"") != std::string::npos ? kBailing
                        : cfg.find("\"pre\": \"pixtral\"") != std::string::npos    ? kPixtral
                        : cfg.find("\"pre\": \"tekken\"") != std::string::npos     ? kPixtral   // Nemotron's; see split_name
                        : kQwen35;

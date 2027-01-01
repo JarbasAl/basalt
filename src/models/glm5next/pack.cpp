@@ -189,8 +189,11 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     };
     auto u = [&](const char* k) { return (int) at(k); };
     auto f = [&](const char* k) { return (float) at(k); };
+    const Json* kv = meta.get("gguf_kv");
+    const Json* ga = kv ? kv->get("general.architecture") : nullptr;
+    const bool ling = ga && ga->is_string() && ga->s == "bailingmoe3";
     g.n_layers = u("block_count");
-    g.nextn = u("nextn_predict_layers");
+    g.nextn = ling ? 0 : u("nextn_predict_layers");
     g.leading_dense = u("leading_dense_block_count");
     g.n_embd = u("embedding_length");
     g.n_vocab = u("vocab_size");
@@ -212,9 +215,19 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.n_ff_exp = u("expert_feed_forward_length");
     g.n_ff = u("feed_forward_length");
     g.expert_scale = f("expert_weights_scale");
-    g.hc_count = u("hyper_connection.count");
-    g.hc_eps = f("hyper_connection.epsilon");
-    g.sinkhorn_iters = u("hyper_connection.sinkhorn_iterations");
+    if (ling) {
+        g.hc_count = 0;
+        g.rope = u("rope.dimension_count");
+        g.rope_base = f("rope.freq_base");
+        g.rope_halves = member(*gj, "rope.dimension_sections") != nullptr;
+        g.groups = u("expert_group_count");
+        g.groups_used = u("expert_group_used_count");
+        g.attn_gate = true;
+    } else {
+        g.hc_count = u("hyper_connection.count");
+        g.hc_eps = f("hyper_connection.epsilon");
+        g.sinkhorn_iters = u("hyper_connection.sinkhorn_iterations");
+    }
     g.rms_eps = f("attention.layer_norm_rms_epsilon");
     g.context_length = (int64_t) at("context_length");
     if (const Json* kj = member(*gj, "attention.head_count_kv"); kj && kj->is_array())
@@ -268,7 +281,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": expert_weights_norm is false; glm5next renormalises the chosen experts' weights";
         return false;
     }
-    if (const Json* j = member(*gj, "rope.dimension_count"); j && j->is_number() && (int) j->num() != 0) {
+    if (const Json* j = member(*gj, "rope.dimension_count"); !ling && j && j->is_number() && (int) j->num() != 0) {
         err = path + ": rope.dimension_count is " + std::to_string((int) j->num()) +
               "; glm5next's MLA heads carry no rotary part";
         return false;
@@ -277,11 +290,18 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     // choose from only some groups wants a selection glm5next has not built; one group with all of it used is the no-op
     // the router already is, which is what every released pack states.
     for (const char* k : {"expert_group_count", "expert_group_used_count"}) {
-        if (const Json* j = member(*gj, k); j && j->is_number() && (int) j->num() != 1) {
+        if (const Json* j = member(*gj, k); !ling && j && j->is_number() && (int) j->num() != 1) {
             err = path + std::string(": ") + k + " is " + std::to_string((int) j->num()) +
                   "; glm5next selects its experts across all of them at once";
             return false;
         }
+    }
+    if (ling && (g.rope != 64 || g.qk_dim <= g.rope || g.groups < 1 || g.groups > 16 || g.groups_used < 1 ||
+                 g.groups_used > g.groups || g.n_expert < 1 || g.n_expert > 512 || g.n_expert % g.groups ||
+                 g.n_used > g.groups_used * (g.n_expert / g.groups))) {
+        err = path + ": bailingmoe3 wants 64 rotary dims of a wider MLA head, and at most 16 expert groups over at most "
+              "512 experts that divide into them and hold the router's picks";
+        return false;
     }
     if (const Json* j = member(*gj, "attention.indexer.index_share_mtp"); j && j->type == Json::Type::Bool)
         g.index_share_mtp = j->b;

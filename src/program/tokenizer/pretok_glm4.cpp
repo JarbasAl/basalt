@@ -16,7 +16,9 @@
 
 namespace basalt::program::tokenizer {
 
-void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends) {
+namespace {
+
+void split(const char* text, size_t size, int digits, std::vector<size_t>& ends) {
     ends.clear();
     if (size == 0) return;
     if (ends.capacity() < size / 4 + 16) ends.reserve(size / 4 + 16);
@@ -77,7 +79,7 @@ void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends) {
         // \p{N}{1,3}
         if (cur.fl & kNumber) {
             pos = cur.next;
-            for (int run = 1; run < 3 && pos < size; ++run) {
+            for (int run = 1; run < digits && pos < size; ++run) {
                 size_t next = 0;
                 if (!(peek_flags(s, size, table, pos, next) & kNumber)) break;
                 pos = next;
@@ -141,5 +143,10 @@ void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends) {
         add(pos);
     }
 }
+
+}  // namespace
+
+void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends) { split(text, size, 3, ends); }
+void pretok_bailing(const char* text, size_t size, std::vector<size_t>& ends) { split(text, size, 1, ends); }
 
 }  // namespace basalt::program::tokenizer

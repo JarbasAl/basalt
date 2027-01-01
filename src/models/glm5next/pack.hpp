@@ -28,7 +28,16 @@ struct Geometry {
     int n_ff = 0;                    ///< the dense lead MLP's hidden width (the layers before leading_dense)
     int n_ff_shexp = 0;              ///< a shared expert's hidden width (expert_shared_feed_forward_length; = n_ff_exp when the pack is silent)
     float expert_scale = 2.5f;         ///< routed-expert weight renormalisation scale
-    int hc_count = 4;                  ///< hyper-connection streams
+    int hc_count = 4;                  ///< hyper-connection streams; 0: plain residuals (bailingmoe3)
+    /// bailingmoe3 (Ling 3.3): the MLA heads' last `rope` dims are rotary (and the indexer's first `rope`), the MLA
+    /// output is gated per head, and the router keeps `groups_used` of `groups` expert groups before the top-k.
+    int rope = 0;
+    float rope_base = 0.f;
+    /// The MLA heads' rotary pairs are (i, i + rope / 2) and not adjacent: a file with rotary sections (the release's
+    /// multimodal form, which llama.cpp's converter reorders). The indexer's pairs are adjacent in both.
+    bool rope_halves = false;
+    int groups = 1, groups_used = 1;
+    bool attn_gate = false;
     float hc_eps = 1e-6f, rms_eps = 1e-5f;
     float ln_eps = 1e-5f;          ///< attention.layer_norm_epsilon: the indexer key LayerNorm's epsilon
     std::vector<float> clamp_exp, clamp_shexp;   ///< per block: the SwiGLU clamp of the routed / shared experts (0: none)
@@ -40,6 +49,8 @@ struct Geometry {
     std::vector<int> kinds;            ///< per block: 0 linear attention (KDA), 1 sparse MLA
 
     int n_model_layers() const { return n_layers - nextn; }
+    /// A latent cache row: the normed latent, then the rotated key dims.
+    int latent_row() const { return kv_lora + rope; }
     bool is_mla(int layer) const { return layer >= 0 && layer < (int) kinds.size() && kinds[layer] != 0; }
     /// The shared experts' hidden width: the pack's own when it states one apart, the routed experts' otherwise.
     int shared_ffn() const { return n_ff_shexp > 0 ? n_ff_shexp : n_ff_exp; }
