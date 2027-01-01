@@ -163,7 +163,7 @@ private:
     /// ... and the read: the key projection absorbed into the query, the sparse attention over the `n_sel` cells of
     /// each row of `ids`, and the output projection. `host_len[t]` is row t's cache length.
     bool mla_read(int layer, int T, float* latent, const int32_t* ids, int n_sel, const int32_t* host_len,
-                  std::string& err);
+                  const float* gate, std::string& err);
     /// The drafter's block over T rows: `h[t]` is the model's collapsed hidden at position `first_pos - 1 + t` and
     /// `emb_next[t]` the embedding of the token that follows it. Its latents land at positions `first_pos + t` in its
     /// own cache, read back through the model's indexer's cells; the block's hidden comes back in `s->cur`.
@@ -205,6 +205,7 @@ private:
     uint64_t scratch_units_ = 0;       ///< the 4-byte units grow() allocated for it
     Scratch* s_ = nullptr;             ///< owned; null until the first window sizes it
     std::vector<void*> scratch_blocks_;  ///< the window scratch, freed together whenever it is resized
+    float* neg_ssm_a_ = nullptr;      ///< bailingmoe3: per KDA layer, -ssm_a [n_head]
     float* conv_pack_ = nullptr;       ///< per KDA layer: the three conv tap streams as kda_front wants [3][conv][D]
     std::vector<const void*> fp32_src_;  ///< packed weights brought up as fp32 rows, keyed by the tensor's bytes
     std::vector<float*> fp32_val_;       ///< their fp32 copies, owned here

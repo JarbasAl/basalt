@@ -41,6 +41,7 @@ no quality measurement.
 | [Flint 1.1](models/flint.md) | pack, architecture and chat form |
 | [Flint 1.1 precision](precision/flint.md) | where it rounds and its quality against BF16 |
 | [GLM-5.4](models/glm54.md) | the looped model, its pack and parity checks |
+| [Ling 3.3 Flash](models/ling-3-3-flash.md) | pack, layers and limits |
 | [MiniMax M3.1 Flash](models/minimax-m3-1-flash.md) | pack, block sparse attention and limits |
 | [Mistral 5 (Nano and Flash)](models/mistral5.md) | the packs of both; [Nano precision](precision/mistral5.md); Flash precision is not measured |
 | [Nemotron 3](models/nemotron-3.md) | layers, pack and drafting |

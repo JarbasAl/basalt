@@ -34,7 +34,7 @@
 namespace basalt::models::glm5next {
 namespace {
 
-class Adapter final : public model::ModelAdapter {
+class Adapter : public model::ModelAdapter {
 public:
     const char* arch() const override { return kArch; }
 
@@ -95,12 +95,45 @@ public:
     }
 };
 
+// Ling 3.3 Flash (bailingmoe3): the same model code, the release's own text answers. generation_config.json's eos ids are
+// `<|endoftext|>` and `<|role_end|>`; a turn opens with `<role>`NAME`</role>`; the call form is GLM's with a newline
+// between its parts (chat_template.jinja).
+class LingAdapter final : public Adapter {
+public:
+    std::optional<int> finish_flags(program::CommonOptions& o) const override {
+        if (o.spec_given && o.spec >= 2) {
+            basalt::log::warn("basalt glm5next", "--spec %d off: the pack has no drafter", o.spec);
+            o.spec = 0;
+        }
+        return Adapter::finish_flags(o);
+    }
+    model::TokenizerSpec tokenizer_spec() const override { return {"tokenizer.ggml.tokens", "bailingmoe3"}; }
+    PreTokenizer pretokenizer() const override { return {"bailingmoe2", program::tokenizer::pretok_bailing, false}; }
+    std::vector<PreTokenizer> pretokenizers() const override { return {pretokenizer()}; }
+    model::TokenNames token_names() const override {
+        return {{"<|role_end|>", "<|endoftext|>"}, "<role>", "<|image_pad|>", "<|video_pad|>", "", ""};
+    }
+    program::grammar::ToolForm tool_form() const override {
+        program::grammar::ToolForm f;
+        f.call_open = "<tool_call>";
+        f.call_close = "</tool_call>";
+        f.fn_mid = "\n";
+        f.param_open = "<arg_key>";
+        f.param_mid_text = f.param_mid_value = "</arg_key>\n<arg_value>";
+        f.param_close = "</arg_value>\n";
+        f.text_end = "</arg_value>";
+        f.trigger = "<tool_call>";
+        return f;
+    }
+};
+
 }  // namespace
 
 std::unique_ptr<model::ModelAdapter> make_adapter() {
     // A pack converted from the release's GGUF keeps that file's `general.architecture` (glm5-next) in its gguf_kv,
     // which is what the registry looks an adapter up by; the same adapter is found by it and still reports kArch.
     if (model::find_adapter(kGgufArch) == nullptr) model::register_adapter(std::make_unique<Adapter>(), kGgufArch);
+    if (model::find_adapter(kLingArch) == nullptr) model::register_adapter(std::make_unique<LingAdapter>(), kLingArch);
     return std::make_unique<Adapter>();
 }
 

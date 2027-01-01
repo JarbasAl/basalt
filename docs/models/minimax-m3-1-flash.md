@@ -75,4 +75,4 @@ Tool calls are XML elements, each tag after `]<]minimax[>[`. The calls are not g
 with tools is not enforced.
 
 ---
-[← GLM-5.4](glm54.md) · [Home](../index.md) · [Nemotron 3 →](nemotron-3.md)
+[← Ling 3.3 Flash](ling-3-3-flash.md) · [Home](../index.md) · [Nemotron 3 →](nemotron-3.md)

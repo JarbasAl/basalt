@@ -13,7 +13,7 @@ import speed_table  # noqa: E402
 PAGES = ["README.md", "AGENTS.md"]
 PAGES += [f"docs/{p}.md" for p in ("index", "choosing-a-file", "quickstart", "fork", "benchmarks", "about", "install", "platforms", "building",
                                  "models/index")]
-PAGES += [f"docs/models/{m}.md" for m in ("dory2", "ergo", "flint", "glm54", "minimax-m3-1-flash", "nemotron-3",
+PAGES += [f"docs/models/{m}.md" for m in ("dory2", "ergo", "flint", "glm54", "ling-3-3-flash", "minimax-m3-1-flash", "nemotron-3",
                                          "step-3-7-flash", "step-5-preview", "xing41")]
 PAGES += [f"docs/precision/{m}.md" for m in ("dory2", "flint", "nemotron-3")]
 

@@ -52,7 +52,7 @@ Each model has the licence on its card.
   (Muse Glimmer 1.5).
 - The models that only Dolerite has: [RecursiveSI](https://huggingface.co/RecursiveSI) (Flint 1.1),
   [NVIDIA](https://huggingface.co/nvidia) (Nemotron 3 and Dory 2.0), [StepFun](https://huggingface.co/stepfun-ai)
-  (Step 3.7 Flash and Step 5 Preview), [Amazon](https://huggingface.co/Amazon-FMR) (Ergo),
+  (Step 3.7 Flash and Step 5 Preview), [inclusionAI](https://huggingface.co/inclusionAI) (Ling 3.3 Flash), [Amazon](https://huggingface.co/Amazon-FMR) (Ergo),
   [MiniMax](https://huggingface.co/MiniMaxAI) (MiniMax M3.1 Flash), [Z.ai](https://huggingface.co/zai-org) (GLM-5.4)
   and [XingChen-AGI](https://huggingface.co/XingChen-AGI) (Xing4.1 Flash).
 - [Unsloth](https://huggingface.co/unsloth)'s GGUFs and [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints.
