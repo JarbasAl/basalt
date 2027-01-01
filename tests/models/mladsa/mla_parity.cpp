@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <numbers>
 #include <random>
 #include <vector>
 
@@ -84,10 +85,10 @@ Rope rope() {
 double angle(int64_t pos, int pair) {
     const double extrap = (double) pos * std::pow((double) kBase, -2.0 * pair / kRope);
     const auto corr = [](double n_rot) {
-        return std::floor(kRope * std::log(kOrig / (n_rot * 2 * M_PI)) / (2 * std::log((double) kBase)));
+        return std::floor(kRope * std::log(kOrig / (n_rot * 2 * std::numbers::pi)) / (2 * std::log((double) kBase)));
     };
     const double lo = std::max(0.0, corr(32.0));
-    const double hi = std::min((double) kRope - 1, std::ceil(kRope * std::log(kOrig / (2 * M_PI)) / (2 * std::log((double) kBase))));
+    const double hi = std::min((double) kRope - 1, std::ceil(kRope * std::log(kOrig / (2 * std::numbers::pi)) / (2 * std::log((double) kBase))));
     const double y = (pair - lo) / std::max(0.001, hi - lo);
     const double mix = 1.0 - std::min(1.0, std::max(0.0, y));
     return extrap / kFactor * (1 - mix) + extrap * mix;
