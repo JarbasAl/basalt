@@ -252,9 +252,9 @@ void down_one(const Experts& e, const TilePlan& p, const uint16_t* h, float* y, 
 }
 
 void check_shape(const Experts& e, const TilePlan& p, const char* what) {
-    const bool qwen = e.hidden == kHidden && (e.ff == kFf || e.ff == 256) && (e.type == xt::kNvfp4 || e.type == xt::kMxfp8);
-    const bool ornith = e.hidden == kOrnWidth && e.ff == kOrnFf && e.type == xt::kNvfp4;
-    if (!(qwen || ornith) || e.n_expert <= 0 || e.n_expert > xt::kMaxGroups || p.pairs > kPlanMaxPairs) {
+    const bool shape = tile_shape_supported(e.hidden, e.ff) &&
+                       (e.type == xt::kNvfp4 || (e.type == xt::kMxfp8 && e.hidden == kHidden));
+    if (!shape || e.n_expert <= 0 || e.n_expert > xt::kMaxGroups || p.pairs > kPlanMaxPairs) {
         basalt::log::error("basalt", "%s: type %d, hidden %d, width %d, %d experts, %d pairs (built for NVFP4 / MXFP8 %d x %d/256, "
                            "and NVFP4 %d x %d, %d experts)", what, e.type, e.hidden, e.ff, e.n_expert, p.pairs, kHidden, kFf,
                            kOrnWidth, kOrnFf, xt::kMaxGroups);
@@ -311,6 +311,10 @@ void down_nvfp4(const Experts& e, const TilePlan& p, const uint16_t* h, float* y
 }
 
 }  // namespace
+
+bool tile_shape_supported(int hidden, int ff) {
+    return (hidden == kHidden && (ff == kFf || ff == 256)) || (hidden == kOrnWidth && ff == kOrnFf);
+}
 
 void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows, uint16_t* xh, uint16_t* h, void* stream) {
     if (p.pairs <= 0) return;

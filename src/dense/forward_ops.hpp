@@ -3,6 +3,7 @@
 #pragma once
 
 #include "internal.hpp"
+#include "tiered.hpp"
 
 #include "basalt/kernels/gdn_prompt.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
@@ -355,7 +356,12 @@ static inline void moe_apply(Model& m, const Layer& L, uint16_t* resid, const fl
         if (chunk) kernels::bf16_rows_dot(x, L.router, ms.logits, n, ld, H, s);   // a chunk: the tensor-core projection
         else kernels::moe::router(x, L.router, n, H, ld, ms.logits, ld, s);
         kernels::moe::top_k(ms.logits, ld, n, E, K, ms.idx, ms.wgt, s);
-        if (chunk) {   // a chunk: the pairs by expert through two FP4 block-scaled products
+        if (L.tier_layer >= 0) {   // experts in card slots, RAM and the file (tiered.hpp)
+            uint16_t* r = resid + (size_t) t0 * H;
+            const float* sh = shared + (size_t) t0 * H;
+            if (chunk) m.tiered->prompt(m, L.tier_layer, r, x, sh, n, s);
+            else m.tiered->window(m, L.tier_layer, r, x, sh, n, s, shared_ready);
+        } else if (chunk) {   // a chunk: the pairs by expert through two FP4 block-scaled products
             namespace fp4 = prefill::fp4;
             const int pairs = n * K;
             kernels::moe::group(ms.idx, n, K, E, ms.bounds, ms.tok, ms.dst, ms.exp, s);

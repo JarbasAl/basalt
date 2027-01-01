@@ -12,6 +12,7 @@
 
 namespace basalt::kernels {
 struct NativeExpertLayout;
+struct RowPtrs;
 }
 
 namespace basalt::kernels::moe {
@@ -62,6 +63,10 @@ struct TilePlan {
     bool packed_xh = false;   ///< NVFP4 xh already holds the rounded input at xh_pos
     int max_group = 0;        ///< upper bound on entries per group (0: unknown; <= tile width skips tile search)
 };
+/// Whether the tile kernels are built for experts `hidden` wide with `ff` hidden rows (the prompt's grouped products take
+/// every such shape).
+bool tile_shape_supported(int hidden, int ff);
+
 void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows, uint16_t* xh, uint16_t* h, void* stream);
 void down_tile(const Experts& e, const TilePlan& p, const uint16_t* h, float* y, void* stream);
 
@@ -90,6 +95,10 @@ void warm_layout(const NativeExpertLayout& L, int n_expert, const TilePlan& p, u
 /// rounded once.
 void combine(uint16_t* resid, const float* y, const float* wgt, const float* sgate, int ld, const float* shared, int T, int n_used,
              int hidden, void* stream);
+
+/// combine with each pair's row where rows.p[t * n_used + k] points (card or mapped host memory; T * n_used <= 128).
+void combine_rows(uint16_t* resid, const RowPtrs& rows, const float* wgt, const float* sgate, int ld, const float* shared, int T,
+                  int n_used, int hidden, void* stream);
 
 /// combine with y as FP16 (rows rounded to FP16 by the prompt path's down product).
 void combine_f16(uint16_t* resid, const uint16_t* y, const float* wgt, const float* sgate, int ld, const float* shared, int T,
