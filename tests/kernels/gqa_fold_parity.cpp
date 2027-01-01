@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         up(dk, hk);
         up(dv, hv);
         for (int64_t pos0 : {0, 31, 1000, 8000}) {
-            for (int T : {1, 8, 32, 33, 100, 128, 160, 192, 256}) {
+            for (int T : {1, 8, 32, 33, 100, 128, 160, 192, 256, 600, 768, 1024}) {
                 if (pos0 + T > cap) continue;
                 const size_t n_q = (size_t) T * NH * HD;
                 std::vector<float> hq(n_q);

@@ -13,6 +13,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <type_traits>
 
 namespace basalt::kernels {
 namespace {
@@ -35,13 +36,14 @@ __global__ void __launch_bounds__(NW * 32) prompt_fold_kernel(const float* q, co
     FoldSmem<WD, NW>& sm = *reinterpret_cast<FoldSmem<WD, NW>*>(smem_raw);
     pdl_launch_dependents();
     pdl_wait();
+    using Cell = std::conditional_t<NW == 12, int, int64_t>;   // 64-bit cells spill at 12 warps
     constexpr int R = 16 * NW, NT = WD / 8, NC = CHUNK / 8;
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, c = lane & 3;
     const int G = n_head / n_kv, kvh = blockIdx.y, M = T * G;
     const int m0 = (int) (gridDim.x - 1 - blockIdx.x) * R;   // the longest rows first
-    const int64_t hi_max = pos0 + (min(m0 + R, M) - 1) / G + 1;
+    const Cell hi_max = (Cell) pos0 + (min(m0 + R, M) - 1) / G + 1;
     const int ma = m0 + 16 * warp + g, mb = ma + 8;          // this thread's two rows
-    const int64_t hia = ma < M ? pos0 + ma / G + 1 : 0, hib = mb < M ? pos0 + mb / G + 1 : 0;
+    const Cell hia = ma < M ? (Cell) pos0 + ma / G + 1 : 0, hib = mb < M ? (Cell) pos0 + mb / G + 1 : 0;
 
     for (int i = tid; i < R * WD; i += NW * 32) {
         const int r = i / WD, d = i - r * WD, m = m0 + r;
@@ -76,7 +78,7 @@ __global__ void __launch_bounds__(NW * 32) prompt_fold_kernel(const float* q, co
         if ((int64_t) nchunk * CHUNK >= hi_max) nchunk = nb = b + 1;
         const bool more = nb < gx && (int64_t) nchunk * CHUNK < hi_max;
         if (more) stage(buf ^ 1, (int64_t) nchunk * CHUNK);
-        const int64_t c0 = (int64_t) chunk * CHUNK;
+        const Cell c0 = (Cell) chunk * CHUNK;
 
         // S = Q K^T: s[nc] the cells 8 nc + 2 c + e of row a (0, 1) and row b (2, 3)
         float s[NC][4];
@@ -99,7 +101,7 @@ __global__ void __launch_bounds__(NW * 32) prompt_fold_kernel(const float* q, co
         for (int nc = 0; nc < NC; ++nc)
 #pragma unroll
             for (int e = 0; e < 2; ++e) {
-                const int64_t pos = c0 + nc * 8 + 2 * c + e;
+                const Cell pos = c0 + nc * 8 + 2 * c + e;
                 s[nc][e] = pos < hia ? s[nc][e] : -INFINITY;
                 s[nc][2 + e] = pos < hib ? s[nc][2 + e] : -INFINITY;
                 mx[0] = fmaxf(mx[0], s[nc][e]);
