@@ -43,7 +43,7 @@ Ling 3.3 Flash (`glm5next`, the `bailingmoe3` form) runs on GLM-5.3-Flash's mode
 and expert groups, on one slot, with no published pack and no speed or quality measurement; see its
 [guide](ling-3-3-flash.md).
 
-Xing4.1 Flash (`mladsa`, the DeepSeek V3.2 form) is MLA attention over the cells a lightning indexer selects, with
+Xing4.1 Flash (`mladsa`) is MLA attention over the cells a lightning indexer selects, with
 sigmoid-routed experts in the expert tier, on one card and one slot; its [guide](xing41.md) says what it runs and what
 it does not. The same adapter runs GLM-5.4, whose middle layers run two times; see its [guide](glm54.md).
 
