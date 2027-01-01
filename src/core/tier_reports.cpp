@@ -1,4 +1,5 @@
 // src/core/tier_reports.cpp - a session's reports over its expert tiers and ExpertTier::report.
+#include <cstdio>
 #include "basalt/core/tier_reports.hpp"
 
 #include "basalt/core/device_copy.hpp"
@@ -72,11 +73,17 @@ std::string tier_info_words(Tiers tiers, const std::string& kv) {
 void ExpertTier::report(const char* tag) const {
     const int64_t n = hits_ + cpu_ + fetched_ + peer_hits_;
     if (n == 0) return;
-    basalt::log::info(s_.area.c_str(), "TIER %s: %lld lookups: %.1f%% VRAM, %.1f%% second card, %.1f%% bus copy, %.1f%% CPU (file %.1f%%); promoted %lld, dropped %lld, bus %.0f%%/%.0f%%, home claims %lld, peer moves %lld, peer up %lld", tag,
+    char share[32] = "bus share not used";
+    if (fetch_by_share()) {
+        const auto of = [&](int regime) {
+            return 100.0 * (double) (s_.bus_share >= 0 ? s_.bus_share : bus_share_[regime].load(std::memory_order_relaxed));
+        };
+        std::snprintf(share, sizeof share, "bus %.0f%%/%.0f%%", of(0), of(1));
+    }
+    basalt::log::info(s_.area.c_str(), "TIER %s: %lld lookups: %.1f%% VRAM, %.1f%% second card, %.1f%% bus copy, %.1f%% CPU (file %.1f%%); promoted %lld, dropped %lld, %s, home claims %lld, peer moves %lld, peer up %lld", tag,
                  (long long) n, 100.0 * (double) hits_ / (double) n, 100.0 * (double) peer_hits_ / (double) n, 100.0 * (double) fetched_ / (double) n,
                  100.0 * (double) cpu_ / (double) n, 100.0 * (double) file_hits_ / (double) n, (long long) promoted_, (long long) dropped_,
-                 100.0 * (double) (s_.bus_share >= 0 ? s_.bus_share : bus_share_[0].load(std::memory_order_relaxed)),
-                 100.0 * (double) (s_.bus_share >= 0 ? s_.bus_share : bus_share_[1].load(std::memory_order_relaxed)), (long long) promoted_home_, (long long) promoted_peer_,
+                 share, (long long) promoted_home_, (long long) promoted_peer_,
                  (long long) upgraded_peer_);
     if (const kernels::cpu::ExpertPool* pl = pool(); pl && pl->multi_bytes > 0) {
         const double ms = pl->ms_multi_gu + pl->ms_multi_down;

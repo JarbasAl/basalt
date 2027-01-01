@@ -42,7 +42,9 @@ of 8 tokens).
 - The default `--vram-reserve-mib` is 3 GiB.
 
 The engine copies each expert miss that it can to the card ([`--bus-share 1`](../configuration/index.md#expert-cache-and-memory)).
-Give `--bus-share auto` to learn the split with the CPU while the engine runs.
+Give `--bus-share auto` to learn the split with the CPU while the engine runs. A Step 3.5 Flash pack has the same layers
+and takes the same default, with no measurement of its own. The share has no effect while experts are read from the pack
+file.
 
 ## Chat
 

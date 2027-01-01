@@ -352,7 +352,7 @@ int ExpertTier::fetch_impl(int layer, Lookup& lk, const Use* use, const int* sta
     const bool use_scratch = fetch_scratch_ != nullptr && fetch_scratch_banks_ > 0 && fetch_scratch_bank_bytes_ > 0;
     // with the RAM tier caching the file the bus stays with the reads and the promotions unless fetch_spill_hits
     // can stage ready RAM hits into non-evicting fetch scratch without evicting warm VRAM slots
-    if (spilling && (!s_.fetch_spill_hits || !use_scratch)) return 0;
+    if (spilling && !fetch_by_share()) return 0;
     int np = 0, nf = 0;
     // Without scratch a fetch needs a permanent slot. The read-ahead path chooses those fetches by use,
     // including first misses. With scratch even a miss that cannot take a slot can cross the bus.

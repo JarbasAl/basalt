@@ -272,7 +272,8 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
     s.pool_workers = req_.pool_workers;
     s.pool_affinity = req_.pool_affinity;
     s.pool_affinity_given = req_.pool_affinity_given;
-    // Step 3.7: every miss over the bus writes faster than the learned share where RAM is the slow side
+    // Step 3.5 and 3.7: every miss over the bus writes faster than the learned share where RAM is the slow side (measured
+    // on 3.7; 3.5 has the same layers and expert sizes)
     s.bus_share = g.step37() && !req_.bus_share_given ? 1.0f : (float) req_.bus_share;
     s.expert_profile = req_.expert_profile;
     s.lend_segment = kExpertLendSegment;

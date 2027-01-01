@@ -352,6 +352,13 @@ public:
     const float* zero_row() const { return zero_row_; }
 
     void report(const char* tag) const;
+    /// A fetch splits the misses between the bus and the CPU by --bus-share (given or learned): not with a frozen tier or
+    /// direct SSD reads, and with experts read from the file only where ready RAM hits stage through the fetch scratch.
+    bool fetch_by_share() const {
+        return !s_.diag_tier_frozen && !direct_vram_ssd_ &&
+               (!reads_.is_open() || (s_.fetch_spill_hits && fetch_scratch_ != nullptr && fetch_scratch_banks_ > 0 &&
+                                      fetch_scratch_bank_bytes_ > 0));
+    }
     /// Fully resident windows can bypass lookup. Count their routes in request and shutdown statistics.
     void record_resident_routes(int64_t routes) { hits_ += routes; }
     /// The same windows' lookups per pair (layer-major), as the card counted them: the expert map's share of them.

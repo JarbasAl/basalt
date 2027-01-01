@@ -49,7 +49,7 @@ struct Geometry {
     const Attention& attention(int l) const { return kinds[(size_t) l] == 'S' ? sliding : full; }
     bool sparse() const { return kinds.find('B') != std::string::npos; }
     bool head_gate() const { return !ergo && !sparse(); }   ///< each attention head's output times its gate (Step)
-    bool step37() const { return head_gate() && idx_heads == 0; }   ///< Step 3.7: Step without Step 5's indexer
+    bool step37() const { return head_gate() && idx_heads == 0; }   ///< Step 3.5 and 3.7: Step without Step 5's indexer
     bool is_moe(int l) const { return moe[(size_t) l]; }
 };
 
