@@ -22,7 +22,15 @@ public:
     bool attach(std::string& err) { return tier_->attach(err); }
     core::ExpertTier& tier() const { return *tier_; }
     /// A decode window of `rows` rows starts.
-    void begin_window(int rows) { tier_->begin_token(rows); }
+    void begin_window(int rows) {
+        rows_ = rows;
+        tier_->begin_token(rows);
+    }
+    /// The window is queued to its end.
+    void end_window() {
+        finish();
+        ran_sizes_ |= 1ull << rows_;
+    }
     /// A layer's routed experts of `n` window rows: the router's picks are on m.wmoe.idx and wgt.  `xn` FP32 [n][hidden],
     /// `shared` the shared expert's rows, ready at `shared_ready`.
     void window(Model& m, int layer, uint16_t* resid, const float* xn, const float* shared, int n, cudaStream_t s,
@@ -71,6 +79,10 @@ private:
     uint32_t join_seq_ = 0;
     Set set_[kSets];
     uint64_t rounds_ = 0;
+    int rows_ = 0;              // of the window under way
+    // Window sizes a pass has run: their kernels are loaded, so a later one may queue layers behind the join word. A launch
+    // that loads a kernel while the stream waits for the host never returns.
+    uint64_t ran_sizes_ = 0;
     cudaStream_t copy_ = nullptr;
 };
 

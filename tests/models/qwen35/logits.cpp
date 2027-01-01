@@ -2,6 +2,7 @@
 // the card against one with all of them on it (a pack: tiny_moe_checkpoint.py).
 //
 //     qwen35_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--resident-budget MIB]
+//                   [--slots N] [--kv-pool on|full|N]
 //                   [--vram N] [--frozen 1] [--window N] [--before OTHER.txt] [--then MORE.txt]
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads all but the last id in one
@@ -14,6 +15,7 @@
 // differently, so only a frozen placement repeats to the bit). `repeat` with a window past 8 rows (two blocks of experts)
 // checks that the second block's CPU share does not overwrite host rows the card still sums for the first.
 #include "basalt/artifact/gguf_reader.hpp"
+#include "basalt/core/kv_floor.hpp"
 #include "basalt/core/model_file.hpp"
 #include "basalt/model/adapter.hpp"
 #include "basalt/models/builtin.hpp"
@@ -98,7 +100,8 @@ int main(int argc, char** argv) {
     require(argc >= 5, "usage: qwen35_logits PACK IDS OUT tokens|whole|chunks|windows|repeat [options]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
-    int expert_cache = 0, window = 16;
+    int expert_cache = 0, window = 16, slots = 1;
+    int64_t kv_floor = 0;
     uint64_t budget_mib = 0;
     int vram = -1;
     bool frozen = false;
@@ -107,7 +110,11 @@ int main(int argc, char** argv) {
         const std::string a = argv[i];
         if (a == "--context") context = std::atoll(argv[i + 1]);
         else if (a == "--expert-cache") expert_cache = std::atoi(argv[i + 1]);
-        else if (a == "--resident-budget") budget_mib = std::strtoull(argv[i + 1], nullptr, 10);
+        else if (a == "--slots") slots = std::atoi(argv[i + 1]);
+        else if (a == "--kv-pool") {
+            std::string why;
+            require(core::parse_kv_floor(argv[i + 1], kv_floor, why), why);
+        } else if (a == "--resident-budget") budget_mib = std::strtoull(argv[i + 1], nullptr, 10);
         else if (a == "--vram") vram = std::atoi(argv[i + 1]);
         else if (a == "--frozen") frozen = std::atoi(argv[i + 1]) != 0;
         else if (a == "--window") window = std::atoi(argv[i + 1]);
@@ -126,7 +133,8 @@ int main(int argc, char** argv) {
     model::LoadRequest request;
     request.paths = {pack_path};
     request.max_context = context;
-    request.sessions = 1;
+    request.sessions = slots;
+    request.kv_floor = kv_floor;
     request.expert_cache = expert_cache;
     request.resident_budget = budget_mib << 20;
     request.spec = window;

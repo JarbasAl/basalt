@@ -86,7 +86,7 @@ bool launch_window(Model& m, SessionState& st, const int32_t* tokens, int T, int
     if (m.tiered) {   // experts in RAM: the host steers every window, so none is captured
         m.tiered->begin_window(T);
         window_body(m, st, T, pos, tree);
-        m.tiered->finish();
+        m.tiered->end_window();
         return m.tiered->ok(err) && cuda_ok("dense window", err);
     }
     cudaGraphExec_t& wg = (tree ? st.tree_wg : st.wg)[st.gdn != st.gdn_first ? 1 : 0][T];

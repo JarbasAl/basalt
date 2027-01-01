@@ -261,7 +261,7 @@ bool Session::batch_forward(const model::BatchView& v, std::string& err) {
     if (m_.tiered) m_.tiered->begin_window(v.w.rows);
     batch_body(m_, segs.data(), v.n);
     if (!m_.tiered) return true;
-    m_.tiered->finish();
+    m_.tiered->end_window();
     return m_.tiered->ok(err);
 }
 

@@ -48,7 +48,7 @@ static void plan_split_memory(const model::MemoryAsk& ask, const GgufFile& gg, c
 
 // A one-card start: the session's need against what the weights leave and the KV pool's one conversation of the whole
 // context (dense::size_kv_pool).  `tiered`: the routed experts stay off the card, one conversation, no pool.
-void plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Options& o, const dense::BlockDrafter& bd,
+bool plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Options& o, const dense::BlockDrafter& bd,
                    const model::LoadRequest& req, const model::CardRoom& card, bool tiered, model::MemoryPlan& p) {
     const bool moe = is_moe(gg);
     model::CardMemory c;
@@ -122,9 +122,13 @@ void plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Op
     // plan_load's check: the sessions against what the weights leave, past the reserve and a margin
     const uint64_t loaded = c.weights + c.expert_bytes, after_weights = c.free > loaded ? c.free - loaded : 0;
     c.weights += copies;
+    const bool experts_short = moe && !tiered && loaded + reserve > c.free;   // the one limit the expert tier lifts
+    const std::string floor_why = tiered ? tiered_floor_refusal(req.kv_floor, req.sessions, o.max_context) : std::string();
     const uint64_t need_b = dense::shared_bytes(g, o) +
                             (o.kv_pool ? full_s : (uint64_t) o.sessions * full_s);
-    if (loaded + reserve > c.free) {
+    if (!floor_why.empty()) {
+        p.why = floor_why;
+    } else if (loaded + reserve > c.free) {
         p.why = "qwen35: out of device memory for " + std::to_string((unsigned long long) (loaded >> 20)) + " MiB of weights";
     } else if (const auto why = session_refusal(o.sessions, o.max_context, need_b, reserve, after_weights); !why.empty()) {
         p.why = why;
@@ -142,6 +146,7 @@ void plan_one_card(const GgufFile& gg, const dense::Geometry& g, const dense::Op
         if (!laid.empty()) model::lay_kv_floor(c, laid[0]);
     }
     p.cards.push_back(c);
+    return experts_short;
 }
 
 // The dry run of a start (memory_plan.hpp): plan_load's sizing and its checks, from the pack's tensor table alone.
@@ -191,9 +196,9 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         plan_split_memory(ask, gg, g, o, bd, p);
         return;
     }
-    plan_one_card(gg, g, o, bd, req, ask.cards[0], false, p);
-    // routed experts that do not fit stay off the card (tiered_start)
-    if (moe && (experts_forced(req) || !p.why.empty())) {
+    const bool experts_short = plan_one_card(gg, g, o, bd, req, ask.cards[0], false, p);
+    // routed experts that do not fit stay off the card; every other refusal stands
+    if (moe && (experts_forced(req) || experts_short)) {
         p.cards.clear();
         p.host = {};
         p.why.clear();
@@ -201,6 +206,8 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         o.kv_pool = false;
         o.kv_floor = 0;
         plan_one_card(gg, g, o, bd, req, ask.cards[0], true, p);
+        if (p.why.empty())   // the tier takes what the start leaves, in slots this plan does not lay out
+            p.reason = "qwen35moe: the routed experts stay off the card, and the dry run does not size their tier";
     }
     p.host.available = ask.host_available;
 }
