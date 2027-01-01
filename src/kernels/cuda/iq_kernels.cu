@@ -226,9 +226,12 @@ bool native_expert_supported(int gu_type, int d_type, int64_t n_embd, int64_t n_
     if (!cpu::native_scales_supported(gu_type, up_type, d_type)) return false;
     const int qg = gu_qk(gu_type), qd = d_qk(d_type);
     bool mix = up_type < 0 || up_type == gu_type;
-    switch (gu_type * 100 + up_type) {
-#define MIX_OK(TG, TU) case TG * 100 + TU: mix = true; break;
+    switch (gu_type * 100 + up_type) {   // a mix is built for one row width
+#define MIX_OK(TG, TU) case TG * 100 + TU: mix = n_embd == 32 * kGuMixCalls; break;
         GU_MIX(MIX_OK)
+#undef MIX_OK
+#define MIX_OK(TG, TU) case TG * 100 + TU: mix = n_embd == 32 * kGuMixNarrowCalls; break;
+        GU_MIX_NARROW(MIX_OK)
 #undef MIX_OK
         default: break;
     }
@@ -515,18 +518,23 @@ void grouped_impl(const NativeExpertLayout& L, const unsigned long long* grp_ptr
             launch_pdl(native_gu_relu2_halfwarp_kernel<false>, ghw, dim3(256), 0, s, grp_ptr, grp_start, n_groups,
                        ent_tok, X, L, hq, (uint32_t*) nullptr);
     } else if (L.up_type != L.gu_type) {   // a mixed layer: the gu2 rows only
-        if (v1 || !g_gu2 || g_old_kernels || !gu2_usable(L)) {
+        if (v1 || !g_gu2 || g_old_kernels || !gu2_usable(L, (int) (L.n_embd / 32))) {
             basalt::log::error("basalt", "native_expert_grouped: gate %d / up %d rows need the default kernels",
                                L.gu_type, L.up_type);
             std::exit(1);
         }
         const dim3 g2((unsigned) ((2 * L.n_ff + GU2_ROWS - 1) / GU2_ROWS), ggu.y);
-        switch (L.gu_type * 100 + L.up_type) {
-#define GU_MIX_CASE(TG, TU) case TG * 100 + TU: \
+        switch ((int) (L.n_embd / 32) * 10000 + L.gu_type * 100 + L.up_type) {
+#define GU_MIX_CASE(TG, TU) case kGuMixCalls * 10000 + TG * 100 + TU: \
             native_gu2_kernel<TG, TU><<<g2, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up); break;
             GU_MIX(GU_MIX_CASE)
 #undef GU_MIX_CASE
-            default: basalt::log::error("basalt", "native_expert_grouped: gate %d / up %d", L.gu_type, L.up_type); std::exit(1);
+#define GU_MIX_CASE(TG, TU) case kGuMixNarrowCalls * 10000 + TG * 100 + TU: \
+            native_gu2_kernel<TG, TU, kGuMixNarrowCalls><<<g2, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up); break;
+            GU_MIX_NARROW(GU_MIX_CASE)
+#undef GU_MIX_CASE
+            default: basalt::log::error("basalt", "native_expert_grouped: gate %d / up %d at %lld", L.gu_type, L.up_type,
+                                        (long long) L.n_embd); std::exit(1);
         }
     } else if (ACT != Act::Relu2 && sm90 && !v1 && !g_old_kernels && L.gu_type == 40 && cap_entries >= kStreamWide &&
                cap_groups <= kNvMaxGroups && L.n_embd == 2304 && L.n_ff % 16 == 0) {
