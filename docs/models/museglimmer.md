@@ -16,12 +16,12 @@ as any model: `basalt serve PACK`. What it supports next to the others: [models]
 | [Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 3.09 average | 14.9 GB | not measured | not measured | not measured | Everything on a 16 GB card (its maker). Untested in Dolerite. Text weights: 10.47 GiB. |
 | [Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 2.59 average | 13.3 GB | not measured | not measured | not measured | A 12 GB card for text, or 16 GB with everything and 256K or more of KV cache (its maker). Untested in Dolerite. Text weights: 9.00 GiB. |
 | [Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 2.09 average | 11.7 GB | not measured | not measured | not measured | Everything on a 12 GB card (its maker). Untested in Dolerite. Text weights: 7.54 GiB. |
-| MXFP8 pack, [built from BF16](#8-bit-packs) | MXFP8 (8.25) | 32.4 GB | not measured | not measured | not measured | You want values closer to BF16 (its maker), with mean KLD 0.0084 and not 0.0493, at about half the speed (its maker). Built, not run by us. |
+| MXFP8 pack, [built from BF16](#8-bit-packs) | MXFP8 (8.25) | 32.4 GB | not measured | not measured | not measured | You want values closer to BF16, with mean KLD 0.0084 and not 0.0493, at about half the speed (its maker). Built, not run by us. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->
 
-**In simple words.** The model is dense: every number is used for every word, so every file sits on the card. NVFP4 is Meta's own 4-bit version. The STQ files shrink it with a trellis code, for smaller cards: the fewer the bits, the more detail you lose, and we did not run them. MXFP8 goes the other way: about twice the bits, closer to the original and about half the speed.
+**In simple words.** The model is dense: every number is used for every word, so every file sits on the card. NVFP4 is Meta's own 4-bit version. The STQ files shrink it with a trellis code, for smaller cards: the fewer the bits, the more detail you lose, and we did not run them. MXFP8 goes the other way: about twice the bits, closer to the original and about half the speed, by its maker's figures.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

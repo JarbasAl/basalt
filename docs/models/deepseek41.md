@@ -17,7 +17,7 @@ quality: [precision](../precision/deepseek41.md).
 | [DeepSeek-V4.1-Flash-1017-UD-IQ2_XXS.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | IQ2_XXS (2.06) | 285.5 GB | not measured | not measured | 1017 weights, closer to BF16; slower when experts spill to disk (its maker). |
 | [DeepSeek-V4.1-Flash-1017-NVFP4.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | NVFP4 (4.5) | 428.4 GB | not measured | not measured | You have about 320 GB of RAM or more (its maker). |
 | Unsloth 1017 UD-Q2_K_XL GGUF | MXFP4 (4.25) / IQ3_S down | 343 GB | not measured | not measured | You want the closest 1017 file to BF16 (its maker). Converts, not run by us. |
-| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has kernels for these types; nobody ran them. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
 
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
