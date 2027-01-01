@@ -38,6 +38,7 @@ const ModelShape kShapes[] = {
     {"Dory-2.0-4B", "dory2", "dory2", 52, 3072, 0, "", nullptr},
     {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, "", "step35"},
     {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, "", "ergo"},
+    {"Step-5-Preview", "gqamoe", "step35", 92, 4096, 352, "", "step35"},
 };
 // registry:end
 

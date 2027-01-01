@@ -111,7 +111,7 @@ void gqa_decode_attn_segs_dev(const float* q, int n_head, int n_kv, int rows, in
                               const AttnSegKv* kv, int kv_stride, bool i8, bool f4, float* scratch, int64_t max_cells,
                               float* out, void* stream, const float* gate_q = nullptr, uint16_t* gated16 = nullptr,
                               int ntl = 1);
-/// gqa_decode_attn for a block drafter's rows: head width 128 or 256, row t at position pos0 + t sees positions
+/// gqa_decode_attn for a block drafter's rows: head width 128, 192 or 256 (192: fp16 cache only), row t at position pos0 + t sees positions
 /// [max(min_pos, pos0 + t - window + 1), hi) (not causal), position p in cache cell p % cap. `block`: every row sees the
 /// first row's window, [max(min_pos, pos0 - window + 1), hi) (a drafter whose block shares its anchor's window). `q8`: the
 /// int8 cache instead (its codes decoded to the fp16 the fp16 path reads; not NVFP4).
@@ -150,6 +150,14 @@ void gqa_window_attn_segs(const float* q, int n_head, int n_kv, int head_dim, co
 /// the splits folded in order. Both give the same bits per row. `scratch`: as gqa_window_attn_segs for cap cells.
 void gqa_fold_attn(const float* q, int n_head, int n_kv, int head_dim, const uint16_t* k_cache, const uint16_t* v_cache,
                    int64_t pos0, int T, int64_t cap, float* scratch, float* out, void* stream, int prompt_rows);
+/// Attention over a list of cells a row and KV head (a sparse indexer's selection): heads of 192 values, 16 query heads
+/// a KV head.  Row t's KV head g reads the positions list[(t n_kv + g) stride + i], i < count[t n_kv + g] (at least one;
+/// position p in cache cell p % cap).  q and out fp32 [T][n_head][192], scale 1 / sqrt(192).  `splits`: blocks a row and
+/// KV head; a row's bits depend on it and on `stride`, not on T.  An fp16 cache only.
+void gqa_sparse_attn(const float* q, const uint16_t* k_cache, const uint16_t* v_cache, int n_head, int n_kv, const int32_t* list,
+                     const int32_t* count, int64_t stride, int64_t cap, int T, float* scratch, int splits, float* out,
+                     void* stream);
+size_t gqa_sparse_scratch_floats(int T, int n_head, int splits);
 /// The device whose SM count plans the int8 prompt attention's launch (its key splits, so its rounding); -1 (the default):
 /// the current one.  A card that reads some of the main card's layers plans as the main card, so its rows are the main card's.
 void gqa_prompt_plan_device(int device);

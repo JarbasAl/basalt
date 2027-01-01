@@ -154,7 +154,7 @@ void gqa_window_attn(const float* q, const uint16_t* k_cache, const uint16_t* v_
                      int64_t pos0, int T, int64_t hi, int64_t window, int64_t cap, float* scratch, int64_t scratch_cells,
                      float* out, void* stream, bool block, KvInt8 q8, int64_t min_pos) {
     if (T < 1 || T > kGqaMaxWindow || n_kv < 1 || n_head % n_kv || n_head / n_kv > GMAX || window <= 0 ||
-        (head_dim != 128 && head_dim != 256) || pos0 < 0 || cap <= 0 || hi < pos0 + T || min_pos < 0 || min_pos > pos0 ||
+        (head_dim != 128 && head_dim != 192 && head_dim != 256) || (head_dim == 192 && q8.k) || pos0 < 0 || cap <= 0 || hi < pos0 + T || min_pos < 0 || min_pos > pos0 ||
         q8.fp4) {
         basalt::log::error("basalt", "gqa_window_attn: invalid arguments");
         std::exit(1);
@@ -176,6 +176,7 @@ void gqa_window_attn(const float* q, const uint16_t* k_cache, const uint16_t* v_
         std::exit(1);
     }
     if (head_dim == 128) launch_window<128>(q, k_cache, v_cache, n_head, n_kv, r, T, scratch, n_chunks, out, (cudaStream_t) stream, q8);
+    else if (head_dim == 192) launch_window<192>(q, k_cache, v_cache, n_head, n_kv, r, T, scratch, n_chunks, out, (cudaStream_t) stream, q8);
     else launch_window<256>(q, k_cache, v_cache, n_head, n_kv, r, T, scratch, n_chunks, out, (cudaStream_t) stream, q8);
 }
 
@@ -183,7 +184,7 @@ void gqa_window_attn_segs(const float* q, int n_head, int n_kv, int head_dim, co
                           float* scratch, int64_t scratch_cells, float* out, void* stream, bool wide, uint16_t* out16,
                           bool fold, int live_chunks) {
     if (n_seg < 1 || n_seg > kMaxSegs || n_kv < 1 || n_head % n_kv || n_head / n_kv > GMAX ||
-        (head_dim != 128 && head_dim != 256)) {
+        (head_dim != 128 && head_dim != 192 && head_dim != 256)) {
         basalt::log::error("basalt", "gqa_window_attn_segs: invalid arguments");
         std::exit(1);
     }
@@ -193,7 +194,7 @@ void gqa_window_attn_segs(const float* q, int n_head, int n_kv, int head_dim, co
     for (int k = 0; k < n_seg; ++k) {
         const GqaWindowSeg& g = segs[k];
         if (g.T < 1 || g.window <= 0 || g.pos0 < 0 || g.cap <= 0 || g.hi < g.pos0 + g.T || g.min_pos < 0 ||
-            g.min_pos > g.pos0 || g.q8.fp4 || (g.q8.k != nullptr) != (segs[0].q8.k != nullptr)) {
+            g.min_pos > g.pos0 || g.q8.fp4 || (head_dim == 192 && g.q8.k) || (g.q8.k != nullptr) != (segs[0].q8.k != nullptr)) {
             basalt::log::error("basalt", "gqa_window_attn_segs: invalid segment");
             std::exit(1);
         }
@@ -221,6 +222,7 @@ void gqa_window_attn_segs(const float* q, int n_head, int n_kv, int head_dim, co
     }
     const cudaStream_t s = (cudaStream_t) stream;
     if (head_dim == 128) launch_segs<128>(q, n_head, n_kv, d, scratch, n_chunks, out, s, nullptr, out16, wide, fold, live_chunks);
+    else if (head_dim == 192) launch_segs<192>(q, n_head, n_kv, d, scratch, n_chunks, out, s, nullptr, out16, wide, fold, live_chunks);
     else launch_segs<256>(q, n_head, n_kv, d, scratch, n_chunks, out, s, nullptr, out16, wide, fold, live_chunks);
 }
 
@@ -285,6 +287,39 @@ void gqa_fold_attn(const float* q, int n_head, int n_kv, int head_dim, const uin
     r.causal = 1;
     launch_segs<128>(q, n_head, n_kv, d, scratch, n_chunks, out, s, nullptr, nullptr, false, true);
 }
+
+void gqa_sparse_attn(const float* q, const uint16_t* k_cache, const uint16_t* v_cache, int n_head, int n_kv, const int32_t* list,
+                     const int32_t* count, int64_t stride, int64_t cap, int T, float* scratch, int splits, float* out,
+                     void* stream) {
+    constexpr int kHead = 192;
+    if (T < 1 || n_kv < 1 || n_head != GMAX * n_kv || splits < 1 || stride < 1 || cap < 1) {
+        basalt::log::error("basalt", "gqa_sparse_attn: invalid arguments");
+        std::exit(1);
+    }
+    check_prior("gqa sparse attention");
+    SparseSegs segs;
+    segs.row0[1] = T;
+    segs.tile0[1] = T;
+    segs.kc = (const __half*) k_cache;
+    segs.vc = (const __half*) v_cache;
+    segs.list = list;
+    segs.count = count;
+    segs.stride = stride;
+    segs.cap = cap;
+    segs.n_kv = n_kv;
+    const int n_chunks = (int) ((stride + CHUNK - 1) / CHUNK);
+    const int gx = std::min(splits, n_chunks);
+    const float scale = 1.4426950408889634f / sqrtf((float) kHead);
+    const cudaStream_t s = (cudaStream_t) stream;
+    launch_pdl(decode_mma_kernel<kHead, false, false, 1, SparseSegs>, dim3((unsigned) gx, (unsigned) n_kv, (unsigned) T),
+               dim3(128), 0, s, q, n_head, n_kv, segs, n_chunks, scale, scratch);
+    check("gqa sparse attention");
+    launch_pdl(decode_merge_kernel<kHead, SparseSegs>, dim3((unsigned) n_head, (unsigned) T), dim3(kHead), 0, s,
+               (const float*) scratch, n_head, gx, out, (const float*) nullptr, (uint16_t*) nullptr, segs);
+    check("gqa sparse attention/merge");
+}
+
+size_t gqa_sparse_scratch_floats(int T, int n_head, int splits) { return (size_t) T * n_head * splits * (192 + 2); }
 
 void gqa_prompt_plan_device(int device) { plan_device.store(device, std::memory_order_relaxed); }
 
