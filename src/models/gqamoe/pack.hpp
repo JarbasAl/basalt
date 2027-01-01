@@ -1,7 +1,8 @@
 // src/models/gqamoe/pack.hpp - the gqamoe .basalt pack as the loader sees it: geometry, the tensor table and the
 // routed-experts layout, all read from the pack's meta section. meta.geometry carries the GGUF's `step35.*` or `ergo.*`
 // block with the prefix stripped, `layer_kinds` (F full attention, S sliding window, one letter a layer) and the dropped
-// MTP blocks. A routed expert's blob is [gate | up | down], Ergo's [up | down].
+// MTP blocks. A routed expert's blob is [gate | up | down], Ergo's [up | down]. A pack with a sparse indexer names its
+// numbers in `indexer.*`.
 #pragma once
 
 #include "basalt/core/model_file.hpp"
@@ -29,17 +30,20 @@ struct Geometry {
     int n_embd = 0, n_vocab = 0, head_dim = 0;
     Attention full, sliding;
     int window = 0;              ///< the sliding layers' cells, the row's own included
-    int leading_dense = 0;       ///< layers 0 .. leading_dense - 1 have a dense MLP
+    std::vector<bool> moe;       ///< by layer: routed experts and a shared one; false: a dense MLP
     int n_ff = 0;                ///< dense MLP width
     int n_expert = 0, n_used = 0, n_ff_exp = 0, n_ff_shexp = 0;
     float expert_scale = 1.f;
+    /// The full layers' sparse indexer (0 heads: none): attention over the `idx_top_k` best blocks of `idx_block`
+    /// earlier positions, and the current block, for every KV head.
+    int idx_heads = 0, idx_dim = 0, idx_rope = 0, idx_block = 0, idx_top_k = 0;
     float rms_eps = 1e-5f;
     int64_t context_length = 0;
     std::string kinds;           ///< one letter a layer
     std::vector<float> clamp_exp, clamp_shexp;   ///< by layer; 0: none. The dense layers take clamp_shexp.
 
     const Attention& attention(int l) const { return kinds[(size_t) l] == 'F' ? full : sliding; }
-    bool is_moe(int l) const { return l >= leading_dense; }
+    bool is_moe(int l) const { return moe[(size_t) l]; }
 };
 
 struct TensorRef {

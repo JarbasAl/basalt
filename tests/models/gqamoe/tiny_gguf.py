@@ -1,6 +1,8 @@
-"""A tiny random `step35` GGUF of the real architecture: head width 128, full and sliding layers, per-layer head
+"""A tiny random `step35` GGUF of the real architecture: head width 128 (or 192, `--head`), full and sliding layers, per-layer head
 counts, partial RoPE with llama3 factors in the full layers, the head gate, dense layers, sigmoid-routed gated experts
-with a bias and a shared expert, SwiGLU clamps on the last layers.
+with a bias and a shared expert, SwiGLU clamps on the last layers. `--indexer 1` adds Step 5's sparse indexer to the
+full layers (16 query heads a KV head); it draws from its own generator, so every other tensor is that of the file
+without it. `--sharp` scales the full layers' query norms: a peaked attention, where a dropped block shows.
 
 `--arch ergo` writes Amazon Ergo's instead: one head count, a combined QKV weight, post norms and residual scales, MLPs
 and experts without a gate, a norm per expert and after the shared one, and a SentencePiece vocabulary.
@@ -63,10 +65,11 @@ def q8_0(arr: np.ndarray) -> bytes:
 
 
 def options(**over) -> argparse.Namespace:
-    o = argparse.Namespace(arch="step35", layers="FSSSFS", dense_layers=2, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
+    o = argparse.Namespace(arch="step35", layers="FSSSFS", dense_layers=2, dense_last=0, n_embd=512, heads_full=4, heads_sliding=6, kv_heads=2,
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
-                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, output="")
+                           seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
+                           rope_dims=0, indexer=0, sharp=1.0, gating=2, output="")
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -77,7 +80,7 @@ def write(path, o, quantize=None) -> dict:
     rng = np.random.default_rng(o.seed)
     g = GGUFWriter()
     stored = {}
-    n, hd, n_layers = o.n_embd, 128, len(o.layers)
+    n, hd, n_layers = o.n_embd, o.head, len(o.layers)
     ergo, P = o.arch == "ergo", o.arch + "."
 
     def put(name, arr, type_name):
@@ -128,13 +131,17 @@ def write(path, o, quantize=None) -> dict:
         g.add(P + "rope.freq_base", o.rope_sliding, "f32")
         g.add(P + "expert_shared_count", 1, "u32")
     else:
+        if o.rope_dims:   # the full layers' rotary width, the sliding ones the whole head (Step 5's two keys)
+            g.add(P + "rope.dimension_count", o.rope_dims, "u32")
+            g.add(P + "rope.dimension_count_swa", hd, "u32")
         g.add(P + "rope.freq_base", o.rope_full, "f32")
         g.add(P + "rope.freq_base_swa", o.rope_sliding, "f32")
     g.add(P + "expert_count", o.experts_n, "u32")
     g.add(P + "expert_used_count", o.experts_used, "u32")
     g.add(P + "expert_feed_forward_length", o.ff_expert, "u32")
     g.add(P + "expert_shared_feed_forward_length", o.ff_shared, "u32")
-    g.add(P + "expert_gating_func", 2, "u32")
+    if o.gating:
+        g.add(P + "expert_gating_func", o.gating, "u32")
     g.add(P + "expert_weights_scale", 3.0, "f32")
     g.add(P + "expert_weights_norm", True)
     g.add(P + "leading_dense_block_count", o.dense_layers, "u32")
@@ -165,11 +172,22 @@ def write(path, o, quantize=None) -> dict:
             matrix(p + "attn_k.weight", o.kv_heads * hd, n, dense)
             matrix(p + "attn_v.weight", o.kv_heads * hd, n, dense)
             matrix(p + "attn_gate.weight", h, n, dense)
-        norm(p + "attn_q_norm.weight", hd)
+        put(p + "attn_q_norm.weight", (o.sharp if kind == "F" else 1.0) * (1.0 + rand(hd, 0.1)), "F32")
         norm(p + "attn_k_norm.weight", hd)
         matrix(p + "attn_output.weight", n, h * hd, dense)
         norm(p + "ffn_norm.weight", n)
-        if l < o.dense_layers:
+        if o.indexer and kind == "F":
+            own = np.random.default_rng([o.seed, l])
+            draw = lambda shape, std: own.standard_normal(shape) * std
+            put(p + "indexer.q_proj.weight", draw((16 * 256, n), 1.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.k_proj.weight", draw((256, n), 1.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.z_proj.weight", draw((256, n), 2.0 / np.sqrt(n)), "BF16")
+            put(p + "indexer.proj.weight", draw((16, n), 4.0 / np.sqrt(n)), "F32")
+            put(p + "indexer.q_norm.weight", draw(256, 0.1), "F32")
+            put(p + "indexer.k_norm.weight", 1.0 + draw(256, 0.1), "F32")
+            put(p + "indexer.k_norm.bias", draw(256, 0.1), "F32")
+            put(p + "attn_ssmax_s", np.full(h, 0.0849576), "F32")
+        if l < o.dense_layers or (o.dense_last and l == len(o.layers) - 1):
             if not ergo:
                 matrix(p + "ffn_gate.weight", o.ff, n, dense)
             matrix(p + "ffn_up.weight", o.ff, n, dense)
