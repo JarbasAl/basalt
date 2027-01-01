@@ -1,4 +1,19 @@
 # Step 5 Preview
+<!-- agent-hint
+covers: how to pack and run Step 5 Preview
+source: src/models/gqamoe
+generated: no
+verify: python3 tools/check_docs.py docs/models/step-5-preview.md
+see: xing41.md
+-->
+
+Step 5 Preview is a text model with a sparse indexer that Dolerite runs from a pack made from a GGUF. This page gives
+the commands, the layers and the limits.
+
+```sh
+python3 tools/convert/convert.py --gguf Step-5-Preview-IQ2_XXS-GU-Q2_K-Down-00001-of-00008.gguf --out Step-5-Preview-Q2_a.basalt
+bin/basalt serve Step-5-Preview-Q2_a.basalt --max-context 32768
+```
 
 Architecture id `gqamoe`, file architecture `step35`. It is [Step 3.7 Flash](step-3-7-flash.md)'s model at another size,
 with a sparse indexer in its full layers. What it supports next to the others: [models](index.md).
@@ -45,13 +60,7 @@ everywhere. StepFun's released inference code does not read it, and the engine d
 
 ## Pack
 
-No published pack. Convert a GGUF, split or whole:
-
-```sh
-python3 tools/convert/convert.py --gguf Step-5-Preview-IQ2_XXS-GU-Q2_K-Down-00001-of-00008.gguf --out Step-5-Preview-Q2_a.basalt
-```
-
-The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The file is about 183 GB.
+No pack is published. The first command above converts a GGUF, split or whole. The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The file is about 183 GB.
 
 ## Running
 
@@ -77,3 +86,6 @@ The server renders the pack's chat template. The turn and tool call forms are th
 - A clamped routed expert computes `silu(min(g, L))`, and StepFun's code computes `min(silu(g), L)`. With `L = 7` they
   differ by less than 0.1 % of a value.
 - Upstream llama.cpp has no sparse indexer: past 4,104 tokens its result differs from this engine's.
+
+---
+[← Step 3.7 Flash](step-3-7-flash.md) · [Home](../index.md) · [Xing4.1 Flash →](xing41.md)

@@ -1,54 +1,45 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/dolerite-lockup-dark.svg"><img src="assets/dolerite-lockup-light.svg" alt="Dolerite" width="480"></picture></p>
 
-Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Qwen4-35B-A3B**, **Qwen3.6-35B-A3B** (opt-in), **Hy4.1-flash**, **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash**, **Gemma 4**, **GLM-5.3-Flash**, **Ling 3.3 Flash**, **Mistral 5 Nano** and **Muse Glimmer 1.5**. It runs
-on an NVIDIA Blackwell GPU (sm_120) on Linux and Windows x64, and on the integrated Blackwell of the DGX Spark and the RTX Spark
-(Arm64, sm_121), with what does not fit in VRAM
-(the experts of a mixture-of-experts model) in system RAM, and optionally on more GPUs. The server speaks the OpenAI and Anthropic APIs. Website: [basaltllm.com](https://basaltllm.com).
+# Dolerite
+<!-- agent-hint
+covers: what Dolerite is, how to build and run it, which models it runs
+source: CMakePresets.json, data/flags.toml, cmake/models.cmake, benchmarks/results/speed-rtx5090.json
+generated: the speed figure's alt text, by docs/img/speed_table.py
+verify: python3 tools/check_docs.py README.md && python3 docs/img/speed_table.py --check
+see: docs/index.md
+-->
 
-<p align="center"><img src="docs/img/frontend.webp" alt="The Basalt web UI while a reply streams" width="720"></p>
+Dolerite is a local inference engine for large language models on NVIDIA Blackwell GPUs. It is for people who run big
+models on their own computer. For a mixture-of-experts model, the experts that do not fit on the card stay in system
+RAM. A dense model must fit in the memory of the GPU or GPUs. The server speaks the OpenAI and Anthropic APIs and has a
+[web console](docs/console.md).
 
-**Help wanted:** spare Blackwell compute for testing? See [Contributing](CONTRIBUTING.md#other-ways-to-help).
-
-Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakYWw9G6).
-
-<p align="center">
-  <a href="https://github.com/sponsors/jesdga95"><img src="assets/donate/github.svg" height="44" alt="Sponsor on GitHub"></a>
-  <a href="https://ko-fi.com/jesdga"><img src="assets/donate/kofi.svg" height="44" alt="Support on Ko-fi"></a>
-  <a href="https://paypal.me/jesdga"><img src="assets/donate/paypal.svg" height="44" alt="Donate on PayPal"></a>
-</p>
-
-Installing a release for the first time? Follow the [step-by-step installation guide](docs/install.md).
-
-## What changed in this fork
-
-This repository is TigreGotico's fork of [jesdga95/basalt](https://github.com/jesdga95/basalt). It runs more models than the original
-and follows the original's `main`. The original project does not support this fork: report a problem that you see here in
+Dolerite is TigreGotico's fork of [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo
+([@jesdga95](https://github.com/jesdga95)) and the
+[Basalt contributors](https://github.com/jesdga95/basalt/graphs/contributors). It runs [more models](docs/fork.md).
+Basalt's authors do not support this fork. Report a problem in
 [this repository's issues](https://github.com/TigreGotico/dolerite/issues).
 
-| Change | What it does | Origin |
-|---|---|---|
-| [Mistral 5 Flash 422B](docs/models/mistral5.md) | Runs the released weights on one card or several. A smaller pack takes 2-bit or 3-bit experts from a GGUF and runs on one card only | blublub and operantboog ([#4503](https://github.com/jesdga95/basalt/pull/4503)); the packs with GGUF experts by Aurélien Amsellem and this fork ([#2](https://github.com/TigreGotico/dolerite/pull/2)) |
-| [Flint 1.1](docs/models/flint.md) | Runs the model from a pack made from its NVFP4 GGUF, with experts on the card or in RAM | this fork |
-| [Nemotron 3](docs/models/nemotron-3.md) | Runs NVIDIA's Nemotron-H hybrids and the models built on them, such as Nemotron Cascade 3 | Andrea Taini ([#2338](https://github.com/jesdga95/basalt/pull/2338)); fixes by this fork |
-| [Dory 2.0 4B](docs/models/dory2.md) | Runs NVIDIA's 4B looped model from a pack made from its NVFP4 or BF16 release, with 1 to 4 loops | indicozy ([#4612](https://github.com/jesdga95/basalt/pull/4612), with the kernels of [#4610](https://github.com/jesdga95/basalt/pull/4610), [#4611](https://github.com/jesdga95/basalt/pull/4611) and [#4647](https://github.com/jesdga95/basalt/pull/4647)); the server's tokenizer rule by this fork |
-| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | Matches llama.cpp in what the sparse attention reads in sequences (prompt and reply) of more than about 2,000 tokens. Two SwiGLU clamps are correct for packs that differ from the released one | this fork ([#5](https://github.com/TigreGotico/dolerite/pull/5)) |
-| [Ora's GGUFs](docs/model-file/qwen4-35b-a3b.md#pack-from-a-gguf-with-mixed-expert-types) | Runs the 2-bit and 3-bit GGUFs of Qwen4-35B-A3B, and of [Inkling 2 Mini](docs/model-file/inkling2.md#from-a-gguf), from packs that `convert.py` makes | this fork |
-| [Step 3.7 Flash](docs/models/step-3-7-flash.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
-| [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
-| [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The model file reader keeps JSON arrays of up to 1,024 items | this fork |
-| [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
-| [Xing4.1 Flash](docs/models/xing41.md) | Runs MLA attention with a lightning indexer, on one card. Tested on tiny packs only | this fork |
-| [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
-| [`qwen35moe` experts off the card](docs/models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
-| [`--bus-share`](docs/configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
-| [GLM-5.3-Flash files with mixed expert types](docs/models/glm-5-3-flash.md) | Loads GGUF files whose layers differ in expert block type, and reads file experts in parallel during a prompt | this fork |
-| [Ling 3.3 Flash](docs/models/ling-3-3-flash.md) | Runs the model from a pack made from its GGUF | this fork |
+The program, its commands, the `.basalt` file format and its extension keep Basalt's names.
 
-Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
-[Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
+![Write speed on NVIDIA RTX 5090 (32 GB), 96 GB RAM: Dolerite is faster than llama.cpp in 21 of 27 cases, llama.cpp in 6.](docs/img/speed-write.png)
 
-The releases, the installation guide and the `git clone` commands that name `jesdga95/basalt` give the original, without these
-changes. To build this fork from source:
+Some rows compare different file types, and some models are Basalt's, measured with Basalt or Dolerite.
+[Benchmarks](docs/benchmarks.md) gives each file, the method, the read speed and each number.
+
+## Requirements
+
+- An NVIDIA Blackwell GPU: compute capability 12.0 on Linux or Windows x64, or the integrated 12.1 GPU of an
+  [Arm64 machine](docs/arm64.md). [Platforms](docs/platforms.md) gives the driver versions.
+- On x86-64, a processor with AVX2.
+- The CUDA 13 toolkit (13.4 or newer for Windows on Arm) and CMake 3.30 or newer.
+- On Linux, GCC 13 or newer and Ninja. On Windows, MSVC 19.44 or newer, from Visual Studio 2022 or newer with the C++
+  workload.
+- Disk space and memory for the model ([sizing](docs/metrics.md)).
+
+## Install
+
+Dolerite has no releases and no container images. Basalt's releases do not hold Dolerite's changes. Build from source:
 
 ```sh
 git clone -b dev https://github.com/TigreGotico/dolerite
@@ -56,86 +47,15 @@ cd dolerite
 cmake --workflow --preset release
 ```
 
-## Requirements
+## Quickstart
 
-- Linux x86-64 with AVX2, or Windows 10 1903+ x64, with an NVIDIA Blackwell GPU (compute capability 12.0) ([platforms](docs/platforms.md)).
-- Or a DGX Spark or another GB10 machine: Linux Arm64 with its integrated Blackwell GPU (12.1) ([Arm64](docs/arm64.md)).
-- Or an RTX Spark laptop: Windows on Arm with the N1X's integrated Blackwell GPU (12.1) and CUDA 13.4+ ([Arm64](docs/arm64.md#windows-on-arm)).
-- Use an R580 or newer NVIDIA driver on x64 and Linux Arm64. Windows Arm64 needs R616 or newer. See [driver and library requirements](docs/platforms.md#release-archives).
-- Native installs need CUDA 13 cuBLAS at runtime. Source builds need the CUDA 13 toolkit, CMake 3.30+ for presets or 3.24+ for [manual configuration](docs/building.md), and GCC 13+ on Linux or MSVC 19.44+ on Windows. The presets use Ninja on Linux and Visual Studio 2022+ with the C++ workload on Windows.
-- Check [memory sizing](docs/metrics.md) and [GPU placement](docs/configuration/gpus.md) before downloading a pack. With `-DPEER_ADA=ON` or `-DPEER_AMPERE=ON`, [supported older cards](docs/configuration/gpus.md#an-older-peer-card) can handle experts for selected models. The main GPU must be Blackwell.
-- The prebuilt Linux archives need glibc 2.38 and a libstdc++ with `GLIBCXX_3.4.32` (GCC 13's), so they do not run on Ubuntu 22.04 (glibc 2.35). Build from source or use the container image there ([platforms](docs/platforms.md#release-archives)).
-- For the v0.9.0 Windows archives, install the
-  [Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
-  matching the archive (x64 or Arm64). Without it, even `basalt.exe doctor` can exit silently with `0xC0000135`.
-  Current source builds link the MSVC runtime statically by default.
-
-## Quick start
-
-Choose a [release](#prebuilt-release), [Docker](#docker) or a [source build](#build-from-source), then [load Qwen4](#load-qwen4).
-This README follows `main`. For example, Hy4.1-flash support arrived after [v0.11.0](https://github.com/jesdga95/basalt/releases/tag/v0.11.0).
-Check the README at your release tag for the features in that archive.
-
-### Prebuilt release
-
-Download the [latest archive](https://github.com/jesdga95/basalt/releases/latest) for your OS and CPU (Linux or Windows, x64 or Arm64).
-Extract it and install [uv](https://docs.astral.sh/uv/getting-started/installation/). Substitute your extracted folder name below.
-Run `uv sync` in the folder containing `pyproject.toml`, `uv.lock` and `serve/`.
-
-```sh
-cd basalt-vX.Y.Z-linux-x64
-uv sync                                 # .venv with the packages uv.lock pins, and a Python 3.12-3.14 if the machine has none
-```
-
-Continue with [the native installation check](#check-a-native-installation).
-
-### Docker
-
-Install Docker and the NVIDIA container runtime on the host. From a clean checkout, build the image before adding local
-configuration or secrets. It includes the Python environment, cuBLAS and FFmpeg runtime libraries.
-
-```sh
-git clone https://github.com/jesdga95/basalt
-cd basalt
-docker build -t basalt .
-mkdir -p appdata/basalt models
-```
-
-To build just the Qwen4 and Flash-Next adapter, add `--build-arg BASALT_MODELS=qwen4exp` before the final dot.
-See [architecture IDs](docs/building.md#building-only-some-models) for other choices. Skip ahead to [load Qwen4](#load-qwen4).
-
-### Build from source
-
-The release preset creates `.venv` and fetches uv if needed.
-
-```sh
-git clone https://github.com/jesdga95/basalt
-cd basalt
-cmake --workflow --preset release       # default models: bin/basalt, bin/basalt-bench, bin/basalt-vision, and .venv
-```
-
-See [building](docs/building.md#building-only-some-models) to select architectures or opt into the deprecated Qwen3.6-35B-A3B with `-DBASALT_MODELS=qwen35moe`.
-
-### Check a native installation
-
-Run `bin/basalt doctor` (PowerShell `.\bin\basalt.exe doctor`) after installing a release or building from source.
-It checks the driver, GPU, cuBLAS and Python packages and warns if FFmpeg is missing. See the
-[installation guide](docs/install.md) and [cuBLAS setup](docs/platforms.md#release-archives) for missing libraries.
-
-### Load Qwen4
-
-This example uses one Blackwell card. From the Basalt folder on the host, use [uv](https://docs.astral.sh/uv/getting-started/installation/) to download the [Qwen4 NVFP4 pack](docs/models/qwen4-35b-a3b.md):
+Download a pack. This needs [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```sh
 uv tool run --from huggingface-hub hf download jesdga/Qwen4-35B-A3B-Basalt Qwen4-35B-A3B-NVFP4.basalt --local-dir models
 ```
 
-`uv tool run` runs the Hugging Face CLI in a separate Python environment. If CMake fetched `uv` during a source build,
-replace `uv` in the command with the executable path printed after `made by` in the configure output. Quote the path if it
-contains spaces. In PowerShell, use `& "<path-to-uv.exe>" tool run ...`.
-
-For a native install, save this as `basalt_config.json` in the Basalt folder. Relative paths start at the config file's directory.
-For Docker, save it as `appdata/basalt/basalt_config.json` and change `model` to `/models/Qwen4-35B-A3B-NVFP4.basalt`.
+Save this as `basalt_config.json` in the repository folder:
 
 ```json
 {
@@ -145,51 +65,21 @@ For Docker, save it as `appdata/basalt/basalt_config.json` and change `model` to
 }
 ```
 
-### Start the server
-
-For **native installs**, [check the configuration](docs/configuration/config-check.md) before starting. In PowerShell use `.\bin\basalt.exe` in both commands.
+Start the server:
 
 ```sh
-bin/basalt config check basalt_config.json
 bin/basalt serve --config basalt_config.json
 ```
 
-For **Docker**, make sure UID 1000 can write to `appdata/basalt` (mounted at `/data`) and read the pack under `models/`.
-Run these commands from the checkout. See [container permissions](docs/platforms.md#container-image) and [hardened deployment](docs/platforms.md#hardened-deployment).
-
-```sh
-docker run --rm -v "$PWD/appdata/basalt:/data" -v "$PWD/models:/models:ro" \
-  --entrypoint basalt basalt config check /data/basalt_config.json
-
-docker run --rm --runtime=nvidia \
-  -e NVIDIA_VISIBLE_DEVICES=all \
-  -v "$PWD/appdata/basalt:/data" \
-  -v "$PWD/models:/models:ro" \
-  -p 127.0.0.1:8080:8080 \
-  basalt
-```
-
-### Try a chat
-
-The server can answer requests at <http://127.0.0.1:8080/health> while weights are loading. Wait for `"loaded": true`,
-then open the [web console](docs/console.md) at <http://127.0.0.1:8080> or use a second terminal.
-
-Send the first message with the OpenAI-compatible API:
+The server answers <http://127.0.0.1:8080/health> while the weights load. Wait until it shows `"loaded": true`, then send
+a message from a second terminal:
 
 ```sh
 curl -sS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the word ready."}],"max_tokens":32,"reasoning_effort":"none"}'
 ```
 
-In PowerShell:
-
-```powershell
-$body = '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the word ready."}],"max_tokens":32,"reasoning_effort":"none"}'
-(Invoke-RestMethod -Uri 'http://127.0.0.1:8080/v1/chat/completions' -Method Post -ContentType 'application/json' -Body $body).choices[0].message.content
-```
-
-See [configuration](docs/configuration/index.md) and [example configurations](docs/configuration/examples.md) for other context sizes and multi-GPU setups.
-The server's own API reference is at `/openapi.json`, rendered as Swagger UI at `/docs` and ReDoc at `/redoc` ([api](docs/api.md)).
+The full [quickstart](docs/quickstart.md) covers the installation check, PowerShell, Docker and video.
 
 ## Models
 
@@ -206,6 +96,7 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [ERNIE-5.5-Flash](docs/models/ernie55.md) | 1M | DSpark | no | [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) ([STQ](docs/models/ernie55.md#community-stq-packs)) | [precision](docs/precision/ernie55.md) |
 | [Gemma 4](docs/models/gemma4.md) | 262K | assistant drafter | 26B A4B and 31B | [Hugging Face](https://huggingface.co/jesdga/Gemma-4-Basalt) | [precision](docs/precision/gemma4.md) |
 | [Mistral 5 Nano](docs/models/mistral5.md) | 1M | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt) | [precision](docs/precision/mistral5.md) |
+| [Mistral 5 Flash](docs/models/mistral5.md#pack) | 1M | MTP | yes; not in the ready 2-bit pack | [2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) or [convert from Mistral's release](docs/models/mistral5.md#pack) | none |
 | [Muse Glimmer 1.5](docs/models/museglimmer.md) | 1M | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) ([STQ](docs/models/museglimmer.md#stq-packs)) | [precision](docs/precision/museglimmer.md) |
 | [Flint 1.1](docs/models/flint.md) | 262K | none | no | [convert from the release's GGUF](docs/models/flint.md#pack) | none |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | 262K | none | no | [convert from a GGUF](docs/models/step-3-7-flash.md#pack) | none |
@@ -219,49 +110,37 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [Ling 3.3 Flash](docs/models/ling-3-3-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/ling-3-3-flash.md#pack) | none |
 | [Dory 2.0 4B](docs/models/dory2.md) | 262K | its own weights at 1 loop, off by default | no | [convert from NVIDIA's release](docs/models/dory2.md#pack) | [precision](docs/precision/dory2.md) |
 
-Every model reads documents (PDF, text), and its drafter is on by default unless the table says otherwise.
-
-STQ-Trellis packs reduce memory use by storing weights at lower bit rates. Compare [pack sizes and quality against BF16](docs/precision/index.md),
-including [DeepSeek 1214 and 1017](docs/precision/deepseek41.md#1214-stq-packs) and [ERNIE 5.5](docs/precision/ernie55.md).
-Check the [model guide](docs/models/index.md) for supported GPU layouts and context limits.
-
-## Video
-
-Qwen4-35B-A3B, Qwen3.8-Flash-Next, Qwen3.8-27B, Muse Glimmer 1.5 and the opt-in Qwen3.6-35B-A3B support video.
-Enable `--vision` (`--vision dynamic` for Muse Glimmer) and install the FFmpeg runtime libraries for native installs.
-See [video requests and limits](docs/running.md#video).
+Each model reads documents (PDF, text). Its drafter is on by default unless the table says otherwise.
+The [model guide](docs/models/index.md) gives the GPU layouts and the context limits.
+Ready packs from this fork, both text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt)
+and [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
 
 ## Documentation
 
-- **About:** [what Basalt is and who makes it](docs/about.md).
-- **Setup:** [web console](docs/console.md), [GPU configuration](docs/configuration/gpus.md), [configuration validation](docs/configuration/config-check.md).
-- **Run:** [running](docs/running.md), [metrics for sizing](docs/metrics.md), [configuration](docs/configuration/index.md), [models and the router](docs/configuration/models.md),
-  [sampling](docs/configuration/sampling.md), [image sources](docs/configuration/image-sources.md),
-  [documents](docs/configuration/documents.md),
-  [diagnostics](docs/configuration/diagnostics.md), [platforms](docs/platforms.md).
-- **Models:** [models](docs/models/index.md), [Flash-Next](docs/models/qwen38-flash-next.md), [DeepSeek](docs/models/deepseek41.md),
-  [Qwen3.8-27B](docs/models/qwen38-27b.md), [Qwen4-35B-A3B](docs/models/qwen4-35b-a3b.md), [Qwen3.6-35B-A3B](docs/models/qwen36-35b-a3b.md), [Hy4.1-flash](docs/models/hy41-flash.md), [Hy4-flash](docs/models/hy4-flash.md), [Inkling 2 Mini](docs/models/inkling2.md),
-  [ERNIE-5.5-Flash](docs/models/ernie55.md), [Gemma 4](docs/models/gemma4.md), [Mistral 5 Nano](docs/models/mistral5.md), [Muse Glimmer 1.5](docs/models/museglimmer.md), [Dory 2.0 4B](docs/models/dory2.md),
-  [GLM-5.3-Flash](docs/models/glm-5-3-flash.md), [Ling 3.3 Flash](docs/models/ling-3-3-flash.md), [the `.basalt` file](docs/model-file.md), [file format changes](docs/basalt-file-changelog.md).
-- **Quality:** [precision](docs/precision/index.md), [method](docs/precision/quality-suite.md).
-- **Build and develop:** [building](docs/building.md), [adding a model](docs/architecture/adding-a-model.md), [community runs](docs/community.md),
-  [changelog](docs/changelog/index.md), [contributing](CONTRIBUTING.md).
-- **Coding agents:** In a Basalt checkout, ask your agent to read [AGENTS.md](AGENTS.md) and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing or benchmarking Basalt.
+| Page | What you get there |
+| :--- | :--- |
+| [Documentation index](docs/index.md) | every page |
+| [Quickstart](docs/quickstart.md) | build, check, first chat, Docker |
+| [The fork](docs/fork.md) | what Dolerite adds and how it follows Basalt |
+| [Benchmarks](docs/benchmarks.md) | speed against llama.cpp |
+| [Configuration](docs/configuration/index.md) | each setting |
+| [Building](docs/building.md) | tests and builds of selected models |
+| [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) | rules to change the code |
 
 ## Credits
 
-- **Code:** [Strata](https://github.com/Niko1221/Strata) (MIT), where Basalt started; [Infernix](https://github.com/Wallawalla47/Infernix)
-  (Ian Ranson and contributors, Apache-2.0), whose kernels are adapted; [ggml and llama.cpp](https://github.com/ggml-org/llama.cpp)
-  (MIT); and [NInfer](https://github.com/Neroued/ninfer) (Neroued and contributors, Apache-2.0), whose FP8, int8 and expert
-  kernels are adapted. Licences: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-- **Models:** [Qwen](https://huggingface.co/Qwen), [DeepSeek](https://huggingface.co/deepseek-ai), [Tencent](https://huggingface.co/tencent) (Hy4.1-flash and Hy4-flash), Thinking Machines Lab (Inkling 2 Mini), [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash), [Google](https://huggingface.co/google) (Gemma 4), [Mistral AI](https://huggingface.co/mistralai) (Mistral 5 Nano) and [Meta](https://huggingface.co/meta-models) (Muse Glimmer 1.5), under the licences on their cards;
-  [Unsloth](https://huggingface.co/unsloth)'s GGUFs; [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints;
-  [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0); [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
-- **Salty:** the animated Salty in the chat is [Cobble](https://github.com/DumiFlex/pixel-mascots), drawn by [DumiFlex](https://github.com/DumiFlex) (MIT).
+Dolerite is built on [Basalt](https://github.com/jesdga95/basalt). To support its author, use
+[Basalt's sponsor page](https://github.com/sponsors/jesdga95).
 
-Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) or
-left a [tip](https://github.com/sponsors/jesdga95).
+- **Code:** [Strata](https://github.com/Niko1221/Strata) (MIT), where Basalt started;
+  [Infernix](https://github.com/Wallawalla47/Infernix) (Ian Ranson and contributors, Apache-2.0), whose kernels are
+  adapted; [ggml and llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT); and
+  [NInfer](https://github.com/Neroued/ninfer) (Neroued and contributors, Apache-2.0), whose FP8, int8 and expert kernels
+  are adapted. Licences: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+- **Salty:** the animated Salty in the chat is [Cobble](https://github.com/DumiFlex/pixel-mascots), drawn by
+  [DumiFlex](https://github.com/DumiFlex) (MIT).
+- **Models:** [model credits](docs/about.md#model-credits).
 
-## License
+## Licence
 
 MIT, see [LICENSE](LICENSE).

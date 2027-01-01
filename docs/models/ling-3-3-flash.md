@@ -1,4 +1,19 @@
 # Ling 3.3 Flash
+<!-- agent-hint
+covers: how to pack and run Ling 3.3 Flash
+source: src/models/glm5next
+generated: no
+verify: python3 tools/check_docs.py docs/models/ling-3-3-flash.md
+see: glm-5-3-flash.md
+-->
+
+Ling 3.3 Flash, by [inclusionAI](https://huggingface.co/inclusionAI), is a text model with routed experts that Dolerite
+runs from a pack made from a GGUF. This page gives the commands, the layers and the limits.
+
+```sh
+python3 tools/convert/convert.py --gguf Ling-3.3-flash-IQ3_M-00001-of-00006.gguf --out Ling-3.3-flash-IQ3_M.basalt
+bin/basalt serve Ling-3.3-flash-IQ3_M.basalt --max-context 32768
+```
 
 Architecture id `glm5next`, file architecture `bailingmoe3`. It runs on the engine model of
 [GLM-5.3-Flash](glm-5-3-flash.md). What it supports next to the others: [models](index.md).
@@ -21,22 +36,16 @@ The caches are fp32. There are no hyper-connections and no next-n block.
 
 ## Pack
 
-No published pack. Convert a GGUF, split or whole:
-
-```sh
-python3 tools/convert/convert.py --gguf Ling-3.3-flash-IQ3_M-00001-of-00006.gguf --out Ling-3.3-flash-IQ3_M.basalt
-```
+This fork publishes no pack. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are. `tools/convert/bailingmoe3_tiny_gguf.py` writes a tiny random GGUF
 of this architecture for a comparison with llama.cpp.
 
 ## Running
 
-- One card, or two with `--gpu-mode peer`, and one conversation slot.
 - The routed experts live in the expert tier: in RAM, with the copies the card has room for. The dense layers, the
   caches and the window scratch stay on the card.
 - A prompt window leaves 512 MiB of device memory free beside its plan.
-- No drafter.
 
 ## Chat
 
@@ -44,6 +53,13 @@ The server renders the pack's chat template. Turns are `<role>ROLE</role>` text,
 on by default; `enable_thinking` false turns it off, and there are no reasoning levels. Tools are called as
 `<tool_call>NAME`, then `<arg_key>` and `<arg_value>` lines, then `</tool_call>`.
 
-## Not measured
+## Limits
 
-No quality or speed measurement on the release weights.
+- Text only.
+- One card, or two with `--gpu-mode peer`, and one conversation slot.
+- No drafter.
+- The engine is compared with a numpy forward of the authors' modeling file on a tiny random pack. It is not run on the
+  release weights, so there is no measurement of quality or speed.
+
+---
+[← GLM-5.4](glm54.md) · [Home](../index.md) · [MiniMax M3.1 Flash →](minimax-m3-1-flash.md)

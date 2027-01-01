@@ -1,9 +1,16 @@
 # Dory 2.0 4B
+<!-- agent-hint
+covers: how to pack and run Dory 2.0 4B
+source: src/models/dory2, data/flags.toml
+generated: no
+verify: python3 tools/check_docs.py docs/models/dory2.md
+see: ../precision/dory2.md
+-->
 
 NVIDIA's Nemotron-Labs Dory 2.0 4B (OpenMDW-1.1): a small text model that runs its middle layers 1 to 4 times per token. More loops
 take more time and give better answers. NVIDIA recommends 2 loops as a start. The other models: [models](index.md). Rounding and
-accuracy: [precision](../precision/dory2.md). The model's contributor measured, with another NVFP4 row
-kernel, that the NVFP4 pack picks the same top token as NVIDIA's BF16 weights in 95% of the steps (mean KLD 0.019).
+accuracy: [precision](../precision/dory2.md). With another NVFP4 row kernel, the model's contributor measured that the
+NVFP4 pack picks the same top token as NVIDIA's BF16 weights in 95% of the steps (mean KLD 0.019).
 
 ```sh
 bin/basalt serve Dory-2.0-4B-NVFP4.basalt --loops 2 --max-context 32768
@@ -92,3 +99,6 @@ At 2 loops, the first token of an 8,994-token prompt comes after 3.0 s, and that
 ## Not measured
 
 Idle sleep, and the release's last-loop K/V mode, which the engine does not have.
+
+---
+[← Speed against llama.cpp](../benchmarks.md) · [Home](../index.md) · [Dory 2.0 precision →](../precision/dory2.md)

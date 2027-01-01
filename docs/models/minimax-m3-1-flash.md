@@ -1,4 +1,19 @@
 # MiniMax M3.1 Flash
+<!-- agent-hint
+covers: how to pack and run MiniMax M3.1 Flash
+source: src/models/gqamoe
+generated: no
+verify: python3 tools/check_docs.py docs/models/minimax-m3-1-flash.md
+see: nemotron-3.md
+-->
+
+MiniMax M3.1 Flash is a text model with block sparse attention that Dolerite runs from a pack made from a GGUF. This
+page gives the commands, the layers and the limits.
+
+```sh
+python3 tools/convert/convert.py --gguf MiniMax-M3.1-Flash-UD-IQ3_XXS-00001-of-00005.gguf --out MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt
+bin/basalt serve MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --max-context 32768
+```
 
 Architecture id `gqamoe`, file architecture `minimax-m3`. What it supports next to the others: [models](index.md).
 Text only: the vision encoder is not ported.
@@ -21,21 +36,13 @@ positions, and each position uses 135 KB of card memory for the 60 layers (4.5 G
 
 ## Pack
 
-No published pack. Convert a GGUF, split or whole:
-
-```sh
-python3 tools/convert/convert.py --gguf MiniMax-M3.1-Flash-UD-IQ3_XXS-00001-of-00005.gguf --out MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt
-```
+No pack is published. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are. The router and indexer tensors must be F32.
 Every layer must have its indexer: a GGUF without the indexers of the first layers, which attends those layers as a whole, is
 refused by name.
 
 ## Running
-
-```sh
-basalt serve --model MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --max-context 32768
-```
 
 - One card (`--gpu-mode` peer and split are refused) and one conversation slot.
 - The routed experts live in the expert tier: on the card, in RAM, or read from the pack on disk.
@@ -49,3 +56,6 @@ The server renders the pack's chat template. Turns are `]~b]` ROLE, closed by `[
 decides. `enable_thinking: false` ends the prompt with `</mm:think>`. `reasoning_effort` writes an `<effort>` line.
 Tool calls are XML elements, each tag after `]<]minimax[>[`. The calls are not grammar-constrained. A `strict` tool is served the same way, and a JSON `response_format`
 with tools is not enforced.
+
+---
+[← Ling 3.3 Flash](ling-3-3-flash.md) · [Home](../index.md) · [Nemotron 3 →](nemotron-3.md)

@@ -1,0 +1,140 @@
+{
+ "title": "Read speed (tokens/s), NVIDIA RTX 5090 (32 GB), 96 GB RAM",
+ "rows": [
+  {
+   "label": "Qwen4-35B, 4 bit",
+   "dolerite": 30595,
+   "llama_cpp": 13117
+  },
+  {
+   "label": "Inkling 2 Mini, 4 bit",
+   "dolerite": 20580,
+   "llama_cpp": 9185
+  },
+  {
+   "label": "Qwen4-35B, 3 bit",
+   "dolerite": 19637,
+   "llama_cpp": 9824
+  },
+  {
+   "label": "Qwen4-35B, 2 bit",
+   "dolerite": 18817,
+   "llama_cpp": 10123
+  },
+  {
+   "label": "Flint 1.1, 4 bit",
+   "dolerite": 17257,
+   "llama_cpp": 17102
+  },
+  {
+   "label": "Muse Glimmer 30B, 4 bit",
+   "dolerite": 15872,
+   "llama_cpp": 7408
+  },
+  {
+   "label": "Mistral 5 Nano 95B, 4 bit",
+   "dolerite": 15729,
+   "llama_cpp": 4066
+  },
+  {
+   "label": "Inkling 2 Mini, 2 bit",
+   "dolerite": 14349,
+   "llama_cpp": 6838
+  },
+  {
+   "label": "Qwen3.8 Flash-Next 125B, 3 bit",
+   "dolerite": 10601,
+   "llama_cpp": 4261
+  },
+  {
+   "label": "Qwen3.8 Flash-Next 125B, 4 bit",
+   "dolerite": 10415,
+   "llama_cpp": 4015
+  },
+  {
+   "label": "Dory 2.0 4B, 1 loop, 4 bit",
+   "dolerite": 10129,
+   "llama_cpp": 9138
+  },
+  {
+   "label": "Dory 2.0 4B, 2 loops, 4 bit",
+   "dolerite": 6792,
+   "llama_cpp": 6265
+  },
+  {
+   "label": "Nemotron Cascade 3 30B, 4 bit",
+   "dolerite": 5379,
+   "llama_cpp": 20383
+  },
+  {
+   "label": "Hy4.1-flash, 3 bit",
+   "dolerite": 4338,
+   "llama_cpp": 1664
+  },
+  {
+   "label": "Dory 2.0 4B, 4 loops, 4 bit",
+   "dolerite": 4103,
+   "llama_cpp": 3834
+  },
+  {
+   "label": "Ornith 1.5 122B, 4 bit",
+   "dolerite": 3248,
+   "llama_cpp": 3692
+  },
+  {
+   "label": "Step 3.7 Flash, 3 bit",
+   "dolerite": 3162,
+   "llama_cpp": 2852
+  },
+  {
+   "label": "ERNIE 5.5 Flash, 3 bit",
+   "dolerite": 2430,
+   "llama_cpp": 649
+  },
+  {
+   "label": "Hy4.1-flash, 4 bit",
+   "dolerite": 2323,
+   "llama_cpp": 1589
+  },
+  {
+   "label": "DeepSeek V4.1 Flash, 2 bit",
+   "dolerite": 1569,
+   "llama_cpp": 1144
+  },
+  {
+   "label": "Mistral 5 Flash 422B, 2 bit",
+   "dolerite": 1401,
+   "llama_cpp": 345
+  },
+  {
+   "label": "Xing4.1 Flash 285B, 2 bit",
+   "dolerite": 658,
+   "llama_cpp": 855
+  },
+  {
+   "label": "GLM-5.3-Flash 320B, 3 bit",
+   "dolerite": 630,
+   "llama_cpp": 381
+  },
+  {
+   "label": "Mistral 5 Flash 422B, 3 bit",
+   "dolerite": 469,
+   "llama_cpp": 207
+  },
+  {
+   "label": "MiniMax M3.1 Flash, 3 bit",
+   "dolerite": 416,
+   "llama_cpp": 263
+  },
+  {
+   "label": "Amazon Ergo 1.1T, 2 bit",
+   "dolerite": 330,
+   "llama_cpp": 102
+  },
+  {
+   "label": "GLM-5.4 754B, 2 bit",
+   "dolerite": 99,
+   "llama_cpp": 91
+  }
+ ]
+}
