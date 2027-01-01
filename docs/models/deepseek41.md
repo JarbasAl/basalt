@@ -6,7 +6,7 @@ quality: [precision](../precision/deepseek41.md).
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** Take the 1214 GSQ-RCO IQ2_XXS pack, the one that we ran: 46 tokens/s with 96 GB of RAM. No 1214 files are compared for quality. On the 1017 weights, GSQ-RCO IQ2_XXS was farther from BF16 than UD-IQ1_M (KLD 0.431 against 0.278, [precision](../precision/deepseek41.md#against-the-bf16-reference)).
+**Short answer:** Take 1214 UD-IQ1_M. On the 1017 weights this format stayed closer to BF16 than GSQ-RCO IQ2_XXS (KLD 0.278 against 0.431, [precision](../precision/deepseek41.md#against-the-bf16-reference)), at almost the same size. Nobody compared the two 1214 files. We ran only the GSQ-RCO one: 46 tokens/s with 96 GB of RAM.
 
 | File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
 | --- | --- | --- | --- | --- | --- |
