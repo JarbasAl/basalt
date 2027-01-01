@@ -286,16 +286,13 @@ if(BUILD_TESTING)
   # activation its own quantizer makes, so this pair's spread is how far the tier's choice can move a window.
   basalt_gpu_test(NAME native_expert_parity_glm5next COMMAND native_expert_parity --synthetic "iq1_s/iq3_xxs@4096:2048#c10")
   set_tests_properties(native_expert_parity_glm5next PROPERTIES TIMEOUT 300)
-  # MiniMax M3's routed experts: SwiGLU-OAI on the card and on the CPU, over K-quant and i-quant rows
-  basalt_gpu_test(NAME native_expert_parity_minimax_m3
-                  COMMAND native_expert_parity --synthetic "q8_0/q8_0@3072:1536#oai,iq3_xxs/iq3_xxs@3072:1536#oai,q4_K/q5_1#oai")
-  set_tests_properties(native_expert_parity_minimax_m3 PROPERTIES TIMEOUT 300)
   # Ergo's routed experts: no gate, IQ1_M or IQ2_XXS up rows and IQ2_XXS down rows, 8192 wide and 4096 inside
   basalt_gpu_test(NAME native_expert_parity_ergo COMMAND native_expert_parity --gateless-iq)
   set_tests_properties(native_expert_parity_ergo PROPERTIES TIMEOUT 600)
-  # MiniMax M3.1's expert geometry: activations of 6144 values, wider than the CPU pool's smaller buffers
+  # MiniMax M3.1's expert geometry, activations of 6144 values (wider than the CPU pool's smaller buffers), with its
+  # SwiGLU-OAI on the card and on the CPU
   basalt_gpu_test(NAME native_expert_parity_minimax_m3 COMMAND native_expert_parity --synthetic
-                  "iq2_xs/iq3_xxs@6144:3072,iq3_xxs/iq3_xxs@6144:3072,iq3_xxs/iq4_xs@6144:3072")
+                  "iq2_xs/iq3_xxs@6144:3072#oai,iq3_xxs/iq3_xxs@6144:3072#oai,iq3_xxs/iq4_xs@6144:3072#oai,q8_0/q8_0@6144:3072#oai")
   set_tests_properties(native_expert_parity_minimax_m3 PROPERTIES TIMEOUT 300)
   foreach(_pair q6_K/q8_0 q2_K/q8_0 q3_K/q8_0)
     string(REPLACE "/" "_" _name "${_pair}")
