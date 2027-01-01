@@ -48,7 +48,7 @@ Each model has the licence on its card.
 - [Qwen](https://huggingface.co/Qwen), [DeepSeek](https://huggingface.co/deepseek-ai),
   [Tencent](https://huggingface.co/tencent) (Hy4.1-flash and Hy4-flash), Thinking Machines Lab (Inkling 2 Mini),
   [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash), [Google](https://huggingface.co/google) (Gemma 4),
-  [Mistral AI](https://huggingface.co/mistralai) (Mistral 5 Nano) and [Meta](https://huggingface.co/meta-models)
+  [Mistral AI](https://huggingface.co/mistralai) (Mistral 5 Nano and Flash) and [Meta](https://huggingface.co/meta-models)
   (Muse Glimmer 1.5).
 - The models that only Dolerite has: [RecursiveSI](https://huggingface.co/RecursiveSI) (Flint 1.1),
   [NVIDIA](https://huggingface.co/nvidia) (Nemotron 3 and Dory 2.0), [StepFun](https://huggingface.co/stepfun-ai)
@@ -56,6 +56,7 @@ Each model has the licence on its card.
   [MiniMax](https://huggingface.co/MiniMaxAI) (MiniMax M3.1 Flash), [Z.ai](https://huggingface.co/zai-org) (GLM-5.4)
   and [XingChen-AGI](https://huggingface.co/XingChen-AGI) (Xing4.1 Flash).
 - [Unsloth](https://huggingface.co/unsloth)'s GGUFs and [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints.
+- [Xylolabs](https://huggingface.co/Xylolabs)' GGUF, the source of the 2-bit experts in the ready Mistral 5 Flash pack.
 - [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0) and
   [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
 

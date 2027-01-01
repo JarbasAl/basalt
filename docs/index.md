@@ -26,7 +26,8 @@ Then [load a model](quickstart.md#load-qwen4).
 
 ## Dolerite pages
 
-The model pages are for models that only Dolerite has. A model with no precision page has no quality measurement.
+The model pages are for the models that this fork adds. A model that the fork adds and that has no precision page here has
+no quality measurement.
 
 | Page | What you get there |
 | :--- | :--- |
@@ -40,7 +41,7 @@ The model pages are for models that only Dolerite has. A model with no precision
 | [Flint 1.1 precision](precision/flint.md) | where it rounds and its quality against BF16 |
 | [GLM-5.4](models/glm54.md) | the looped model, its pack and parity checks |
 | [MiniMax M3.1 Flash](models/minimax-m3-1-flash.md) | pack, block sparse attention and limits |
-| [Mistral 5 (Nano and Flash)](models/mistral5.md) | the packs of both; Flash precision is not measured |
+| [Mistral 5 (Nano and Flash)](models/mistral5.md) | the packs of both; [Nano precision](precision/mistral5.md); Flash precision is not measured |
 | [Nemotron 3](models/nemotron-3.md) | layers, pack and drafting |
 | [Nemotron 3 precision](precision/nemotron-3.md) | where it rounds and how it compares with a reference |
 | [Step 3.7 Flash](models/step-3-7-flash.md) | pack, limits and differences from llama.cpp |

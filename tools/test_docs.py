@@ -8,7 +8,9 @@ sys.path[:0] = [str(ROOT / "docs/img"), str(ROOT / "tools")]
 import check_docs  # noqa: E402
 import speed_table  # noqa: E402
 
-PAGES = ["docs/install.md", "docs/platforms.md", "docs/models/index.md", "README.md", "AGENTS.md", "docs/index.md", "docs/quickstart.md", "docs/fork.md", "docs/benchmarks.md", "docs/about.md"]
+PAGES = ["README.md", "AGENTS.md"]
+PAGES += [f"docs/{p}.md" for p in ("index", "quickstart", "fork", "benchmarks", "about", "install", "platforms", "building",
+                                 "models/index")]
 PAGES += [f"docs/models/{m}.md" for m in ("dory2", "ergo", "flint", "glm54", "minimax-m3-1-flash", "nemotron-3",
                                          "step-3-7-flash", "step-5-preview", "xing41")]
 PAGES += [f"docs/precision/{m}.md" for m in ("dory2", "flint", "nemotron-3")]
