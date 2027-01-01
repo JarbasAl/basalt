@@ -54,6 +54,8 @@ def write(path, o, quantize=None) -> dict:
             data = arr.astype(np.float16).tobytes()
         elif type_name == "BF16":
             data = ((arr.view(np.uint32) + 0x7FFF + ((arr.view(np.uint32) >> 16) & 1)) >> 16).astype(np.uint16).tobytes()
+        elif type_name == "Q8_0" and quantize is None:
+            data = T.q8_0(arr)
         else:
             data = quantize(arr, type_name)
         stored[name] = data

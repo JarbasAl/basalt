@@ -439,6 +439,9 @@ class Experts:
         if not self.layers:
             raise ConvertError("no layer holds routed experts")
         self.n_layers = len(self.layers)
+        routers = ["blk.%d.ffn_gate_inp.weight" % l for l in self.layers]
+        if lost := [n for n in routers if n not in T]:
+            raise ConvertError(f"the model lacks {', '.join(lost[:8])}")
         # router rows = experts kept (a pruned model has fewer)
         self.n_expert = int(T["blk.%d.ffn_gate_inp.weight" % self.layers[0]].shape[1])
         if any(int(T["blk.%d.ffn_gate_inp.weight" % l].shape[1]) != self.n_expert for l in self.layers):
