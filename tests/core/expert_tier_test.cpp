@@ -323,6 +323,7 @@ int main() {
                 CHECK(tier.spill().experts == 0);
                 CHECK(tier.ram_bytes() == expected_cold_bytes);
                 CHECK(tier.ram_bytes() < (uint64_t) kV8Layers * (uint64_t) (kExperts - kV8Homes + 1) * L_hi.bytes);
+                CHECK(!tier.fetch_by_share());   // no share in the report of a tier that nothing fetches from
                 for (int t = 0; t < 50; ++t) {
                     tier.begin_token(1);
                     for (int l = 0; l < kV8Layers; ++l) {
@@ -340,6 +341,7 @@ int main() {
                     }
                 }
                 tier.settle();
+                CHECK(tier.fetch_by_share());
                 std::vector<uint8_t> back(L_hi.bytes);
                 for (int l = 0; l < kV8Layers; ++l) {
                     const auto& ly = v8_layers[(size_t) l];

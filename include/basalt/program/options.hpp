@@ -48,6 +48,8 @@ struct CommonOptions {
     /// not hold that the expert profile ranks hottest are copied into RAM, the rest are read from the files in place
     /// (the GGUF shards when the model file has no experts section).  0 = the whole complement (--resident-experts).
     uint64_t resident_budget = 0;
+    double bus_share = -1;          ///< --bus-share (< 0: auto)
+    bool bus_share_given = false;   ///< --bus-share on the command line
     /// Slots of VRAM-resident experts.  **0 = off, and off is the default.**  Switching the cache on moves work off the
     /// CPU pool (the model's hit kernel).
     int expert_cache = model::flag_default::expert_cache;

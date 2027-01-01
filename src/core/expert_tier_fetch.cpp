@@ -347,13 +347,14 @@ int ExpertTier::fetch_rows(int layer, Lookup& lk, const int* start, const std::v
 int ExpertTier::fetch_impl(int layer, Lookup& lk, const Use* use, const int* start, const std::vector<int>* warm) {
     fetch_active_.store(false, std::memory_order_relaxed);   // an early return leaves no stale fetch for finish_cpu to observe
     fetch_scratch_used_ = false;
+    fetches_ = true;
     if (s_.diag_tier_frozen) return 0;
     if (direct_vram_ssd_) return fetch_direct_ssd(layer, lk, use, start);
     const bool spilling = reads_.is_open();
     const bool use_scratch = fetch_scratch_ != nullptr && fetch_scratch_banks_ > 0 && fetch_scratch_bank_bytes_ > 0;
     // with the RAM tier caching the file the bus stays with the reads and the promotions unless fetch_spill_hits
     // can stage ready RAM hits into non-evicting fetch scratch without evicting warm VRAM slots
-    if (spilling && (!s_.fetch_spill_hits || !use_scratch)) return 0;
+    if (spilling && !fetch_by_share()) return 0;
     int np = 0, nf = 0;
     // Without scratch a fetch needs a permanent slot. The read-ahead path chooses those fetches by use,
     // including first misses. With scratch even a miss that cannot take a slot can cross the bus.
@@ -381,7 +382,10 @@ int ExpertTier::fetch_impl(int layer, Lookup& lk, const Use* use, const int* sta
     const float share = bus_share_[regime].load(std::memory_order_relaxed);
     bool observe = true;
     int left;
-    if (warm) {
+    if (s_.bus_share >= 0.0f) {   // fixed: nothing for finish_cpu to learn
+        left = core::policy::fixed_bus_count(np, nf, s_.bus_share);
+        observe = false;
+    } else if (warm) {
         const bool probe = np > 0 && np + nf >= 2 && (bus_probe_tick_.fetch_add(1, std::memory_order_relaxed) & 7u) == 0;
         const auto split = core::policy::cold_bus_split(np, nf, share, probe);
         left = split.copies;
