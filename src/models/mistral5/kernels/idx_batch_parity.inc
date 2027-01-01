@@ -1,7 +1,7 @@
 // Replay one graph with different cache addresses, segment boundaries and positions. The small alphabet makes
 // every dot exact and forces ties across key tiles. Short rows must leave the entire selection untouched.
-void test_idx_batch() {
-    constexpr int R = 16, H = 4, K = 2048, N = 5, L = 8192, S = 144;
+void test_idx_batch(int H) {   // 4 indexer heads (Nano), 8 (Flash)
+    constexpr int R = 16, K = 2048, N = 5, L = 8192, S = 144;
     constexpr int depths[N] = {512, K, 2500, 4096, L};
     constexpr int widths[][N] = {{2, 1, 4, 3, 6}, {1, 2, 1, 10, 2}, {4, 4, 2, 3, 3}};
     constexpr uint64_t hashes[] = {0xfe353fc7ce623cbcull, 0x54045034df40d716ull, 0x398f771a626c2311ull};
@@ -94,7 +94,7 @@ void test_idx_batch() {
             expect(result == cpu, "idx_select_batch: exact double reference");
             expect(std::isnan(host(scores + cap, 1)[0]), "idx_select_batch: score tile guard");
             const uint64_t hash = fnv1a64(result.data(), result.size() * sizeof(int32_t));
-            expect(hash == hashes[t], "idx_select_batch: frozen selection bits");
+            expect(H != 4 || hash == hashes[t], "idx_select_batch: frozen selection bits");
             std::printf("idx_select_batch pass=%d layout=%d picks=%d hash=%016llx\n", cap / L, t, R * K,
                         (unsigned long long) hash);
             if (!t && cap == R * L) {

@@ -678,7 +678,8 @@ int main(int argc, char** argv) {
         expect(test_gate_norm_projection(), "gate norm and output projection as programmatic dependents");
         expect(test_scan_bits(), "gdp_scan_prompt seeded state and output");
         test_gdp_commit();
-        test_idx_batch();
+        test_idx_batch(4);
+        test_idx_batch(8);
         test_sdsa(KvFmt::Fp8);
         test_sdsa(KvFmt::Int8);
         test_topk_split();
