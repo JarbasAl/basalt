@@ -27,7 +27,7 @@ except ImportError as e:
     sys.exit(77)
 
 ROWS = [3, 699, 700, 703, 707, 711, 715, 719]   # row of position p: the logits after the token at p
-NEAR = 0.08   # the mean distance of the rows from the reference
+NEAR = 0.04   # limit of a case's mean distance: right rows are within 0.025, wrong rotation, gate or experts 0.18 or more
 
 
 def main() -> int:
