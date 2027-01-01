@@ -23,17 +23,17 @@ Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that sele
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** With 128 GB of RAM take a 3-bit GGUF. With 96 GB take zephel01's 2-bit GGUF, which loses much more (its maker). We did not run these files: we ran only our own 2-bit file.
+**Short answer:** With 128 GB of RAM take a 3-bit GGUF. With 96 GB take zephel01's 2-bit GGUF, which loses much more (its maker), or try wsjwong's 3-bit file: its maker ran it with 96 GB. We ran only our own 2-bit file.
 
-| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | KLD (its maker) | Use it when |
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | KLD (by zephel01) | Use it when |
 | --- | --- | --- | --- | --- | --- | --- |
 | [zephel01 32G128G GGUF](https://huggingface.co/zephel01/Xing4.1-Flash-GGUF) | IQ3_XXS (3.06) | 116.8 GB | not measured | not measured | 0.255 | Made for 128 GB of RAM (its maker). Not run by us. |
 | [wsjwong IQ3_XXS GGUF](https://huggingface.co/wsjwong/Xing4.1-Flash-IQ3_XXS-GGUF) | IQ3_XXS (3.06) | 113.2 GB | not measured | not measured | 0.275 | About equal to the file above (measured by zephel01). Not run by us. |
 | [zephel01 32G96G GGUF](https://huggingface.co/zephel01/Xing4.1-Flash-GGUF) | IQ2_XS (2.31) | 91.4 GB | not measured | not measured | 0.695 | Made for 96 GB of RAM (its maker). Not run by us. |
-| IQ2_XS GGUF | IQ2_XS (2.31) | 87.8 GB | 26 | 658 | not measured | Our own 2-bit quantization, not published. We ran it. In llama.cpp it scored 68 on 160 of our questions, and 36 answers were cut off: a low score. Other weights: Q8_0 (8.5). |
+| IQ2_XS GGUF | IQ2_XS (2.31) | 87.8 GB | 26 | 658 | not measured | Our own 2-bit quantization, not published. We ran it. In our patched llama.cpp it scored 68 out of 100 on 160 of our questions, and 36 answers were cut off: a low score. Other weights: Q8_0 (8.5). |
 | Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. KLD is the distance from the original model, from the pack author's own test: lower is closer.
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. KLD is the distance from an 8-bit conversion, measured by zephel01: lower is closer.
 <!-- files:end -->
 
 **In simple words.** This model suffers from a 2-bit file. At 3 bits it picks the same next word as its 8-bit version about

@@ -734,7 +734,7 @@
     "use": "The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others."
    }
   ],
-  "short": "Take 1214 UD-IQ1_M. On the 1017 weights this format stayed closer to BF16 than GSQ-RCO IQ2_XXS (KLD 0.278 against 0.431, [precision](../precision/deepseek41.md#against-the-bf16-reference)), at almost the same size. Nobody compared the two 1214 files. We ran only the GSQ-RCO one: 46 tokens/s with 96 GB of RAM."
+  "short": "Take 1214 UD-IQ1_M. On the 1017 weights this format stayed closer to BF16 than GSQ-RCO IQ2_XXS (KLD 0.278 against 0.431, [precision](../precision/deepseek41.md#against-the-bf16-reference)), at almost the same size. We did not compare the two 1214 files. We ran only the GSQ-RCO one: 46 tokens/s with 96 GB of RAM."
  },
  "inkling2": {
   "rows": [
@@ -1010,7 +1010,7 @@
      "engine": "dolerite",
      "hardware": "RTX 5090, 96 GB RAM"
     },
-    "use": "Our own 2-bit quantization, not published. We ran it. In llama.cpp it scored 68 on 160 of our questions, and 36 answers were cut off: a low score.",
+    "use": "Our own 2-bit quantization, not published. We ran it. In our patched llama.cpp it scored 68 out of 100 on 160 of our questions, and 36 answers were cut off: a low score.",
     "gb": 87.8
    },
    {
@@ -1019,7 +1019,9 @@
     "use": "The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others."
    }
   ],
-  "short": "With 128 GB of RAM take a 3-bit GGUF. With 96 GB take zephel01's 2-bit GGUF, which loses much more (its maker). We did not run these files: we ran only our own 2-bit file."
+  "short": "With 128 GB of RAM take a 3-bit GGUF. With 96 GB take zephel01's 2-bit GGUF, which loses much more (its maker), or try wsjwong's 3-bit file: its maker ran it with 96 GB. We ran only our own 2-bit file.",
+  "kld_head": "KLD (by zephel01)",
+  "kld_note": "KLD is the distance from an 8-bit conversion, measured by zephel01: lower is closer."
  },
  "ling-3-3-flash": {
   "rows": [

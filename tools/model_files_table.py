@@ -41,6 +41,7 @@ def table(guide: dict) -> str:
     wide = sum("rest" in r for r in rows) * 2 > len(rows)
     if not wide:
         rows = [{**r, "use": f"{r['use']} Other weights: {bits(r['rest'])}."} if "rest" in r else r for r in rows]
+    kld = guide.get("kld_head", "KLD (its maker)")
     columns = [
         ("File", lambda r: f"[{r['file']}]({r['url']})" if "url" in r else r["file"]),
         (f"{guide.get('main', 'Experts')} (bits per weight)", lambda r: bits(r.get("type", ""))),
@@ -50,14 +51,14 @@ def table(guide: dict) -> str:
         ("Write, tokens/s", lambda r: measured(r, "speed", "write", ",.0f")),
         ("Read, tokens/s", lambda r: measured(r, "speed", "read", ",")),
         ("Quality", lambda r: measured(r, "quality", "score", ".1f")),
-        ("KLD (its maker)", lambda r: f"{r['kld']:.3f}" if "kld" in r else ""),
+        (kld, lambda r: f"{r['kld']:.3f}" if "kld" in r else ""),
         ("Use it when", lambda r: r["use"]),
     ]
     cells = [[get(r) for _, get in columns] for r in rows]
     keep = [i for i in range(len(columns)) if any(c[i] for c in cells)]
     lines = ["| " + " | ".join(columns[i][0] for i in keep) + " |", "| " + " | ".join(["---"] * len(keep)) + " |"]
     # a value nobody measured, and a fact about the file that the repository does not have
-    empty = ["not measured" if columns[i][0] in ("Card memory", "Write, tokens/s", "Read, tokens/s", "Quality", "KLD (its maker)") else "not recorded"
+    empty = ["not measured" if columns[i][0] in ("Card memory", "Write, tokens/s", "Read, tokens/s", "Quality", kld) else "not recorded"
              for i in range(len(columns))]
     lines += ["| " + " | ".join(c[i] or empty[i] for i in keep) + " |" for c in cells]
 
@@ -75,7 +76,7 @@ def table(guide: dict) -> str:
     if any(r.get("quality", {}).get("engine") == "llama.cpp" for r in rows):
         notes.append("The llama.cpp runs cut off more long answers, so their scores can be a little low.")
     if any("kld" in r for r in rows):
-        notes.append("KLD is the distance from the original model, from the pack author's own test: lower is closer.")
+        notes.append(guide.get("kld_note", "KLD is the distance from the original model, from the pack author's own test: lower is closer."))
     text = "\n".join(lines) + ("\n\n" + " ".join(notes) if notes else "")
     return f"**Short answer:** {guide['short']}\n\n{text}"
 
