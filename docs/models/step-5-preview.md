@@ -31,7 +31,7 @@ with a sparse indexer in its full layers. What it supports next to the others: [
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
-**In simple words.** This file uses 2 bits for most of the experts, so the big model fits a smaller machine. It is like a photo with very few colours: as a general rule the picture is there and small details can be wrong, but nobody tested that for this model. It is slow on one card. Nobody has measured its quality.
+**In simple words.** This file uses 2 bits for most of the experts, so the big model fits a smaller machine. It is like a photo with very few colours: as a general rule the picture is there and small details can be wrong, but we did not test that for this model. It is slow on one card. We have not measured its quality.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

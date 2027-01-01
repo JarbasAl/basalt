@@ -21,20 +21,27 @@ Architecture id `glm5next`, file architecture `bailingmoe3`. It runs on the engi
 ## Which file to choose
 
 <!-- files:begin -->
-**Short answer:** Take the IQ3_M GGUF, the only file that we ran. With 96 GB of RAM it wrote 10 tokens/s.
+**Short answer:** Take the IQ3_M GGUF, the only file that we ran. With 96 GB of RAM it wrote 10 tokens/s. The smaller files read less from the SSD and are farther from the original (their maker).
 
-| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
-| --- | --- | --- | --- | --- | --- |
-| [IQ3_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | IQ3_M, a 3-bit mix | 255.2 GB | 10 | 190 | You convert it yourself. We ran it. |
-| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | KLD (its maker) | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Q5_K_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 5-bit mix | 406.0 GB | not measured | not measured | 0.041 | The closest to the original. Not run by us. Top-1 94.2% (its maker). |
+| [Q4_K_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 4-bit mix | 336.9 GB | not measured | not measured | 0.056 | A little less close, in less space. Not run by us. Top-1 93.1% (its maker). |
+| [Q3_K_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 3-bit mix | 277.7 GB | not measured | not measured | 0.095 | A step above IQ3_M. Not run by us. Top-1 90.8% (its maker). |
+| [IQ3_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 3-bit mix | 255.2 GB | 10 | 190 | 0.125 | You convert it yourself. We ran it. Its next word matches the original 89.5% of the time (its maker). |
+| [IQ2_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 2-bit mix | 194.4 GB | not measured | not measured | 0.211 | You want to read less from the SSD. Not run by us. Top-1 85.7% (its maker). |
+| [IQ2_S GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | 2-bit mix | 171.0 GB | not measured | not measured | 0.264 | Smaller again. Not run by us. Top-1 84.1% (its maker). |
+| [IQ1_M GGUF](https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF) | below 2 bits | 139.1 GB | not measured | not measured | 0.425 | The smallest. Test your own task. Not run by us. Top-1 78.8% (its maker). |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. KLD is the distance from the original model, from the pack author's own test: lower is closer.
 <!-- files:end -->
 
 **In simple words.** The model is far larger than a 32 GB card, and its 3-bit file is larger than 96 GB of RAM too. So
-many experts come from the SSD, and that is why it is slow here. A file with fewer bits would read less from the SSD,
-and as a general rule it would make more mistakes, but nobody tested that for this model. Nobody has measured the
-quality of this file.
+many experts come from the SSD, and that is why it is slow here. Down to 3 bits the files stay close to the original: the
+IQ3_M file picks the same next word about nine times of ten. At 2 bits and below they drift away faster: the IQ1_M file
+picks another word about one time in five. These figures are from the maker of the files, on chat text. We measured the
+speed of IQ3_M, and not its quality.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 
@@ -56,7 +63,8 @@ The caches are fp32. There are no hyper-connections and no next-n block.
 
 ## Pack
 
-There is no ready pack. The first command above converts a GGUF, split or whole.
+This fork publishes no pack. Xylolabs publishes one for its own patched Basalt, which Dolerite does not load. The first
+command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are. `tools/convert/bailingmoe3_tiny_gguf.py` writes a tiny random GGUF
 of this architecture for a comparison with llama.cpp.

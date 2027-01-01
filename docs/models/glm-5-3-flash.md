@@ -21,7 +21,7 @@ the others: [models](index.md).
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
-**In simple words.** These files differ in how roughly the experts are rounded. IQ1 is like a sketch, IQ2 like a drawing and IQ3 like a photo with few colours. Fewer bits mean less RAM and less SSD reading. As a general rule they also mean more mistakes; nobody tested that for this model. We measured speed with IQ3 and NVFP4 only. Compare the answers on your own task before you keep the smaller one.
+**In simple words.** These files differ in how roughly the experts are rounded. IQ1 is like a sketch, IQ2 like a drawing and IQ3 like a photo with few colours. Fewer bits mean less RAM and less SSD reading. As a general rule they also mean more mistakes; we did not test that for this model. We measured speed with IQ3 and NVFP4 only. Compare the answers on your own task before you keep the smaller one.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 

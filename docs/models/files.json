@@ -977,6 +977,30 @@
  "xing41": {
   "rows": [
    {
+    "file": "zephel01 32G128G GGUF",
+    "type": "IQ3_XXS",
+    "gb": 116.8,
+    "use": "Made for 128 GB of RAM (its maker). Not run by us.",
+    "url": "https://huggingface.co/zephel01/Xing4.1-Flash-GGUF",
+    "kld": 0.255
+   },
+   {
+    "file": "wsjwong IQ3_XXS GGUF",
+    "type": "IQ3_XXS",
+    "gb": 113.2,
+    "use": "About equal to the file above (measured by zephel01). Not run by us.",
+    "url": "https://huggingface.co/wsjwong/Xing4.1-Flash-IQ3_XXS-GGUF",
+    "kld": 0.275
+   },
+   {
+    "file": "zephel01 32G96G GGUF",
+    "type": "IQ2_XS",
+    "gb": 91.4,
+    "use": "Made for 96 GB of RAM (its maker). Not run by us.",
+    "url": "https://huggingface.co/zephel01/Xing4.1-Flash-GGUF",
+    "kld": 0.695
+   },
+   {
     "file": "IQ2_XS GGUF",
     "type": "IQ2_XS",
     "rest": "Q8_0",
@@ -986,7 +1010,7 @@
      "engine": "dolerite",
      "hardware": "RTX 5090, 96 GB RAM"
     },
-    "use": "Our own 2-bit quantization of the release, not published. We ran it.",
+    "use": "Our own 2-bit quantization, not published. We ran it. In llama.cpp it scored 68 on 160 of our questions, and 36 answers were cut off: a low score.",
     "gb": 87.8
    },
    {
@@ -995,13 +1019,37 @@
     "use": "The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others."
    }
   ],
-  "short": "There is no ready file. We ran IQ2_XS, which we made ourselves."
+  "short": "With 128 GB of RAM take a 3-bit GGUF. With 96 GB take zephel01's 2-bit GGUF, which loses much more (its maker). We did not run these files: we ran only our own 2-bit file."
  },
  "ling-3-3-flash": {
   "rows": [
    {
+    "file": "Q5_K_M GGUF",
+    "type": "5-bit mix",
+    "gb": 406.0,
+    "use": "The closest to the original. Not run by us. Top-1 94.2% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.0406
+   },
+   {
+    "file": "Q4_K_M GGUF",
+    "type": "4-bit mix",
+    "gb": 336.9,
+    "use": "A little less close, in less space. Not run by us. Top-1 93.1% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.0564
+   },
+   {
+    "file": "Q3_K_M GGUF",
+    "type": "3-bit mix",
+    "gb": 277.7,
+    "use": "A step above IQ3_M. Not run by us. Top-1 90.8% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.095
+   },
+   {
     "file": "IQ3_M GGUF",
-    "type": "IQ3_M, a 3-bit mix",
+    "type": "3-bit mix",
     "gb": 255.2,
     "speed": {
      "write": 9.7,
@@ -1009,8 +1057,33 @@
      "engine": "dolerite",
      "hardware": "RTX 5090, 96 GB RAM"
     },
-    "use": "You convert it yourself. We ran it.",
-    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF"
+    "use": "You convert it yourself. We ran it. Its next word matches the original 89.5% of the time (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.1247
+   },
+   {
+    "file": "IQ2_M GGUF",
+    "type": "2-bit mix",
+    "gb": 194.4,
+    "use": "You want to read less from the SSD. Not run by us. Top-1 85.7% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.2112
+   },
+   {
+    "file": "IQ2_S GGUF",
+    "type": "2-bit mix",
+    "gb": 171.0,
+    "use": "Smaller again. Not run by us. Top-1 84.1% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.2637
+   },
+   {
+    "file": "IQ1_M GGUF",
+    "type": "below 2 bits",
+    "gb": 139.1,
+    "use": "The smallest. Test your own task. Not run by us. Top-1 78.8% (its maker).",
+    "url": "https://huggingface.co/Xylolabs/Ling-3.3-flash-GGUF",
+    "kld": 0.4246
    },
    {
     "file": "Other GGUF types",
@@ -1018,6 +1091,6 @@
     "use": "The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others."
    }
   ],
-  "short": "Take the IQ3_M GGUF, the only file that we ran. With 96 GB of RAM it wrote 10 tokens/s."
+  "short": "Take the IQ3_M GGUF, the only file that we ran. With 96 GB of RAM it wrote 10 tokens/s. The smaller files read less from the SSD and are farther from the original (their maker)."
  }
 }

@@ -25,7 +25,7 @@ quality: [precision](../precision/qwen38-flash-next.md).
 Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise. KLD is the distance from the original model, from the pack author's own test: lower is closer.
 <!-- files:end -->
 
-**In simple words.** Think of one photo saved at many qualities. Q8_0 is almost the original and very large. Q6 to Q4 are very good copies. IQ4 and IQ3 are the useful middle: you save a lot of RAM and lose a little. IQ2 and IQ1 are the small copies. As a general rule they make more mistakes in long or exact work; nobody tested that for this model. The KLD numbers are from the pack author's tests: lower means closer to the original.
+**In simple words.** Think of one photo saved at many qualities. Q8_0 is almost the original and very large. Q6 to Q4 are very good copies. IQ4 and IQ3 are the useful middle: you save a lot of RAM and lose a little. IQ2 and IQ1 are the small copies. As a general rule they make more mistakes in long or exact work; we did not test that for this model. The KLD numbers are from the pack author's tests: lower means closer to the original.
 
 What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 
