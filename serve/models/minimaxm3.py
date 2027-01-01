@@ -25,12 +25,33 @@ INVOKE = re.compile(re.escape(NS) + r'<invoke name="([^"]*)">')
 HOLD = (CALL, THINK, THINK_END, END)
 
 
+def _branches(schema: dict) -> list[dict]:
+    """The schema and the alternatives of its union."""
+    return [schema] + [b for k in ("anyOf", "oneOf") for b in schema.get(k) or [] if isinstance(b, dict)]
+
+
+def _types(schema: dict) -> set:
+    out = set()
+    for branch in _branches(schema):
+        t = branch.get("type")
+        out.update(t if isinstance(t, list) else [t] if t else [])
+    return out
+
+
 def _value(children: list, text: str, schema: dict):
+    """A parameter's XML as its value. The template writes an empty array and an empty object alike, as no text."""
+    types = _types(schema)
     if not children:
-        return frontend._decode_param(text, schema) if schema else text
-    if all(name == "item" for name, _, _ in children):
-        return [_value(c, t, schema.get("items") or {}) for _, c, t in children]
-    props = schema.get("properties") or {}
+        if not text and "string" not in types:
+            if "array" in types:
+                return []
+            if "object" in types:
+                return {}
+        return frontend._decode_param(text, schema)
+    if all(name == "item" for name, _, _ in children) and "object" not in types:
+        items = next((b["items"] for b in _branches(schema) if isinstance(b.get("items"), dict)), {})
+        return [_value(c, t, items) for _, c, t in children]
+    props = next((b["properties"] for b in _branches(schema) if isinstance(b.get("properties"), dict)), {})
     return {name: _value(c, t, props.get(name) or {}) for name, c, t in children}
 
 

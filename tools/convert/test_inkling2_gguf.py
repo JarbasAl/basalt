@@ -55,7 +55,9 @@ def _random_blocks(rng: np.random.RandomState, type_name: str, n_values: int) ->
 
 def _write_synthetic_inkling2_gguf(path: pathlib.Path, mode: str = "BF16", head: str = "BF16",
                                    exp_modes: list[str] | None = None, pre: str | None = None,
-                                   ud_gate_up: str = "IQ2_XXS", ud_down: str = "Q2_0", padded: bool = False) -> None:
+                                   ud_gate_up: str = "IQ2_XXS", ud_down: str = "Q2_0", padded: bool = False,
+                                   ud_scaled: tuple[str, ...] = ("ffn_gate_up_exps", "ffn_down_exps"),
+                                   no_scale: tuple[str, ...] = ()) -> None:
     """Create a tiny valid inkling2_loop GGUF (2 layers, 2 experts, hidden=64 (MIXED: 256), inter=64).
 
     `head` sets the embedding/head type (unsloth's UD GGUFs ship Q8_0), `exp_modes` gives a type per expert layer
@@ -183,6 +185,8 @@ def _write_synthetic_inkling2_gguf(path: pathlib.Path, mode: str = "BF16", head:
         add_mat(f"blk.{l}.ffn_down_exps.weight", [inter, hidden, n_expert], dn_fmt)
         if mode == "UD":
             for kind, s in UD_SCALES.items():
+                if kind not in ud_scaled or f"blk.{l}.{kind}.scale" in no_scale:
+                    continue
                 gw.add_raw(f"blk.{l}.{kind}.scale", [len(s)], "F32", np.asarray(s, dtype="<f4").tobytes())
         if l == 1:
             add_mat(f"blk.{l}.loop_q_ctrl_down.weight", [2 * hidden, 16], "F32")
@@ -191,6 +195,34 @@ def _write_synthetic_inkling2_gguf(path: pathlib.Path, mode: str = "BF16", head:
         for tensor in gw.tensors:
             tensor.shape.extend([1] * (4 - len(tensor.shape)))
     gw.write(path)
+
+
+W1 = "markov_head.markov_w1.weight"
+
+
+def _write_release(rel: pathlib.Path, change=None) -> dict:
+    """A release directory with a one-layer DSpark drafter: config.json and mtp.safetensors. `change` edits both."""
+    import checkpoint_inkling2 as I
+    from test_checkpoint import write_safetensors
+    names = {k: form for k, (_, form) in I.DRAFTER_GLOBAL.items()}
+    names.update({"layers.0." + k: form for k, (_, form) in I.DRAFTER_LAYER.items()})
+    names[W1] = "BF16"
+    tens = {}
+    for i, (k, form) in enumerate(names.items()):
+        v = np.full(32, 0.5 + i, "<f4") if k != W1 else np.arange(16 * 4, dtype="<f4")
+        raw = (v.view("<u4") >> 16).astype("<u2").tobytes() if form == "BF16" else v.tobytes()
+        tens[k] = (form, [16, 4] if k == W1 else [4, 8], raw)
+    cfg = {"model_type": "inkling2_loop", "text_config": {"unpadded_vocab_size": 12},
+           "mtp_config": {"num_hidden_layers": 1, "block_size": 8, "target_layer_ids": [1], "local_layer_ids": [],
+                          "sliding_window_size": 1025, "num_attention_heads": 2, "num_key_value_heads": 1,
+                          "head_dim": 8, "intermediate_size": 16, "rope_theta": 1e6, "rms_norm_eps": 1e-6,
+                          "markov_rank": 4, "markov_head_type": "rnn_hidden"}}
+    if change:
+        change(cfg, tens)
+    rel.mkdir()
+    (rel / "config.json").write_text(json.dumps(cfg))
+    write_safetensors(rel / "mtp.safetensors", tens)
+    return tens
 
 
 class Inkling2GgufTest(unittest.TestCase):
@@ -497,6 +529,123 @@ class Inkling2GgufTest(unittest.TestCase):
             self.assertIn("layer 0: scaled experts gate_up IQ1_M / down NVFP4 are not types the engine runs",
                           r.stderr + r.stdout)
             self.assertFalse(out.exists())
+
+    def test_nvfp4_down_beside_unscaled_gate_up(self):
+        """An i-quant gate/up without a `.scale` beside a scaled NVFP4 down has scale 1: both are copied byte for byte."""
+        hidden, inter, n_expert = 256, 64, 2
+        dn_eb = hidden * S.nvfp4_row_bytes(inter)
+        for gt in ("IQ1_S", "IQ2_XXS", "IQ2_XS", "IQ2_S"):
+            with tempfile.TemporaryDirectory() as d:
+                td = pathlib.Path(d)
+                src, out = td / "tiny.gguf", td / "tiny.basalt"
+                _write_synthetic_inkling2_gguf(src, "UD", ud_gate_up=gt, ud_down="NVFP4", ud_scaled=("ffn_down_exps",))
+                r = self._run_convert(src, out)
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                g = GGUFFile(src)
+                by_name = {t.name: t for t in g.tensors}
+
+                def src_raw(name: str) -> bytes:
+                    t = by_name[name]
+                    with open(src, "rb") as f:
+                        f.seek(g.data_start + t.offset)
+                        return f.read(t.expected_bytes())
+
+                gu_eb = 2 * inter * IG._row_bytes(gt, hidden)
+                want = b""
+                for l in range(2):
+                    gu, dn = src_raw(f"blk.{l}.ffn_gate_up_exps.weight"), src_raw(f"blk.{l}.ffn_down_exps.weight")
+                    for e in range(n_expert):
+                        want += gu[e * gu_eb:(e + 1) * gu_eb] + dn[e * dn_eb:(e + 1) * dn_eb]
+                        want += np.asarray([1.0, 1.0, UD_SCALES["ffn_down_exps"][e], 0.0], dtype="<f4").tobytes()
+                self.assertEqual(ModelFile(str(out)).read("experts"), want)
+
+    def test_missing_nvfp4_scale_refused(self):
+        """An NVFP4 projection without its `.scale` is refused: nothing stands in for it."""
+        for gt, scaled, name in (("IQ2_XS", ("ffn_gate_up_exps",), "blk.0.ffn_down_exps.scale"),
+                                 ("IQ2_XS", (), "blk.0.ffn_down_exps.scale"),
+                                 ("UD_NVFP4", ("ffn_down_exps",), "blk.0.ffn_gate_up_exps.scale")):
+            with tempfile.TemporaryDirectory() as d:
+                td = pathlib.Path(d)
+                src, out = td / "tiny.gguf", td / "tiny.basalt"
+                _write_synthetic_inkling2_gguf(src, "UD", ud_gate_up=gt, ud_down="NVFP4", ud_scaled=scaled)
+                r = self._run_convert(src, out)
+                with self.subTest(gate_up=gt, scaled=scaled):
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(f"{name} is missing", r.stderr + r.stdout)
+                    self.assertFalse(out.exists())
+
+    @needs_regex
+    def test_dspark_from_release_directory(self):
+        """`--dspark DIR` adds the release's drafter: its bytes as stored, padded vocabulary rows dropped."""
+        with tempfile.TemporaryDirectory() as d:
+            td = pathlib.Path(d)
+            src, out, rel = td / "tiny.gguf", td / "tiny.basalt", td / "release"
+            tens = _write_release(rel)
+            _write_synthetic_inkling2_gguf(src, "UD")
+            r = self._run_convert(src, out, "--dspark", str(rel))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            m = ModelFile(str(out))
+            meta = json.loads(m.read("meta"))
+            self.assertEqual(meta["gguf_kv"]["inkling2.dspark.block_size"], 8)
+            self.assertEqual(meta["gguf_kv"]["inkling2.dspark.target_layers"], [1])
+            self.assertEqual(meta["dspark"]["source"], "mtp.safetensors")
+            gguf = m.read("gguf")
+            got = {n: gguf[t["offset"]:t["offset"] + t["bytes"]] for n, t in meta["tensors"].items() if n.startswith("dspark.")}
+            self.assertEqual(len(got), len(tens))
+            self.assertEqual(got["dspark.markov.w1.weight"], tens[W1][2][:12 * 4 * 2])
+            self.assertEqual(got["dspark.blk.0.attn_q.weight"], tens["layers.0.self_attn.q_proj.weight"][2])
+
+    def test_dspark_refused(self):
+        """A release directory whose drafter does not fit the GGUF, or is incomplete, is refused by name."""
+        def no_config_key(key):
+            return lambda cfg, tens: cfg["mtp_config"].pop(key)
+
+        cases = (
+            ("no mtp_config", lambda cfg, tens: cfg.pop("mtp_config"), "no DSpark drafter"),
+            ("no drafter tensors", lambda cfg, tens: tens.clear(), "no DSpark drafter"),
+            ("another vocabulary", lambda cfg, tens: cfg["text_config"].update(unpadded_vocab_size=10),
+             "its vocabulary has 10 ids, the GGUF's 12"),
+            ("short markov_w1", lambda cfg, tens: tens.update({W1: ("BF16", [8, 4], bytes(8 * 4 * 2))}),
+             "markov_head.markov_w1.weight is [8, 4], expected a row for each of the vocabulary's 12 ids"),
+            ("a tensor missing", lambda cfg, tens: tens.pop("norm.weight"), "mtp.safetensors lacks dspark.norm.weight"),
+            ("no markov_rank", no_config_key("markov_rank"), "mtp_config lacks markov_rank"),
+            ("no unpadded_vocab_size", lambda cfg, tens: cfg["text_config"].pop("unpadded_vocab_size"),
+             "config.json lacks unpadded_vocab_size"),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = pathlib.Path(d) / "tiny.gguf"
+            _write_synthetic_inkling2_gguf(src, "UD")
+            for i, (name, change, message) in enumerate(cases):
+                with self.subTest(name):
+                    out, rel = pathlib.Path(d) / f"{i}.basalt", pathlib.Path(d) / f"release{i}"
+                    _write_release(rel, change)
+                    r = self._run_convert(src, out, "--dspark", str(rel))
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(message, r.stderr + r.stdout)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertFalse(out.exists())
+
+    def test_gate_up_scale_in_some_layers_only_refused(self):
+        """Beside an NVFP4 down, a gate/up without `.scale` has scale 1 only when no layer of the file has one."""
+        with tempfile.TemporaryDirectory() as d:
+            src, out = pathlib.Path(d) / "tiny.gguf", pathlib.Path(d) / "tiny.basalt"
+            _write_synthetic_inkling2_gguf(src, "UD", ud_down="NVFP4", no_scale=("blk.1.ffn_gate_up_exps.scale",))
+            r = self._run_convert(src, out)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("blk.1.ffn_gate_up_exps.scale is missing", r.stderr + r.stdout)
+            self.assertFalse(out.exists())
+
+    def test_dropped_scale_refused(self):
+        """A layer copied as stored takes no `.scale`: one of the two is refused, not dropped."""
+        for kind in ("ffn_down_exps", "ffn_gate_up_exps"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as d:
+                src, out = pathlib.Path(d) / "tiny.gguf", pathlib.Path(d) / "tiny.basalt"
+                _write_synthetic_inkling2_gguf(src, "UD", ud_scaled=(kind,))
+                r = self._run_convert(src, out)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("layer 0: an expert `.scale` beside gate_up IQ2_XXS / down Q2_0 would be dropped",
+                              r.stderr + r.stdout)
+                self.assertFalse(out.exists())
 
     def test_ud_scale_shape_refused(self):
         """A `.scale` that is not one FP32 per expert is refused, naming the tensor."""

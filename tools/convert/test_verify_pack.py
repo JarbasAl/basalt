@@ -150,8 +150,8 @@ class VerifyPackTest(unittest.TestCase):
     def _build_pack(self, stem: str = "m", big_ple: bool = False, quantized_gate: bool = False) -> tuple[Path, Path]:
         rng = np.random.default_rng(7)
         g = GGUFWriter()
-        g.add("general.architecture", "qwen")
-        g.add("qwen.block_count", 1, "u32")
+        g.add("general.architecture", "qwen4exp")
+        g.add("qwen4exp.block_count", 1, "u32")
         g.add("tokenizer.ggml.tokens", TOKENS)
         g.add("tokenizer.chat_template", CHAT_TEMPLATE)
         g.add_f32("token_embd.weight", rng.standard_normal((8, 4)).astype(np.float32))
@@ -397,8 +397,8 @@ class VerifyPackTest(unittest.TestCase):
     def test_workers_parameter_and_sharded_reads(self):
         rng = np.random.default_rng(13)
         g1, g2 = GGUFWriter(), GGUFWriter()
-        g1.add("general.architecture", "qwen")
-        g1.add("qwen.block_count", 2, "u32")
+        g1.add("general.architecture", "qwen4exp")
+        g1.add("qwen4exp.block_count", 2, "u32")
         g1.add("tokenizer.ggml.tokens", TOKENS)
         g1.add("tokenizer.chat_template", CHAT_TEMPLATE)
         for i, g in enumerate((g1, g2)):
