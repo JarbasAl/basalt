@@ -352,6 +352,14 @@ public:
     const float* zero_row() const { return zero_row_; }
 
     void report(const char* tag) const;
+    /// A fetch splits the misses between the bus and the CPU by --bus-share (given or learned): not in an engine that never
+    /// fetches, with a frozen tier or direct SSD reads, and with experts read from the file only where ready RAM hits stage
+    /// through the fetch scratch.
+    bool fetch_by_share() const {
+        return fetches_ && !s_.diag_tier_frozen && !direct_vram_ssd_ &&
+               (!reads_.is_open() || (s_.fetch_spill_hits && fetch_scratch_ != nullptr && fetch_scratch_banks_ > 0 &&
+                                      fetch_scratch_bank_bytes_ > 0));
+    }
     /// Fully resident windows can bypass lookup. Count their routes in request and shutdown statistics.
     void record_resident_routes(int64_t routes) { hits_ += routes; }
     /// The same windows' lookups per pair (layer-major), as the card counted them: the expert map's share of them.
@@ -710,6 +718,7 @@ private:
     uint64_t fetch_scratch_bank_bytes_ = 0; ///< usable byte capacity per bank (256-byte aligned)
     uint64_t fetch_scratch_max_blob_ = 0;   ///< largest aligned layer blob_bytes (for attach() sizing)
     int fetch_scratch_banks_ = 0;           ///< 0 (off), 1 (single-buffered), or 2 (double-buffered)
+    bool fetches_ = false;                  ///< the engine has called fetch() or fetch_rows()
     int fetch_scratch_bank_ = 0;            ///< active bank for current fetch() -> release_fetch()
     bool fetch_scratch_used_ = false;
     bool fetch_scratch_released_[2] = {false, false};

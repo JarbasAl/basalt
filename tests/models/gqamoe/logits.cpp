@@ -83,11 +83,11 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--bus-share X] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0, expert_ram = -1, expert_vram = -1;
-    double resident_gib = 0;
+    double resident_gib = 0, bus_share = -1;
     std::string before, then;
     for (int i = 5; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
         else if (a == "--expert-ram") expert_ram = std::atoi(argv[i + 1]);
         else if (a == "--expert-vram") expert_vram = std::atoi(argv[i + 1]);
         else if (a == "--resident-gib") resident_gib = std::atof(argv[i + 1]);
+        else if (a == "--bus-share") bus_share = std::atof(argv[i + 1]);
         else if (a == "--before") before = argv[i + 1];
         else if (a == "--then") then = argv[i + 1];
         else require(false, "unknown option " + a);
@@ -117,6 +118,8 @@ int main(int argc, char** argv) {
     request.diag_tier_vram = expert_vram;
     request.resident_budget = (uint64_t) (resident_gib * 1073741824.0);
     request.diag_tier_frozen = expert_cache > 0;
+    request.bus_share = bus_share;
+    request.bus_share_given = bus_share >= 0;
     require(program::parse_gpu_mode("", request.gpus.mode, err), err);
     model::GpuCards::Card card;
     cudaDeviceProp props{};
