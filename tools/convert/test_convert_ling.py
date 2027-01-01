@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import convert  # noqa: E402
+import model_sections as S  # noqa: E402
 from arch.glm5next import Ling  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 from model_file import ModelFile  # noqa: E402
@@ -40,7 +41,7 @@ def write(path, drop=(), meta_drop=()):
                        ("attention.head_count", 8), ("kda.head_dim", 16), ("ssm.conv_kernel", 4),
                        ("expert_count", N_EXPERT), ("expert_used_count", 2), ("expert_group_count", 8),
                        ("expert_group_used_count", 4), ("leading_dense_block_count", DENSE),
-                       ("attention.indexer.kpool", 2), ("rope.dimension_count", 64)):
+                       ("attention.indexer.kpool", 2), ("rope.dimension_count", 64), ("expert_shared_count", 1)):
         if key not in meta_drop:
             g.add(P + key, value, "u32")
     g.add(P + "rope.freq_base", 2e7, "f32")
@@ -59,6 +60,7 @@ def write(path, drop=(), meta_drop=()):
                 f32(b + s, [256, 32])
         else:
             f32(b + "ffn_gate_inp.weight", [256, N_EXPERT])
+            f32(b + "exp_probs_b.bias", [N_EXPERT])
             for s in ("ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight"):
                 f32(b + s, [256, 32])
             for r in ("gate", "up", "down"):
@@ -113,6 +115,17 @@ class LingConvert(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 self.run_convert(write(self.t / "b.gguf", **kw))
             self.assertIn(word, str(cm.exception))
+
+    def test_a_file_without_any_one_of_its_tensors_is_refused_by_name(self):
+        whole = write(self.t / "whole.gguf")
+        names = sorted(S.SourceModel([whole], frozenset(), size_of=lambda n, t: 0).where)
+        self.assertGreater(len(names), 40)
+        for name in names:
+            with self.subTest(name):
+                short = write(self.t / "short.gguf", drop=(name,))
+                with self.assertRaises(SystemExit) as cm:
+                    self.run_convert(short)
+                self.assertIn(name, str(cm.exception))
 
 
 if __name__ == "__main__":

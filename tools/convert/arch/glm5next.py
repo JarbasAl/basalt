@@ -56,7 +56,13 @@ KDA_TENSORS = ("attn_q.weight", "attn_k.weight", "attn_v.weight",
 # what a sparse-MLA layer carries beyond its output projection: the low-rank query, the compressed key/value, the indexer
 DSA_TENSORS = ("attn_q_a.weight", "attn_q_a_norm.weight", "attn_q_b.weight", "attn_kv_a_mqa.weight", "attn_kv_a_norm.weight",
                "attn_k_b.weight", "attn_v_b.weight", "indexer.attn_q_b.weight", "indexer.attn_k.weight", "indexer.proj.weight",
-               "indexer.k_norm.weight", "indexer_compressor_gate.weight", "indexer_compressor_ape.weight")
+               "indexer.k_norm.weight", "indexer.k_norm.bias", "indexer_compressor_gate.weight",
+               "indexer_compressor_ape.weight")
+# the two forms of a block's MLP, and what the drafter's block carries beside a layer's tensors
+DENSE_TENSORS = ("ffn_gate.weight", "ffn_up.weight", "ffn_down.weight")
+MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_exps.weight", "ffn_up_exps.weight",
+               "ffn_down_exps.weight")
+NEXTN_TENSORS = ("nextn.eh_proj.weight", "nextn.enorm.weight", "nextn.hnorm.weight", "nextn.shared_head_norm.weight")
 # the hyper-connection tensors, on every layer but the drafter's
 HC_TENSORS = ("hc_attn_base.weight", "hc_attn_fn.weight", "hc_attn_scale.weight",
               "hc_ffn_base.weight", "hc_ffn_fn.weight", "hc_ffn_scale.weight")
@@ -91,9 +97,32 @@ class Glm5Next(Arch):
         tail = stem[len(base):].strip("-_ ") if stem.startswith(base) else ""
         return f"{base} {tail}" if tail else base
 
+    def needed(self, kv):
+        """Every tensor the engine reads, by its name in the GGUF."""
+        n = int(kv[self.P + "block_count"])
+        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
+        shared = int(kv[self.P + "expert_shared_count"])
+        mtp = set(self.mtp_layers(kv))
+        names = ["token_embd.weight", "output_norm.weight", "output.weight"]
+        for l, kind in enumerate(kv[self.P + "attention.head_count_kv"]):
+            layer = COMMON_TENSORS + (self.kda_tensors if int(kind) == 0 else self.dsa_tensors)
+            layer += DENSE_TENSORS if l < dense else MOE_TENSORS + (SHEXP_TENSORS if shared > 0 else ())
+            layer += NEXTN_TENSORS if l in mtp else self.hc_tensors
+            names += [f"blk.{l}.{s}" for s in layer]
+        return names
+
+    def split_source(self, model, kv):
+        # here, before anything is read: the experts are read before `meta_extra`, and an absent layer of experts is a
+        # shorter list rather than an error
+        from model_sections import ConvertError
+        self.check(kv, {})
+        missing = [t for t in self.needed(kv) if t not in model.where]
+        if missing:
+            more = f" and {len(missing) - 8} more" if len(missing) > 8 else ""
+            raise ConvertError(f"the GGUF lacks {', '.join(missing[:8])}{more}")
+
     def check(self, kv, own):
-        """The invariants the GGUF's own metadata can prove; the tensors each layer kind needs are checked in `meta_extra`,
-        the first hook that sees them, so a source of the wrong shape is refused rather than converted into a bad pack."""
+        """The invariants the GGUF's own metadata can prove."""
         from model_sections import ConvertError
         n = int(kv[self.P + "block_count"])
         kinds = kv.get(self.P + "attention.head_count_kv")
@@ -110,6 +139,8 @@ class Glm5Next(Arch):
             raise ConvertError("the GGUF lacks kda.head_dim or ssm.conv_kernel")
         if int(kv[self.P + "expert_used_count"]) > int(kv[self.P + "expert_count"]):
             raise ConvertError(f"the router keeps {kv[self.P + 'expert_used_count']} of {kv[self.P + 'expert_count']} experts")
+        if kv.get(self.P + "expert_shared_count") is None:
+            raise ConvertError("the GGUF lacks expert_shared_count")
         if int(kv.get(self.P + "attention.indexer.kpool", 0)) == 0:
             raise ConvertError("the GGUF lacks attention.indexer.kpool (the indexer's key pooling)")
         self.check_residual(kv)
@@ -129,32 +160,6 @@ class Glm5Next(Arch):
             raise ConvertError("the GGUF lacks hyper_connection.count (the number of hyper-connection streams)")
 
     def meta_extra(self, kv, tensors, own):
-        from model_sections import ConvertError
-        n = int(kv[self.P + "block_count"])
-        kinds = [int(x) for x in kv[self.P + "attention.head_count_kv"]]
-        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
-        shared = int(kv.get(self.P + "expert_shared_count", 0))
-        mtp = set(self.mtp_layers(kv))
-        names = set(tensors)
-        m = lambda l, s: f"blk.{l}.{s}"
-        for l in range(n):
-            if l in mtp:
-                # The drafter block is not a model layer. Its own tensors go to the mtp sections, and the ones the
-                # converter stores there never reach the set this hook is given, so its contract is the mtp writer's
-                # and the tests' - asking for them here would refuse a source that converts fine.
-                continue
-            kind = "linear-attention" if kinds[l] == 0 else "sparse MLA"
-            for s in (*COMMON_TENSORS, *(self.kda_tensors if kinds[l] == 0 else self.dsa_tensors)):
-                if m(l, s) not in names:
-                    raise ConvertError(f"layer {l} is {kind} but has no {m(l, s)}")
-            if l >= dense and shared > 0:
-                for s in SHEXP_TENSORS:
-                    if m(l, s) not in names:
-                        raise ConvertError(f"layer {l} routes to experts and the model has {shared} shared expert(s), "
-                                           f"but it has no {m(l, s)}")
-            for s in self.hc_tensors:
-                if m(l, s) not in names:
-                    raise ConvertError(f"layer {l} has no {m(l, s)} (the hyper-connection)")
         return {
             "arch": self.name,
             "geometry": {k[len(self.P):]: v for k, v in kv.items() if k.startswith(self.P) and k[len(self.P):] not in NOT_GEOMETRY},
@@ -172,18 +177,6 @@ class Ling(Glm5Next):
 
     def mtp_layers(self, kv):
         return []
-
-    def split_source(self, model, kv):
-        # the experts and the router are read before `meta_extra`, and an absent layer of experts is a shorter list
-        from model_sections import ConvertError
-        need = ["token_embd.weight", "output_norm.weight", "output.weight"]
-        dense = int(kv.get(self.P + "leading_dense_block_count", 0))
-        for l in range(int(kv.get(self.P + "block_count", 0))):
-            need += [f"blk.{l}.{t}.weight" for t in (("ffn_gate", "ffn_up", "ffn_down") if l < dense else
-                                                     ("ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"))]
-        for name in need:
-            if name not in model.where:
-                raise ConvertError(f"the GGUF has no {name}")
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_gate_exps.weight"))
