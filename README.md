@@ -96,7 +96,7 @@ The full [quickstart](docs/quickstart.md) covers the installation check, PowerSh
 | [ERNIE-5.5-Flash](docs/models/ernie55.md) | 1M | DSpark | no | [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) ([STQ](docs/models/ernie55.md#community-stq-packs)) | [precision](docs/precision/ernie55.md) |
 | [Gemma 4](docs/models/gemma4.md) | 262K | assistant drafter | 26B A4B and 31B | [Hugging Face](https://huggingface.co/jesdga/Gemma-4-Basalt) | [precision](docs/precision/gemma4.md) |
 | [Mistral 5 Nano](docs/models/mistral5.md) | 1M | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt) | [precision](docs/precision/mistral5.md) |
-| [Mistral 5 Flash](docs/models/mistral5.md#pack) | 1M | MTP | yes; not in the ready 2-bit pack | [2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) or [convert from Mistral's release](docs/models/mistral5.md#pack) | none |
+| [Mistral 5 Flash](docs/models/mistral5.md#pack) | 1M | MTP | yes; not in the ready 2-bit pack | [2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt) or [convert from Mistral's release](docs/models/mistral5.md#pack) | none |
 | [Muse Glimmer 1.5](docs/models/museglimmer.md) | 1M | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) ([STQ](docs/models/museglimmer.md#stq-packs)) | [precision](docs/precision/museglimmer.md) |
 | [Flint 1.1](docs/models/flint.md) | 262K | none | no | [convert from the release's GGUF](docs/models/flint.md#pack) | none |
 | [Step 3.7 Flash](docs/models/step-3-7-flash.md) | 262K | none | no | [convert from a GGUF](docs/models/step-3-7-flash.md#pack) | none |
@@ -111,8 +111,8 @@ The full [quickstart](docs/quickstart.md) covers the installation check, PowerSh
 
 Each model reads documents (PDF, text). Its drafter is on by default unless the table says otherwise.
 The [model guide](docs/models/index.md) gives the GPU layouts and the context limits.
-Ready packs from this fork, all text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt),
-[Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt) and [Dory 2.0 4B, NVFP4](https://huggingface.co/Jarbas/Dory-2.0-4B-NVFP4-Basalt).
+Ready packs from this fork, all text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt),
+[Flint 1.1, NVFP4](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt) and [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt).
 
 ## Documentation
 
