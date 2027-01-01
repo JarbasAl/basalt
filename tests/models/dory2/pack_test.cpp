@@ -259,6 +259,7 @@ int main() {
                                            {"num_attention_heads", "34", "more than 16 attention heads"},
                                            {"intermediate_size", "25", "widths must be even"},
                                            {"linear_key_head_dim", "48", "linear_key_head_dim is 48"},
+                                           {"linear_key_head_dim", "128", "linear_key_head_dim is 128"},
                                            {"linear_value_head_dim", "20", "linear_value_head_dim is 20"},
                                            {"linear_num_householder", "5", "linear_num_householder is 5"},
                                            {"max_position_embeddings", "0", "max_position_embeddings must be positive"},

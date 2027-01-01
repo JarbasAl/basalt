@@ -92,8 +92,8 @@ inline std::string Geometry::check() const {
         return "the GDP head counts and widths must be positive";
     if (gdp_hv % gdp_hk != 0) return "linear_num_value_heads is not divisible by linear_num_key_heads";
     // the GDP kernels' rule (gdp_supported); this header is free of CUDA, so the rule is stated here too
-    if (gdp_k != 16 && gdp_k != 32 && gdp_k != 64 && gdp_k != 128)
-        return "linear_key_head_dim is " + std::to_string(gdp_k) + ", the GDP kernels take 16, 32, 64 or 128";
+    if (gdp_k != 16 && gdp_k != 32 && gdp_k != 64)
+        return "linear_key_head_dim is " + std::to_string(gdp_k) + ", the GDP kernels take 16, 32 or 64";
     if (gdp_v != 16 && gdp_v % 32 != 0)
         return "linear_value_head_dim is " + std::to_string(gdp_v) + ", the GDP kernels take 16 or a multiple of 32";
     if (gdp_m > kGdpMaxUpdates)

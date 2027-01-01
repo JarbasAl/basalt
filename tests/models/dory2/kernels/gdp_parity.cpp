@@ -791,6 +791,7 @@ void check_unsupported() {
     const bool r2 = gdp_scan(x.p, x.p, x.p, x.p, x.p, x.p, x.p, 2, bad, 0);
     const bool r3 = gdp_close(x.p, x.p, x.p, x.p, 2, 1e-5f, bad, 0);
     expect(!r1 && !r2 && !r3, "an entry point accepted hv not a multiple of hk");
+    expect(!gdp_supported({4, 2, 128, 32, 2}), "gdp_supported accepts key width 128");
 }
 
 }  // namespace
@@ -835,7 +836,6 @@ int main() {
     run_bf16(real, seed++);
     run_bf16(small, seed++);
     run_bf16({4, 2, 16, 32, 2}, seed++);
-    run_bf16({4, 2, 128, 32, 2}, seed++);
     for (int n : {1, 3, 32, 64}) {
         run_lanes("real", real, n, seed++, false);
         run_lanes("small", small, n, seed++, true);
@@ -845,7 +845,7 @@ int main() {
         run_defer(real, bf, 32, seed++);
         run_defer(small, bf, 5, seed++);
         run_defer({4, 2, 16, 32, 4}, bf, 3, seed++);
-        run_defer({4, 2, 128, 32, 1}, bf, 7, seed++);
+        run_defer({4, 2, 64, 32, 1}, bf, 7, seed++);
     }
     check_unsupported();
     time_lanes(32);

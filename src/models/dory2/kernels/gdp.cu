@@ -21,7 +21,7 @@ using basalt::kernels::pdl_wait;
 namespace {
 
 constexpr int kMaxM = 4;
-constexpr int kMaxK = 128;
+constexpr int kMaxK = 64;
 constexpr int kCloseThreads = 256;
 
 __device__ __forceinline__ float silu(float x) { return x / (1.0f + expf(-x)); }
@@ -410,7 +410,7 @@ close_kernel(const float* o, const float* __restrict__ z, const float* __restric
 
 bool gdp_supported(const GdpShape& s) {
     if (s.hk <= 0 || s.hv <= 0 || s.hv % s.hk != 0) return false;
-    if (!(s.k == 16 || s.k == 32 || s.k == 64 || s.k == 128)) return false;
+    if (!(s.k == 16 || s.k == 32 || s.k == 64)) return false;
     if (s.v <= 0 || !(s.v == 16 || s.v % 32 == 0)) return false;
     if (s.m < 1 || s.m > kMaxM) return false;
     if (s.value_dim() % s.hk != 0) return false;
@@ -472,7 +472,6 @@ bool gdp_scan(float* state, const float* fronts, const float* b, const float* a,
         case 16: return go(std::integral_constant<int, 16>{});
         case 32: return go(std::integral_constant<int, 32>{});
         case 64: return go(std::integral_constant<int, 64>{});
-        case 128: return go(std::integral_constant<int, 128>{});
         default: return false;
     }
 }
@@ -499,7 +498,6 @@ bool gdp_scan_lanes(const GdpLanes& lanes, const float* fronts, const float* b, 
         case 16: return go(std::integral_constant<int, 16>{});
         case 32: return go(std::integral_constant<int, 32>{});
         case 64: return go(std::integral_constant<int, 64>{});
-        case 128: return go(std::integral_constant<int, 128>{});
         default: return false;
     }
 }
@@ -516,7 +514,6 @@ static bool with_format(const GdpShape& s, const Go& go) {
         case 16: return fmt(std::integral_constant<int, 16>{});
         case 32: return fmt(std::integral_constant<int, 32>{});
         case 64: return fmt(std::integral_constant<int, 64>{});
-        case 128: return fmt(std::integral_constant<int, 128>{});
         default: return false;
     }
 }
