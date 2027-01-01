@@ -76,6 +76,7 @@ T* dev(const std::vector<T>& h) {
     T* p = nullptr;
     cudaMalloc(&p, std::max<size_t>(h.size() * sizeof(T), 16));
     cudaMemcpy(p, h.data(), h.size() * sizeof(T), cudaMemcpyHostToDevice);
+    cudaStreamSynchronize(nullptr);   // non-blocking streams do not wait for the default stream
     return p;
 }
 template <class T>
@@ -83,6 +84,7 @@ T* zeros(size_t n) {
     T* p = nullptr;
     cudaMalloc(&p, std::max<size_t>(n * sizeof(T), 16));
     cudaMemset(p, 0, std::max<size_t>(n * sizeof(T), 16));
+    cudaStreamSynchronize(nullptr);
     return p;
 }
 template <class T>

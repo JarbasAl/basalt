@@ -185,6 +185,7 @@ struct Groups {   // a grouped call's lists on one device
         ck(cudaMemcpy(d_n, &ng, 4, cudaMemcpyHostToDevice), "up");
         ck(cudaMemcpy(d_dst, dst.data(), dst.size() * 4, cudaMemcpyHostToDevice), "up");
         ck(cudaMemcpy(d_tok, tok.data(), tok.size() * 4, cudaMemcpyHostToDevice), "up");
+        ck(cudaStreamSynchronize(nullptr), "up");   // non-blocking streams do not wait for the default stream
     }
 };
 

@@ -2,6 +2,7 @@
 // only a program that starts a model (and links core, which places the bytes) pulls it in.
 #include "basalt/core/load_progress.hpp"
 #include "basalt/core/loader.hpp"
+#include "basalt/core/on_device.hpp"
 #include "basalt/core/progress.hpp"
 #include "basalt/log.hpp"
 #include "basalt/model/adapter.hpp"
@@ -40,6 +41,12 @@ Result ModelAdapter::start(const LoadRequest& req, Started& out) const {
     // a model whose slots fill the memory left may make fewer than asked, never none or more
     if (sessions.empty() || sessions.size() > (size_t) std::max(req.sessions, 1))
         return {Status::Error, std::string(arch()) + ": the start made " + std::to_string(sessions.size()) + " sessions"};
+    // clears and small uploads made on a default stream are over before a session's own streams start
+    for (const GpuCards::Card& card : req.gpus.cards) {
+        const core::OnDevice on(card.device);
+        if (cudaDeviceSynchronize() != cudaSuccess)
+            return {Status::Error, std::string(arch()) + ": " + cudaGetErrorString(cudaGetLastError())};
+    }
     core::LoadProgress::complete();
     out.model = std::move(m);
     out.sessions = std::move(sessions);

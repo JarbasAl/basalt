@@ -47,6 +47,7 @@ template<typename T> T* dev_rand(std::mt19937& rng, size_t n, float sd) {
     T* d = nullptr;
     CK(cudaMalloc(&d, n * sizeof(float)));
     CK(cudaMemcpy(d, h.data(), n * sizeof(float), cudaMemcpyHostToDevice));
+    CK(cudaStreamSynchronize(nullptr));   // non-blocking streams do not wait for the default stream
     return d;
 }
 inline std::vector<uint8_t> host(const void* d, size_t bytes) {
@@ -109,6 +110,7 @@ inline Qsa make_qsa(std::mt19937& rng, int nl, const int32_t* pos) {
         L.pooled = dev_rand<float>(rng, q.pooled_n, 1.0f);
         L.pooled_stride = (int) ID;
         CK(cudaMalloc(&L.block_pos, 4)); CK(cudaMemset(L.block_pos, 0, 4));
+        CK(cudaStreamSynchronize(nullptr));
         L.max_cells = CELLS;
     }
     return q;
@@ -144,6 +146,7 @@ inline void qsa_restore(const Qsa& q, const std::vector<uint8_t>& snap) {
         CK(cudaMemcpy(L.pooled, snap.data() + o, q.pooled_n * 4, cudaMemcpyHostToDevice)); o += q.pooled_n * 4;
         CK(cudaMemcpy(L.block_pos, snap.data() + o, 4, cudaMemcpyHostToDevice)); o += 4;
     }
+    CK(cudaStreamSynchronize(nullptr));
 }
 
 // commit_[0] = n_keep, [1] = n_keep - 1, [2 + t] = p0 + t for t < n_keep else -1
@@ -152,6 +155,7 @@ inline void set_commit(int32_t* d, int n_keep, int p0) {
     h[0] = n_keep; h[1] = n_keep - 1;
     for (int t = 0; t < MT; ++t) h[2 + t] = t < n_keep ? p0 + t : -1;
     CK(cudaMemcpy(d, h, sizeof(h), cudaMemcpyHostToDevice));
+    CK(cudaStreamSynchronize(nullptr));
 }
 
 bool finisher_tests(cudaStream_t);

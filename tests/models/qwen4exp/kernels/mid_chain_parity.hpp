@@ -31,6 +31,7 @@ template <typename V> V* upload(const std::vector<V>& h) {
     V* d;
     CK(cudaMalloc(&d, h.size() * sizeof(V) + 64));
     CK(cudaMemcpy(d, h.data(), h.size() * sizeof(V), cudaMemcpyHostToDevice));
+    CK(cudaStreamSynchronize(nullptr));   // non-blocking streams do not wait for the default stream
     return d;
 }
 inline std::vector<float> randn(size_t n, float sd, std::mt19937& r) {
