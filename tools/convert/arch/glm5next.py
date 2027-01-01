@@ -115,10 +115,10 @@ class Glm5Next(Arch):
     def shapes(self, kv):
         """The shape of each tensor in `needed`, in the GGUF's dimension order."""
         def v(key, default=None):
-            return int(kv[P + key]) if default is None else int(kv.get(P + key, default))
+            return int(kv[self.P + key]) if default is None else int(kv.get(self.P + key, default))
 
         E, H, D = v("embedding_length"), v("attention.head_count"), v("kda.head_dim")
-        V = int(kv.get(P + "vocab_size") or len(kv["tokenizer.ggml.tokens"]))
+        V = int(kv.get(self.P + "vocab_size") or len(kv["tokenizer.ggml.tokens"]))
         ql, kl = v("attention.q_lora_rank"), v("attention.kv_lora_rank")
         key, value = v("attention.key_length_mla"), v("attention.value_length_mla")
         rope = v("rope.dimension_count", 0)
@@ -126,10 +126,10 @@ class Glm5Next(Arch):
         pool, conv = v("attention.indexer.kpool"), v("ssm.conv_kernel")
         ff, ne = v("feed_forward_length"), v("expert_count")
         eff, sff = v("expert_feed_forward_length"), v("expert_shared_feed_forward_length", 0)
-        hc = v("hyper_connection.count")
+        hc = v("hyper_connection.count", 0)
         mixes = (hc + 2) * hc    # the pre, post and comb mixes of the streams, each with one of the three scales
         # a gate of low rank has two matrices, and its rank is the head dimension
-        gate_out = D if "ssm_f_b.weight" in KDA_TENSORS else H * D
+        gate_out = D if "ssm_f_b.weight" in self.kda_tensors else H * D
         by = {
             "token_embd.weight": [E, V], "output.weight": [E, V], "output_norm.weight": [E],
             "attn_norm.weight": [E], "ffn_norm.weight": [E],
@@ -157,7 +157,7 @@ class Glm5Next(Arch):
             "hc_ffn_base.weight": [mixes], "hc_ffn_fn.weight": [E * hc, mixes], "hc_ffn_scale.weight": [3],
         }
         # a sparse layer's output projection takes the MLA values
-        sparse = {int(l) for l, kind in enumerate(kv[P + "attention.head_count_kv"]) if int(kind) != 0}
+        sparse = {int(l) for l, kind in enumerate(kv[self.P + "attention.head_count_kv"]) if int(kind) != 0}
         want = {}
         for name in self.needed(kv):
             layer, suffix = name.split(".", 2)[1:] if name.startswith("blk.") else (None, name)

@@ -21,6 +21,24 @@ P = "bailingmoe3."
 KINDS = [0, 0, 1]          # 1: sparse MLA
 DENSE = 1
 N_EXPERT = 32
+E, HEADS, HD, CONV = 256, 8, 16, 4
+Q_LORA, KV_LORA, QK, V, ROPE = 16, 64, 96, 16, 64
+IDX_HEADS, IDX_DIM, KPOOL, FF = 2, 16, 2, 32
+D = HEADS * HD
+# GGUF dimension order; a layer's attn_output follows its kind
+SHAPES = {
+    "attn_norm.weight": [E], "ffn_norm.weight": [E], "attn_q.weight": [E, D], "attn_k.weight": [E, D],
+    "attn_v.weight": [E, D], "ssm_a": [1, HEADS], "ssm_beta.weight": [E, HEADS], "ssm_dt.bias": [D],
+    "ssm_norm.weight": [HD], "ssm_conv1d_q.weight": [CONV, 1, D], "ssm_conv1d_k.weight": [CONV, 1, D],
+    "ssm_conv1d_v.weight": [CONV, 1, D], "ssm_f_a.weight": [E, D], "ssm_g_a.weight": [E, D],
+    "attn_q_a.weight": [E, Q_LORA], "attn_q_a_norm.weight": [Q_LORA], "attn_q_b.weight": [Q_LORA, HEADS * QK],
+    "attn_kv_a_mqa.weight": [E, KV_LORA + ROPE], "attn_kv_a_norm.weight": [KV_LORA],
+    "attn_k_b.weight": [QK - ROPE, KV_LORA, HEADS], "attn_v_b.weight": [KV_LORA, V, HEADS],
+    "attn_gate.weight": [E, HEADS], "indexer.attn_q_b.weight": [Q_LORA, IDX_HEADS * IDX_DIM],
+    "indexer.attn_k.weight": [E, IDX_DIM], "indexer.proj.weight": [E, IDX_HEADS],
+    "indexer.k_norm.weight": [IDX_DIM], "indexer.k_norm.bias": [IDX_DIM],
+    "indexer_compressor_gate.weight": [E, IDX_DIM], "indexer_compressor_ape.weight": [IDX_DIM, KPOOL],
+}
 
 
 def write(path, drop=(), meta_drop=()):
@@ -37,32 +55,40 @@ def write(path, drop=(), meta_drop=()):
 
     g.add("general.architecture", "bailingmoe3")
     g.add("general.name", "Ling")
-    for key, value in (("block_count", len(KINDS)), ("embedding_length", 256), ("vocab_size", 3),
-                       ("attention.head_count", 8), ("kda.head_dim", 16), ("ssm.conv_kernel", 4),
+    for key, value in (("block_count", len(KINDS)), ("embedding_length", E), ("vocab_size", 3),
+                       ("attention.head_count", HEADS), ("kda.head_dim", HD), ("ssm.conv_kernel", CONV),
                        ("expert_count", N_EXPERT), ("expert_used_count", 2), ("expert_group_count", 8),
                        ("expert_group_used_count", 4), ("leading_dense_block_count", DENSE),
-                       ("attention.indexer.kpool", 2), ("rope.dimension_count", 64), ("expert_shared_count", 1)):
+                       ("attention.indexer.kpool", KPOOL), ("rope.dimension_count", ROPE), ("expert_shared_count", 1),
+                       ("attention.q_lora_rank", Q_LORA), ("attention.kv_lora_rank", KV_LORA),
+                       ("attention.key_length_mla", QK), ("attention.value_length_mla", V),
+                       ("attention.indexer.head_count", IDX_HEADS), ("attention.indexer.key_length", IDX_DIM),
+                       ("feed_forward_length", FF), ("expert_feed_forward_length", 256),
+                       ("expert_shared_feed_forward_length", FF)):
         if key not in meta_drop:
             g.add(P + key, value, "u32")
     g.add(P + "rope.freq_base", 2e7, "f32")
     g.add(P + "attention.head_count_kv", KINDS)
     g.add("tokenizer.ggml.tokens", ["a", "b", "c"])
-    f32("token_embd.weight", [256, 3])
-    f32("output.weight", [256, 3])
-    f32("output_norm.weight", [256])
+    f32("token_embd.weight", [E, 3])
+    f32("output.weight", [E, 3])
+    f32("output_norm.weight", [E])
     for l, kind in enumerate(KINDS):
         b = f"blk.{l}."
         names = Ling.kda_tensors if kind == 0 else Ling.dsa_tensors
-        for s in ("attn_norm.weight", "ffn_norm.weight", "attn_output.weight", *names):
-            f32(b + s, [32])
+        f32(b + "attn_output.weight", [HEADS * (HD if kind == 0 else V), E])
+        for s in ("attn_norm.weight", "ffn_norm.weight", *names):
+            f32(b + s, SHAPES[s])
         if l < DENSE:
-            for s in ("ffn_gate.weight", "ffn_up.weight", "ffn_down.weight"):
-                f32(b + s, [256, 32])
+            for s in ("ffn_gate.weight", "ffn_up.weight"):
+                f32(b + s, [E, FF])
+            f32(b + "ffn_down.weight", [FF, E])
         else:
-            f32(b + "ffn_gate_inp.weight", [256, N_EXPERT])
+            f32(b + "ffn_gate_inp.weight", [E, N_EXPERT])
             f32(b + "exp_probs_b.bias", [N_EXPERT])
-            for s in ("ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight"):
-                f32(b + s, [256, 32])
+            for s in ("ffn_gate_shexp.weight", "ffn_up_shexp.weight"):
+                f32(b + s, [E, FF])
+            f32(b + "ffn_down_shexp.weight", [FF, E])
             for r in ("gate", "up", "down"):
                 experts(f"{b}ffn_{r}_exps.weight", [256, 256])
     g.write(Path(path))
