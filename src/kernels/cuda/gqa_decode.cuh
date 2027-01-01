@@ -97,6 +97,46 @@ __device__ __forceinline__ int64_t row_hi(const Range& r, int t) {
 __device__ __forceinline__ int64_t row_lo(const Range& r, int t) {
     return r.window > 0 ? max(r.min_pos, row_pos0(r) + (r.block ? 0 : t) - r.window + 1) : 0;
 }
+// gqa_sparse_attn's segment: each (row, KV head) reads its own cells, list[(t n_kv + g) stride + i] for i < count[t n_kv + g]
+// (positions; position p in cell p % cap), so a row's "positions" are the indices of its list.  A tile is one row's
+// GMAX query heads of one KV head.
+struct SparseSegs {
+    int n = 1;
+    int row0[2] = {};
+    int tile0[2] = {};
+    const __half* kc = nullptr;
+    const __half* vc = nullptr;
+    const int32_t* list = nullptr;
+    const int32_t* count = nullptr;
+    int64_t stride = 0, cap = 0;
+    int n_kv = 0;
+};
+__device__ __forceinline__ int seg_n(const SparseSegs&) { return 1; }
+__device__ __forceinline__ const int* seg_row0(const SparseSegs& s) { return s.row0; }
+__device__ __forceinline__ const int* seg_tile0(const SparseSegs& s) { return s.tile0; }
+__device__ __forceinline__ Range seg_range(const SparseSegs& s, int) {
+    Range r;
+    r.cap = s.cap;
+    return r;
+}
+__device__ __forceinline__ const __half* seg_kc(const SparseSegs& s, int) { return s.kc; }
+__device__ __forceinline__ const __half* seg_vc(const SparseSegs& s, int) { return s.vc; }
+__device__ __forceinline__ KvInt8 seg_q8(const SparseSegs&, int) { return {}; }
+__device__ __forceinline__ KvFar seg_far(const SparseSegs&, int) { return {}; }
+
+// The positions [lo, hi) row t sees through KV head g, and the cache cell of one of them.
+template <class SegView>
+__device__ __forceinline__ int64_t seg_row_lo(const SegView&, const Range& r, int t) { return row_lo(r, t); }
+__device__ __forceinline__ int64_t seg_row_lo(const SparseSegs&, const Range&, int) { return 0; }
+template <class SegView>
+__device__ __forceinline__ int64_t seg_row_hi(const SegView&, const Range& r, int t, int) { return row_hi(r, t); }
+__device__ __forceinline__ int64_t seg_row_hi(const SparseSegs& s, const Range&, int t, int g) { return s.count[t * s.n_kv + g]; }
+template <class SegView>
+__device__ __forceinline__ int64_t seg_cell(const SegView&, int, int, int64_t, int64_t cell) { return cell; }
+__device__ __forceinline__ int64_t seg_cell(const SparseSegs& s, int t, int g, int64_t pos, int64_t) {
+    return (int64_t) s.list[(int64_t) (t * s.n_kv + g) * s.stride + pos] % s.cap;
+}
+
 // Chunk base a launch's splits start from: the host-baked base, or - for a captured sliding window (`pos_dev`) - row
 // 0's window start derived on the device, matching the direct launch's chunk-to-split map, merge order, and bits.
 __device__ __forceinline__ int64_t row_base_from(const Range& r, int64_t p0) {
@@ -118,7 +158,7 @@ __global__ void __launch_bounds__(HD) decode_merge_kernel(const float* part, int
     const Range r = seg_range(segs, k);
     const float* p = part + ((int64_t) row * n_head + h) * gx * (HD + 2);
     const int64_t base = row_base_from(r, row_pos0(r));
-    const int64_t chunks = (row_hi(r, t) + CHUNK - 1) / CHUNK - base;   // the row's chunks from the first split's
+    const int64_t chunks = (seg_row_hi(segs, r, t, h / GMAX) + CHUNK - 1) / CHUNK - base;   // the row's chunks from the first split's
     const int used = (int) max((int64_t) 1, min((int64_t) gx, chunks));
     float m = kNeg;
     for (int b = 0; b < used; ++b) m = fmaxf(m, p[(int64_t) b * (HD + 2)]);
