@@ -1,4 +1,11 @@
 # Flint 1.1 precision
+<!-- agent-hint
+covers: where Flint 1.1 rounds and how it compares with BF16
+source: src/models/flint
+generated: no
+verify: python3 tools/check_docs.py docs/precision/flint.md
+see: ../models/glm54.md
+-->
 
 Where Flint rounds and how its output compares. Method: the [quality suite](quality-suite.md). Guide: [Flint 1.1](../models/flint.md).
 
@@ -36,3 +43,6 @@ The quality suite's full set (417 conversations, 266,380 assistant rows) against
 
 The two agree within the error bar. The suite reads through the decode path; the prompt path's two-term FP4 experts are not in these
 numbers.
+
+---
+[← Flint 1.1](../models/flint.md) · [Home](../index.md) · [GLM-5.4 →](../models/glm54.md)

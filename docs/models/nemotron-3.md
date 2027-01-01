@@ -1,4 +1,19 @@
 # Nemotron 3
+<!-- agent-hint
+covers: how to pack and run Nemotron 3
+source: src/models/nemotronh, tools/convert/checkpoint_nemotronh.py
+generated: no
+verify: python3 tools/check_docs.py docs/models/nemotron-3.md
+see: ../precision/nemotron-3.md
+-->
+
+Nemotron 3 is NVIDIA's family of Mamba-2 hybrids with routed experts. This page gives the commands, the layers and
+the limits.
+
+```sh
+python3 tools/convert/convert.py --checkpoint NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 --out Nemotron-3-Super-120B-A12B-NVFP4.basalt
+bin/basalt serve Nemotron-3-Super-120B-A12B-NVFP4.basalt --max-context 32768
+```
 
 Architecture id `nemotronh`, file architecture `nemotron_h_moe` (`nemotron_h` for a pack without routed experts).
 Nemotron 3 Super 120B-A12B and Nano 30B-A3B, Nemotron 3.5 Lightning 30B-A3B, and the text model of Nemotron 3.5
@@ -23,11 +38,7 @@ hidden 2,688, 128 experts top-6, no latent projection, so the experts read the 2
 
 ## Pack
 
-No published pack. From NVIDIA's NVFP4 checkpoint (or a BF16 one):
-
-```sh
-python3 tools/convert/convert.py --checkpoint NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 --out Nemotron-3-Super-120B-A12B-NVFP4.basalt
-```
+No pack is published. The first command above makes one from NVIDIA's NVFP4 checkpoint, or from a BF16 one.
 
 The routed experts keep the checkpoint's NVFP4 codes and scales bit for bit, stored at their width rounded up to
 whole 256-value tiles, which the grouped kernels read: zero columns on the up rows and zero rows on the down part
@@ -79,3 +90,6 @@ The model's kernels (the conv and its history, the scan, the gated norm, the att
 checked against double CPU references at Super's geometry by `nemotronh_ops_parity`, the scan also token by token
 against a whole window. The relu^2 experts, NVFP4 and IQ4_XS/IQ4_NL, are checked CPU against GPU against a plain
 reference by `native_expert_parity_nemotronh`. Quality against a reference: [precision](../precision/nemotron-3.md).
+
+---
+[← MiniMax M3.1 Flash](minimax-m3-1-flash.md) · [Home](../index.md) · [Nemotron 3 precision →](../precision/nemotron-3.md)
