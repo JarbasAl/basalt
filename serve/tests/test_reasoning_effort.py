@@ -24,6 +24,7 @@ from serve.models.hy4flash import Hy4Flash
 from serve.models.gqamoe import GqaMoe
 from serve.models.inkling2 import Inkling2
 from serve.models.museglimmer import MuseGlimmer
+from serve.models.minimaxm3 import MiniMaxM3
 from serve.models.nemotronh import NemotronH
 from serve.models.qwen import Qwen
 from serve.models.qwen4 import Qwen4
@@ -150,7 +151,8 @@ def dialect_services(effort=None):
         ("museglimmer", MuseGlimmer(), fixture("museglimmer_chat_template.jinja")),
         ("nemotronh", NemotronH(), fixture("nemotronh_chat_template.jinja")),
         ("gqamoe", GqaMoe(), fixture("gqamoe_chat_template.jinja")),
-        ("ergo", Ergo(), fixture("ergo_chat_template.jinja")))]
+        ("ergo", Ergo(), fixture("ergo_chat_template.jinja")),
+        ("minimaxm3", MiniMaxM3(), fixture("minimaxm3_chat_template.jinja")))]
 
 
 def concrete_dialects():
@@ -217,7 +219,8 @@ class EffortTiers(unittest.TestCase):
     def test_the_default_is_a_listed_tier_and_renders_as_a_request_naming_no_effort(self):
         for name, svc in dialect_services():
             default = svc.default_effort()
-            if not svc.dialect.caps["supports_reasoning_effort"]:
+            # MiniMax's template writes no <effort> line when none is named, which is none of its levels
+            if not svc.dialect.caps["supports_reasoning_effort"] or name == "minimaxm3":
                 self.assertIsNone(default, name)
                 continue
             self.assertIn(default, svc.supported_efforts(), name)

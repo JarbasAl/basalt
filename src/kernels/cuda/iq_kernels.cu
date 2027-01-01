@@ -9,6 +9,7 @@
 #include "basalt/kernels/exl3_kernels.hpp"
 #include "basalt/kernels/cpu/exl3_cpu.hpp"
 #include "basalt/kernels/cpu/native_expert.hpp"
+#include "basalt/kernels/cpu/swiglu.hpp"
 #include "basalt/kernels/dp4a.hpp"
 #include "basalt/kernels/mxfp4_scale.hpp"
 #include "basalt/kernels/packed_byte.hpp"
@@ -329,6 +330,24 @@ __global__ void __launch_bounds__(256) swiglu_clamp_q8_1_entries_kernel(const fl
     }
 }
 
+// SwiGLU-OAI (cpu/swiglu.hpp's formula and constants), then the q8_1 blocks.
+template<bool PDL>
+__global__ void __launch_bounds__(256) swiglu_oai_q8_1_entries_kernel(const float* __restrict__ gate, const float* __restrict__ up,
+                                                                      const int32_t* __restrict__ grp_start,
+                                                                      const int32_t* __restrict__ n_groups, int n_ff,
+                                                                      block_q8_1* __restrict__ hq) {
+    if constexpr (PDL) pdl_trigger();
+    const long long lo = (long long) grp_start[0] * n_ff, hi = (long long) grp_start[*n_groups] * n_ff;
+    if constexpr (PDL) pdl_wait();
+    for (long long i = lo + (long long) blockIdx.x * blockDim.x + threadIdx.x; i < hi;
+         i += (long long) gridDim.x * blockDim.x) {
+        const float g = fminf(gate[i], cpu::kOaiLimit);
+        const float u = fmaxf(fminf(up[i], cpu::kOaiLimit), -cpu::kOaiLimit);
+        const float h = __fmul_rn(g / (1.0f + expf(-cpu::kOaiAlpha * g)), u + 1.0f);
+        q8_1_store(h, hq, i);
+    }
+}
+
 // The softcapped SwiGLU, then the q8_1 blocks (the same pass as swiglu_q8_1_entries_kernel): h = cg tanh(g / cg) sigmoid(g)
 // cu tanh(u / cu), in fp32.
 template<bool PDL>
@@ -439,7 +458,7 @@ void launch_down(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, c
         iq_files::grouped_down(grid, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out, dep, g_old_kernels, g_grouped_v1);
 }
 
-enum class Act { Plain, Clamp, Softcap, Gelu, Relu2 };
+enum class Act { Plain, Clamp, Softcap, Gelu, Relu2, Oai };
 
 // native_expert_grouped's body; ACT selects the activation at compile time, so the plain instantiation is the original
 // launch sequence.
@@ -588,6 +607,13 @@ void grouped_impl(const NativeExpertLayout& L, const unsigned long long* grp_ptr
         else
             swiglu_softcap_q8_1_entries_kernel<false><<<(unsigned) ((nh + 255) / 256), 256, 0, s>>>(
                 gate, up, grp_start, n_groups, (int) L.n_ff, L.gate_softcap, L.up_softcap, hq);
+    } else if constexpr (ACT == Act::Oai) {
+        if (chain)
+            launch_dependent(swiglu_oai_q8_1_entries_kernel<true>, dim3((unsigned) ((nh + 255) / 256)), s,
+                             (const float*) gate, (const float*) up, grp_start, n_groups, (int) L.n_ff, hq);
+        else
+            swiglu_oai_q8_1_entries_kernel<false><<<(unsigned) ((nh + 255) / 256), 256, 0, s>>>(gate, up, grp_start, n_groups,
+                                                                                              (int) L.n_ff, hq);
     } else if constexpr (CLAMP) {
         if (chain)
             launch_dependent(swiglu_clamp_q8_1_entries_kernel<true>, dim3((unsigned) ((nh + 255) / 256)), s,
@@ -643,7 +669,7 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
                            int64_t cap_entries, const void* x_q8_1, void* scratch, float* out, void* stream,
                            int64_t grid_groups) {
     if (exl3_family(L.gu_type)) {   // x_q8_1 holds the tokens' float rows (native_expert_act_rows)
-        if (L.gelu || L.relu2 || L.gate_softcap > 0.0f || L.up_softcap > 0.0f) {
+        if (L.gelu || L.oai || L.relu2 || L.gate_softcap > 0.0f || L.up_softcap > 0.0f) {
             basalt::log::error("basalt", "native_expert_grouped: EXL3 type %d has no GELU gate, softcap or gateless form",
                                L.gu_type);
             std::exit(1);
@@ -655,6 +681,9 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
     if (L.relu2)
         grouped_impl<Act::Relu2>(L, grp_ptr, grp_start, n_groups, ent_dst, ent_tok, cap_groups, cap_entries, x_q8_1,
                                  scratch, out, stream, grid_groups, 0.0f);
+    else if (L.oai)
+        grouped_impl<Act::Oai>(L, grp_ptr, grp_start, n_groups, ent_dst, ent_tok, cap_groups, cap_entries, x_q8_1,
+                               scratch, out, stream, grid_groups, 0.0f);
     else if (L.gelu)
         grouped_impl<Act::Gelu>(L, grp_ptr, grp_start, n_groups, ent_dst, ent_tok, cap_groups, cap_entries, x_q8_1,
                                 scratch, out, stream, grid_groups, 0.0f);
@@ -688,7 +717,7 @@ void iq_files::load_experts() { cuda_launch::load_module<swiglu_q8_1_entries_pdl
 void native_expert_load() { iq_files::load_modules(); }
 
 const float* native_expert_hidden(const NativeExpertLayout& L, void* scratch, int64_t cap_entries, void* stream) {
-    if (exl3_family(L.gu_type) || L.gelu || L.gate_softcap > 0.0f || L.up_softcap > 0.0f || L.swiglu_limit > 0.0f || L.relu2)
+    if (exl3_family(L.gu_type) || L.gelu || L.oai || L.gate_softcap > 0.0f || L.up_softcap > 0.0f || L.swiglu_limit > 0.0f || L.relu2)
         return nullptr;
     iq_files::load_modules();
     const long long n = (long long) cap_entries * L.n_ff;

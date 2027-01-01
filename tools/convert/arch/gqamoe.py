@@ -35,6 +35,16 @@ INDEXER = {"indexer.head_count": 16, "indexer.key_length": 256, "indexer.rope_di
            "indexer.block_size": 8, "indexer.top_k": 512}
 
 
+def check_widths(tensors, shapes: dict) -> None:
+    """Refuses a tensor whose GGUF shape (row width first) is not the one the metadata gives: the engine's kernels read
+    that many values."""
+    from model_sections import ConvertError
+    for name, want in shapes.items():
+        have = [int(x) for x in tensors[name].shape]
+        if have != want:
+            raise ConvertError(f"{name} is {have}, and the metadata gives {want}")
+
+
 def _indexed_layers(names, kinds: str) -> list[int]:
     """The full layers that carry a sparse indexer: all of them or none."""
     from model_sections import ConvertError
@@ -151,6 +161,26 @@ class GqaMoe(Arch):
                 raise ConvertError(f"{name} is {t.type_name} with {int(t.shape[1])} rows, and the engine multiplies "
                                    f"{t.type_name} only in blocks of {block} rows; quantize that tensor to Q8_0")
 
+    def attn_matrices(self, h: int, k: int, hd: int) -> dict:
+        """The attention's matrices and their rows."""
+        return {"attn_q.weight": h * hd, "attn_k.weight": k * hd, "attn_v.weight": k * hd}
+
+    def attn_shapes(self, geometry: dict, indexed: list[int]) -> dict:
+        E, hd = int(geometry["embedding_length"]), int(geometry["attention.key_length"])
+        per_layer = lambda v, l: int(v[l] if isinstance(v, list) else v)
+        shapes = {}
+        for l in range(int(geometry["block_count"])):
+            h = per_layer(geometry["attention.head_count"], l)
+            k = per_layer(geometry["attention.head_count_kv"], l)
+            shapes.update({f"blk.{l}.{n}": [E, rows] for n, rows in self.attn_matrices(h, k, hd).items()})
+            shapes.update({f"blk.{l}.{n}": [hd] for n in ("attn_q_norm.weight", "attn_k_norm.weight")})
+        for l in indexed:
+            D = INDEXER["indexer.key_length"]
+            p = f"blk.{l}.indexer."
+            shapes.update({p + "q_proj.weight": [E, INDEXER["indexer.head_count"] * D], p + "k_proj.weight": [E, D],
+                           p + "q_norm.weight": [D], p + "k_norm.weight": [D]})
+        return shapes
+
     def meta_extra(self, kv, tensors, own):
         P, n = self.prefix, self.stack(kv)
         kinds = self.layer_kinds(kv)
@@ -162,6 +192,7 @@ class GqaMoe(Arch):
         geometry["dropped_mtp_layers"] = int(kv.get(P + "nextn_predict_layers", 0) or 0)
         if indexed:
             geometry.update(INDEXER)
+        check_widths(tensors, self.attn_shapes(geometry, indexed))
         return {"arch": self.name, "geometry": geometry}
 
 
@@ -178,6 +209,9 @@ class Ergo(GqaMoe):
     dense_tensors = ("ffn_up.weight", "ffn_down.weight")
     moe_tensors = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_post_exp_norm.weight", "ffn_up_shexp.weight",
                    "ffn_down_shexp.weight", "ffn_post_shexp_norm.weight")
+
+    def attn_matrices(self, h, k, hd):
+        return {"attn_qkv.weight": (h + 2 * k) * hd}
 
 
 register(GqaMoe(), "step35")

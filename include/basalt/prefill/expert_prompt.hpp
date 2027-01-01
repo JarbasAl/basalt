@@ -43,6 +43,7 @@ struct ExpertPromptSpec {
         /// Each expert's output is RMS-normed (spec.norm_eps) and scaled by its own `width` weights, [n_expert][width]
         /// on the device; null: not.
         const float* out_norm = nullptr;
+        bool oai = false;                ///< gated: SwiGLU-OAI instead
     };
     std::vector<Layer> layers;           ///< by model layer
 };
