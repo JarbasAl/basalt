@@ -84,7 +84,7 @@ bool launch_window(Model& m, SessionState& st, const int32_t* tokens, int T, int
     st.alt_ready = T == 1 && st.gdn_alt != nullptr;
     st.rec_row = 0;   // a lone window's GDN rows from the window scratch's first row
     if (m.tiered) {   // experts in RAM: the host steers every window, so none is captured
-        m.tiered->begin_window(T);
+        m.tiered->begin_window(T, tree ? TieredExperts::Kind::Tree : TieredExperts::Kind::Chain);
         window_body(m, st, T, pos, tree);
         m.tiered->end_window();
         return m.tiered->ok(err) && cuda_ok("dense window", err);

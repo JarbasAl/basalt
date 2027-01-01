@@ -206,7 +206,12 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         basalt::log::info("basalt qwen35", "--kv-pool %s: with %s every slot's cells for the whole --max-context are allocated at start and "
                           "held, so the floor is held already", core::kv_floor_text(req.kv_floor).c_str(),
                           req.gpus.mode == program::GpuMode::Split ? "a layer split" : "--kv-resident");
-    if (moe_ && req.gpus.cards.size() <= 1) {   // experts that do not all fit on the card stay off it (dense::open_expert_tier)
+    const bool want_block = o.drafter == dense::Drafter::Block, want_mtp = o.drafter == dense::Drafter::Mtp;
+    if (moe_ && (req.gpus.cards.size() > 1 || want_block)) {
+        err = "qwen35moe: one card and the pack's MTP drafter only";
+        return false;
+    }
+    if (moe_) {   // where the experts go, as the dry run says it (dense::open_expert_tier takes them off the card)
         int dev = 0;
         if (!req.gpus.cards.empty()) dev = req.gpus.cards[0].device;
         else (void) cudaGetDevice(&dev);
@@ -216,26 +221,19 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         basalt::core::gpu_mem_info(&free_b, &total_b);
         card.free = free_b;
         card.total = total_b;
-        model::MemoryPlan all;
-        const bool experts_short = plan_one_card(gg, g, o, dense::BlockDrafter{}, req, card, false, all);
-        tiered_ = experts_forced(req) || experts_short;
-        if (tiered_)
-            basalt::log::info("basalt qwen35", "routed experts off the card: %s",
-                              experts_short ? all.why.c_str() : "asked by --expert-cache or --resident-budget-gib");
-    }
-    if (tiered_) {
-        if (err = tiered_floor_refusal(req.kv_floor, req.sessions, o.max_context); !err.empty()) return false;
-        tier_geo_ = g;
-        if (req.sessions > 1)
-            basalt::log::info("basalt qwen35", "experts off the card: one conversation at a time (%d slots asked)", req.sessions);
-        o.sessions = 1;
-        o.kv_pool = false;
-        o.kv_floor = 0;
-    }
-    const bool want_block = o.drafter == dense::Drafter::Block, want_mtp = o.drafter == dense::Drafter::Mtp;
-    if (moe_ && (req.gpus.cards.size() > 1 || want_block)) {
-        err = "qwen35moe: one card and the pack's MTP drafter only";
-        return false;
+        model::MemoryPlan plan;
+        std::string why_off;
+        tiered_ = plan_moe_card(gg, g, o, dense::BlockDrafter{}, req, card, plan, why_off);
+        if (!plan.why.empty()) {
+            err = basalt::core::refuse_settings(plan.why);
+            return false;
+        }
+        if (tiered_) {
+            basalt::log::info("basalt qwen35", "routed experts off the card, one conversation (%d asked): %s", req.sessions,
+                              why_off.c_str());
+            tier_geo_ = g;
+            o = one_conversation(o);
+        }
     }
     plan_file_ = plan_.file(path);
     if (moe_ && !plan_experts(path, g, want_mtp, err)) return false;

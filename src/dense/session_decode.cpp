@@ -258,7 +258,7 @@ bool Session::batch_forward(const model::BatchView& v, std::string& err) {
     std::vector<int32_t> pos3;
     batch_pack(v, segs, pos3);
     if (m_.split) return forward_batch(m_, segs.data(), v.n, v.w.tokens.data(), pos3.data(), err);
-    if (m_.tiered) m_.tiered->begin_window(v.w.rows);
+    if (m_.tiered) m_.tiered->begin_window(v.w.rows, TieredExperts::Kind::Batch);
     batch_body(m_, segs.data(), v.n);
     if (!m_.tiered) return true;
     m_.tiered->end_window();

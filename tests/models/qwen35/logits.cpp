@@ -3,7 +3,7 @@
 //
 //     qwen35_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--resident-budget MIB]
 //                   [--slots N] [--kv-pool on|full|N]
-//                   [--vram N] [--frozen 1] [--window N] [--before OTHER.txt] [--then MORE.txt]
+//                   [--vram N] [--reserve-mib N] [--frozen 1] [--window N] [--before OTHER.txt] [--then MORE.txt]
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads all but the last id in one
 // read, decodes the last and writes its row, then decodes the ids of --then (if given) and writes their rows; `chunks`
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
     int expert_cache = 0, window = 16, slots = 1;
     int64_t kv_floor = 0;
     uint64_t budget_mib = 0;
-    int vram = -1;
+    int vram = -1, reserve_mib = -1;
     bool frozen = false;
     std::string before, then;
     for (int i = 5; i + 1 < argc; i += 2) {
@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
         } else if (a == "--resident-budget") budget_mib = std::strtoull(argv[i + 1], nullptr, 10);
         else if (a == "--vram") vram = std::atoi(argv[i + 1]);
         else if (a == "--frozen") frozen = std::atoi(argv[i + 1]) != 0;
+        else if (a == "--reserve-mib") reserve_mib = std::atoi(argv[i + 1]);
         else if (a == "--window") window = std::atoi(argv[i + 1]);
         else if (a == "--before") before = argv[i + 1];
         else if (a == "--then") then = argv[i + 1];
@@ -139,6 +140,10 @@ int main(int argc, char** argv) {
     request.resident_budget = budget_mib << 20;
     request.spec = window;
     request.diag_tier_vram = vram;
+    if (reserve_mib >= 0) {
+        request.vram_reserve_given = true;
+        request.vram_reserve_mib = reserve_mib;
+    }
     request.diag_tier_frozen = frozen;
     require(program::parse_gpu_mode("", request.gpus.mode, err), err);
     model::GpuCards::Card card;
