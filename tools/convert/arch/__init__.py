@@ -93,7 +93,7 @@ def register(arch: Arch, *names: str) -> None:
 
 def known() -> dict[str, Arch]:
     """Every `general.architecture` with rules of its own."""
-    from . import qwen4exp, deepseek41, hy4flash, glm5next, nemotronh, gqamoe, minimax_m3  # noqa: F401  (register themselves)
+    from . import qwen4exp, deepseek41, hy4flash, glm5next, nemotronh, mladsa, gqamoe, minimax_m3  # noqa: F401  (register themselves)
     return REGISTRY
 
 

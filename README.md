@@ -37,6 +37,8 @@ and follows the original's `main`. The original project does not support this fo
 | [Amazon Ergo](docs/models/ergo.md) | Runs the model from a pack made from its GGUF, with experts on the card or in RAM | this fork ([#9](https://github.com/TigreGotico/dolerite/pull/9)) |
 | [Step 5 Preview](docs/models/step-5-preview.md) | Runs the model from a pack made from its GGUF. The model file reader keeps JSON arrays of up to 1,024 items | this fork |
 | [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | Runs the text part of the model from a pack made from its GGUF, with its block sparse attention | this fork |
+| [Xing4.1 Flash](docs/models/xing41.md) | Runs MLA attention with a lightning indexer, on one card. Tested on tiny packs only | this fork |
+| [GLM-5.4](docs/models/glm54.md) | Runs the looped model from a pack made from its GGUF, on one card | this fork |
 
 Ready packs: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
 [Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
@@ -207,6 +209,8 @@ The server's own API reference is at `/openapi.json`, rendered as Swagger UI at 
 | [Step 5 Preview](docs/models/step-5-preview.md) | 262K | none | no | [convert from a GGUF](docs/models/step-5-preview.md#pack) | none |
 | [MiniMax M3.1 Flash](docs/models/minimax-m3-1-flash.md) | 1M | none | no | [convert from a GGUF](docs/models/minimax-m3-1-flash.md#pack) | none |
 | [Nemotron 3](docs/models/nemotron-3.md) | 262K | MTP, off by default | no | [convert from NVIDIA's checkpoint](docs/models/nemotron-3.md#pack) | [precision](docs/precision/nemotron-3.md) |
+| [Xing4.1 Flash](docs/models/xing41.md) | 1M | none | no | [convert from a GGUF](docs/models/xing41.md#pack) | none |
+| [GLM-5.4](docs/models/glm54.md) | 1M | none | no | [convert from a GGUF](docs/models/glm54.md#pack) | none |
 | [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
 | [Dory 2.0 4B](docs/models/dory2.md) | 262K | its own weights at 1 loop, off by default | no | [convert from NVIDIA's release](docs/models/dory2.md#pack) | [precision](docs/precision/dory2.md) |
 

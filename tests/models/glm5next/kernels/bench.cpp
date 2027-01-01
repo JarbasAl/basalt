@@ -8,8 +8,7 @@
 #include "models/glm5next/kernels/cell_expand.hpp"
 #include "models/glm5next/kernels/expert_sum.hpp"
 #include "models/glm5next/kernels/head_transpose.hpp"
-#include "models/glm5next/kernels/idx_score.hpp"
-#include "models/glm5next/kernels/idx_select.hpp"
+#include "basalt/kernels/indexer.hpp"
 #include "models/glm5next/kernels/kda.hpp"
 #include "models/glm5next/kernels/kda_front.hpp"
 #include "models/glm5next/kernels/kda_norm.hpp"
@@ -180,7 +179,7 @@ int main() {
         cudaMemcpy(pos, at.data(), n_tokens * 4, cudaMemcpyHostToDevice);
         const float w_scale = 1.0f / std::sqrt((float) (kIdxDim * kIdxHeads));
         const double us = microseconds_per_call(
-            [&] { g::idx_score(iq, w, pooled, pos, out, n_tokens, kPools, kIdxHeads, kIdxDim, kKpool, w_scale, 0); },
+            [&] { basalt::kernels::idx_score(iq, w, pooled, pos, out, n_tokens, kPools, kIdxHeads, kIdxDim, kKpool, w_scale, 0); },
             kItersBig);
         report("idx_score", n_tokens == 1 ? "1 tok x 8192 pools" : "256 tok x 8192 pools", us,
                ((double) n_tokens * kIdxHeads * kIdxDim + (double) kPools * kIdxDim + (double) n_tokens * kPools) * 4.0);
@@ -195,7 +194,7 @@ int main() {
         int32_t* ids = (int32_t*) d_alloc((size_t) n_tokens * kTopK * 4);
         int32_t* out_n = (int32_t*) d_alloc(n_tokens * 4);
         const double us = microseconds_per_call(
-            [&] { g::idx_select(scores, ids, out_n, n_tokens, kPools, kTopK, 0); }, kIters);
+            [&] { basalt::kernels::idx_select(scores, ids, out_n, n_tokens, kPools, kTopK, 0); }, kIters);
         report("idx_select", "top-2048 of 8192", us, ((double) n_tokens * kPools + (double) n_tokens * kTopK) * 4.0);
         cudaFree(scores); cudaFree(ids); cudaFree(out_n);
     }
