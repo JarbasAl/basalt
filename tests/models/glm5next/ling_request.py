@@ -35,6 +35,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("logits")
     ap.add_argument("--seconds", type=float, default=300.0)
+    ap.add_argument("--flags", default="", help="more flags for the engine, e.g. --flags='--expert-vram 8'")
     a = ap.parse_args()
     env = dict(os.environ, PYTHONPATH=f"{ROOT}:{ROOT}/tools:{ROOT}/tools/convert")
     ids = np.random.default_rng(5).integers(0, 256, 720)
@@ -50,7 +51,7 @@ def main() -> int:
 
         def engine(mode, read, then=()):
             (d / "a.ids").write_text(" ".join(map(str, read)))
-            cmd = [a.logits, str(pack), str(d / "a.ids"), str(d / "o.f32"), mode, "--context", "4096"]
+            cmd = [a.logits, str(pack), str(d / "a.ids"), str(d / "o.f32"), mode, "--context", "4096", *a.flags.split()]
             if len(then):
                 (d / "b.ids").write_text(" ".join(map(str, then)))
                 cmd += ["--then", str(d / "b.ids")]

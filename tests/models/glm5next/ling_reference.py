@@ -140,11 +140,15 @@ def latent_attention(w, b, x, pos, base, rows):
     return out.reshape(len(rows), -1) @ w(b + "attn_output.weight").T
 
 
-def mlp(w, b, x, clamp, suffix=""):
-    gate = silu(x @ w(f"{b}ffn_gate{suffix}.weight").T)
-    up = x @ w(f"{b}ffn_up{suffix}.weight").T
+def swiglu(gate, up, clamp):
+    # The engine limits the gate before SiLU and the release after it: equal at the release's 10, not at the tiny 0.5.
     if clamp:
         gate, up = np.minimum(gate, clamp), np.clip(up, -clamp, clamp)
+    return silu(gate), up
+
+
+def mlp(w, b, x, clamp, suffix=""):
+    gate, up = swiglu(x @ w(f"{b}ffn_gate{suffix}.weight").T, x @ w(f"{b}ffn_up{suffix}.weight").T, clamp)
     return (gate * up) @ w(f"{b}ffn_down{suffix}.weight").T
 
 
@@ -165,9 +169,7 @@ def routed(w, b, x, clamp):
         at, slot = np.nonzero(chosen == e)
         if not len(at):
             continue
-        g, u = silu(x[at] @ gate[e].T), x[at] @ up[e].T
-        if clamp:
-            g, u = np.minimum(g, clamp), np.clip(u, -clamp, clamp)
+        g, u = swiglu(x[at] @ gate[e].T, x[at] @ up[e].T, clamp)
         out[at] += weight[at, slot][:, None] * ((g * u) @ down[e].T)
     return out
 

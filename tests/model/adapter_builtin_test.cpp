@@ -143,6 +143,12 @@ int main(int argc, char** argv) {
     check(model::find_flag("--spec", model::find_adapter("glm5-next")->arch()) != nullptr,
           "a glm5-next pack takes --spec (#2877)");
     check(model::find_adapter("bailingmoe3") != nullptr, "glm5next also answers to bailingmoe3");
+    if (const model::ModelAdapter* ling = model::find_adapter("bailingmoe3")) {
+        const auto o = ling->make_options();
+        o->spec_given = true;
+        o->spec = 2;
+        check(!ling->finish_flags(*o) && o->spec == 0, "a Ling pack has no drafter: --spec 2 is off");
+    }
     built += 2;
 #else
     expect("glm5next", false);

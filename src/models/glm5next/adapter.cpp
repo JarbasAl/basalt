@@ -100,6 +100,13 @@ public:
 // between its parts (chat_template.jinja).
 class LingAdapter final : public Adapter {
 public:
+    std::optional<int> finish_flags(program::CommonOptions& o) const override {
+        if (o.spec_given && o.spec >= 2) {
+            basalt::log::warn("basalt glm5next", "--spec %d off: the pack has no drafter", o.spec);
+            o.spec = 0;
+        }
+        return Adapter::finish_flags(o);
+    }
     model::TokenizerSpec tokenizer_spec() const override { return {"tokenizer.ggml.tokens", "bailingmoe3"}; }
     PreTokenizer pretokenizer() const override { return {"bailingmoe2", program::tokenizer::pretok_bailing, false}; }
     std::vector<PreTokenizer> pretokenizers() const override { return {pretokenizer()}; }
