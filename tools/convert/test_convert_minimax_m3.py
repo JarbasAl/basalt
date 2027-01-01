@@ -49,6 +49,11 @@ class MiniMaxGgufTest(unittest.TestCase):
                             for r in ("gate", "up", "down"))
             self.assertEqual(experts[off:off + blob][:len(want)], want, f"layer {l} expert 0")
 
+    def test_a_file_without_any_router_is_refused_by_name(self):
+        routers = tuple(f"blk.{l}.ffn_gate_inp.weight" for l in range(4))
+        with self.assertRaisesRegex(SystemExit, "blk[.]1[.]ffn_gate_inp"):
+            self.convert(drop=routers)
+
     def test_refusals(self):
         with self.assertRaisesRegex(SystemExit, "indexer.k_proj"):
             self.convert(drop=("blk.2.indexer.k_proj.weight",))

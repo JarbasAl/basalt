@@ -12,8 +12,9 @@ with a sparse indexer in its full layers. What it supports next to the others: [
 - The other layers attend to the last 512 positions: 64 query heads over 4 KV heads, rotary encoding on all of each
   head.
 - Queries and keys have an RMS norm per head. A sigmoid gate per head scales the attention output.
-- The first 3 layers have a dense SwiGLU MLP (13,824 wide). The others have 352 experts (1,536 wide), a sigmoid router
-  with a correction bias that takes 8, normalized weights scaled by 3.0, and one shared expert (1,536 wide).
+- The first 3 layers and the last one (91) have a dense SwiGLU MLP (13,824 wide). Layers 3 to 90 have 352 experts
+  (1,536 wide), a sigmoid router with a correction bias that takes 8, normalized weights scaled by 3.0, and one shared
+  expert (1,536 wide).
 - Every layer clamps the SwiGLU gate and up values at 7.
 
 ## The sparse indexer
