@@ -83,6 +83,7 @@ template <class T> T* zeros(size_t n) {
     T* p = nullptr;
     cudaMalloc(&p, n * sizeof(T));
     cudaMemset(p, 0, n * sizeof(T));
+    cudaStreamSynchronize(nullptr);   // the memset too must precede work on another stream
     return p;
 }
 

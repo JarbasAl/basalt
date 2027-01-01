@@ -39,11 +39,11 @@ class ConvertTest(unittest.TestCase):
         self.t = t
         rng = np.random.default_rng(0)
         g = GGUFWriter()
-        g.add("general.architecture", "qwen")
+        g.add("general.architecture", "qwen4exp")
         g.add("general.quantized_by", "Someone")
-        g.add("qwen.block_count", N_LAYERS, "u32")
-        g.add("qwen.rope.freqs", [0.5, 1.5], "array:f32")
-        g.add("qwen.nan", float("inf"), "f32")
+        g.add("qwen4exp.block_count", N_LAYERS, "u32")
+        g.add("qwen4exp.rope.freqs", [0.5, 1.5], "array:f32")
+        g.add("qwen4exp.nan", float("inf"), "f32")
         g.add("tokenizer.ggml.tokens", TOKENS)
         self.router = small_ints(rng, (8, N_EXPERT))
         self.attn = rng.standard_normal((3, 8)).astype(np.float32)
@@ -190,9 +190,9 @@ class ConvertTest(unittest.TestCase):
         meta = json.loads(m.read("meta"))
         self.assertEqual(meta["format"], "basalt")
         self.assertEqual(meta["name"], "Tiny")
-        self.assertEqual(meta["gguf_kv"]["qwen.block_count"], N_LAYERS)
-        self.assertEqual(meta["gguf_kv"]["qwen.rope.freqs"], [0.5, 1.5])
-        self.assertEqual(meta["gguf_kv"]["qwen.nan"], "inf")
+        self.assertEqual(meta["gguf_kv"]["qwen4exp.block_count"], N_LAYERS)
+        self.assertEqual(meta["gguf_kv"]["qwen4exp.rope.freqs"], [0.5, 1.5])
+        self.assertEqual(meta["gguf_kv"]["qwen4exp.nan"], "inf")
         tens = meta["tensors"]
         self.assertFalse(any("_exps" in k for k in tens))
         self.assertIn("per_layer_token_embd.weight", tens)
@@ -282,7 +282,7 @@ class ConvertTest(unittest.TestCase):
 
     def test_router_not_bf16_is_refused(self):
         g = GGUFWriter()
-        g.add("general.architecture", "qwen")
+        g.add("general.architecture", "qwen4exp")
         g.add_f32("blk.0.ffn_gate_inp.weight", np.full((8, N_EXPERT), 0.10001, dtype=np.float32))
         for role, shape in (("gate", (3, 2, N_EXPERT)), ("up", (3, 2, N_EXPERT)), ("down", (2, 3, N_EXPERT))):
             g.add_f32(f"blk.0.ffn_{role}_exps.weight", np.zeros(shape, dtype=np.float32))
@@ -346,8 +346,8 @@ class ConvertTest(unittest.TestCase):
         rng = np.random.default_rng(7)
         blk = {"Q5_K": 176, "Q6_K": 210}
         g = GGUFWriter()
-        g.add("general.architecture", "qwen")
-        g.add("qwen.block_count", len(gu_types), "u32")
+        g.add("general.architecture", "qwen4exp")
+        g.add("qwen4exp.block_count", len(gu_types), "u32")
         g.add("tokenizer.ggml.tokens", TOKENS)
         g.add_f32("token_embd.weight", self.embd)
         g.add_f32("per_layer_token_embd.weight", self.ple)
@@ -381,8 +381,8 @@ class ConvertTest(unittest.TestCase):
     def test_gate_up_of_two_types_write_a_v7_layout(self):
         g = GGUFWriter()
         rng = np.random.default_rng(1)
-        g.add("general.architecture", "qwen")
-        g.add("qwen.block_count", 2, "u32")
+        g.add("general.architecture", "qwen4exp")
+        g.add("qwen4exp.block_count", 2, "u32")
         g.add("tokenizer.ggml.tokens", TOKENS)
         g.add_f32("token_embd.weight", self.embd)
         g.add_f32("per_layer_token_embd.weight", self.ple)
@@ -499,8 +499,8 @@ class ConvertTest(unittest.TestCase):
         # 2) v7 experts.layout: valid v7 passes, corrupted up_type fails, and multi-shard --gguf list passes.
         rng = np.random.default_rng(11)
         g1, g2 = GGUFWriter(), GGUFWriter()
-        g1.add("general.architecture", "qwen")
-        g1.add("qwen.block_count", 2, "u32")
+        g1.add("general.architecture", "qwen4exp")
+        g1.add("qwen4exp.block_count", 2, "u32")
         g1.add("tokenizer.ggml.tokens", TOKENS)
         g1.add("tokenizer.chat_template", "{{ x }}")
         for i, g in enumerate((g1, g2)):
@@ -556,8 +556,8 @@ class ConvertTest(unittest.TestCase):
         # a broken source is the command's error, not a traceback (#2447's command answers its own faults)
         lone = self.t / "lone-split.gguf"           # one shard claiming a split of two
         gw = GGUFWriter()
-        gw.add("general.architecture", "qwen")
-        gw.add("qwen.block_count", 1, "u32")
+        gw.add("general.architecture", "qwen4exp")
+        gw.add("qwen4exp.block_count", 1, "u32")
         gw.add("tokenizer.ggml.tokens", TOKENS)
         gw.add("tokenizer.chat_template", "{{ x }}")
         gw.add("split.count", 2, "u32")
@@ -686,6 +686,23 @@ class GgufStemTest(unittest.TestCase):
                          "Qwen3.8-Flash-Next-UD-Q4_K_XL")
         self.assertEqual(convert.A.gguf_stem("model.gguf"), "model")
         self.assertEqual(convert.A.gguf_stem("model"), "model")
+
+
+class UnknownArchitectureTest(unittest.TestCase):
+    def test_gguf_of_an_unknown_architecture_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = Path(d) / "other.gguf", Path(d) / "out.basalt"
+            for name in ("muse-glimmer", None):
+                g = GGUFWriter()
+                if name:
+                    g.add("general.architecture", name)
+                g.write(src)
+                r = subprocess.run([sys.executable, str(Path(convert.__file__)), "--gguf", str(src), "--out", str(out),
+                                    "--no-vision"], capture_output=True, text=True)
+                with self.subTest(architecture=name):
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn(f"architecture {name!r} has no GGUF conversion", r.stderr)
+                    self.assertFalse(out.exists())
 
 
 class DryRunCliGuardTest(unittest.TestCase):

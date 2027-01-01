@@ -69,7 +69,7 @@ def options(**over) -> argparse.Namespace:
                            window=16, ff=768, experts_n=8, experts_used=3, ff_expert=256, ff_shared=256,
                            experts="Q8_0", experts_down="", dense="F32", clamp=7.0, clamp_shared=16.0, mtp=0, context=4096,
                            seed=7, drop=(), rope_full=5000000.0, rope_sliding=10000.0, bias=0.2, gate=1.0, head=128,
-                           rope_dims=0, indexer=0, sharp=1.0, gating=2, output="")
+                           rope_dims=0, indexer=0, sharp=1.0, gating=2, output="", reshape=None)
     for k, v in over.items():
         setattr(o, k, v)
     return o
@@ -87,6 +87,8 @@ def write(path, o, quantize=None) -> dict:
         if name in o.drop:
             return
         arr = np.asarray(arr, dtype=np.float32)
+        if name in (o.reshape or {}):   # a tensor of another shape than the metadata gives, for the refusals
+            arr = np.ones(o.reshape[name], np.float32)
         shape = list(reversed(arr.shape))
         if type_name == "F32":
             data = arr.tobytes()
@@ -254,10 +256,10 @@ def main() -> int:
     ap.add_argument("out")
     ap.add_argument("--lib")
     for k, v in vars(options()).items():
-        if k != "drop":
+        if k not in ("drop", "reshape"):
             ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
     a = ap.parse_args()
-    o = options(**{k: getattr(a, k) for k in vars(options()) if k != "drop"})
+    o = options(**{k: getattr(a, k) for k in vars(options()) if k not in ("drop", "reshape")})
     write(a.out, o, Ggml(a.lib) if a.lib else None)
     print(a.out)
     return 0

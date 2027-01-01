@@ -31,9 +31,25 @@ class MiniMaxM3(Arch):
     side_sections = False     # vision is not ported
     sampling_kv = {}
     check_tensors = GqaMoe.check_tensors
+    attn_matrices = GqaMoe.attn_matrices
+    shapes = GqaMoe.shapes
+    check_widths = GqaMoe.check_widths
+    prefix = P
+
+    def stack(self, kv):
+        return int(kv[P + "block_count"])
+
+    def shared_width(self, kv):
+        return int(kv[P + "expert_feed_forward_length"]) * int(kv[P + "expert_shared_count"])
+
+    def indexer_shapes(self, kv, E):
+        D, heads = int(kv[P + "attention.indexer.key_length"]), int(kv[P + "attention.indexer.head_count"])
+        return {"indexer.q_proj.weight": [E, heads * D], "indexer.k_proj.weight": [E, D],
+                "indexer.q_norm.weight": [D], "indexer.k_norm.weight": [D]}
 
     def split_source(self, model, kv):
         self.present = set(model.where)
+        self.check_widths(model, kv)
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_up_exps.weight"))
@@ -58,6 +74,9 @@ class MiniMaxM3(Arch):
             raise ConvertError(f"{P}expert_gating_func is not sigmoid ({SIGMOID})")
         if not kv.get(P + "expert_weights_norm"):
             raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
+        block = int(kv[P + "attention.indexer.block_size"])
+        if not 0 < block <= 1024 or block % 32:
+            raise ConvertError(f"{P}attention.indexer.block_size is {block}; the engine takes multiples of 32 up to 1024")
 
     def meta_extra(self, kv, tensors, own):
         from model_sections import ConvertError
