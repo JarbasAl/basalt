@@ -11,9 +11,9 @@ and tools work as on [Hy4-flash](hy4-flash.md). This page covers what differs: t
 <!-- files:begin -->
 | File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Hy4.1-Flash-STQ-4.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 4.0 | not recorded | 149.9 GB | not measured | not measured | Its maker: 96 to 128 GB of RAM, or one 96 GB card. Top-1 against BF16 87.36% (maker's check). Loads about 78.2 GiB. |
-| [Hy4.1-Flash-STQ-3.500bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.5 | not recorded | 140.6 GB | not measured | not measured | Its maker: 96 GB of RAM, or one 96 GB card. Top-1 against BF16 86.32% (maker's check). Loads about 69.5 GiB. |
-| [Hy4.1-Flash-STQ-3.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.0 | not recorded | 131.3 GB | 86 | 4,338 | Its maker: 64 to 96 GB of RAM, or one 96 GB card. Top-1 against BF16 83.79% (maker's check). Loads about 60.9 GiB. |
+| [Hy4.1-Flash-STQ-4.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 149.9 GB | not measured | not measured | Its maker: 96 to 128 GB of RAM, or one 96 GB card. Top-1 against BF16 87.36% (maker's check). Loads about 78.2 GiB. |
+| [Hy4.1-Flash-STQ-3.500bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.5 | Q8_0 (8.5) / BF16 (16) | 140.6 GB | not measured | not measured | Its maker: 96 GB of RAM, or one 96 GB card. Top-1 against BF16 86.32% (maker's check). Loads about 69.5 GiB. |
+| [Hy4.1-Flash-STQ-3.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.0 | Q8_0 (8.5) / BF16 (16) | 131.3 GB | 86 | 4,338 | Its maker: 64 to 96 GB of RAM, or one 96 GB card. Top-1 against BF16 83.79% (maker's check). Loads about 60.9 GiB. |
 | [Hy4.1-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4.1-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.8 GB | 37 | 2,323 | NVFP4 fits a 96 GB card at an 8K context, so no expert runs from RAM there. Top-1 85.97%. Less close to BF16 than Q6_K / Q5_K. |
 | Standard pack, [built from BF16](#convert-from-bf16) | Q6_K (6.56) / Q5_K (5.5) | not recorded | not recorded | not measured | not measured | The experts run from RAM and you want the closest values: top-1 89.32%. |
 

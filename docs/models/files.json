@@ -224,14 +224,16 @@
     "url": "https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt",
     "type": "STQ, 4.0",
     "use": "Its maker: 96 to 128 GB of RAM, or one 96 GB card. Top-1 against BF16 87.36% (maker's check). Loads about 78.2 GiB.",
-    "gb": 149.9
+    "gb": 149.9,
+    "rest": "Q8_0 / BF16"
    },
    {
     "file": "Hy4.1-Flash-STQ-3.500bpw-exp.basalt",
     "url": "https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt",
     "type": "STQ, 3.5",
     "use": "Its maker: 96 GB of RAM, or one 96 GB card. Top-1 against BF16 86.32% (maker's check). Loads about 69.5 GiB.",
-    "gb": 140.6
+    "gb": 140.6,
+    "rest": "Q8_0 / BF16"
    },
    {
     "file": "Hy4.1-Flash-STQ-3.000bpw-exp.basalt",
@@ -244,7 +246,8 @@
      "read": 4338,
      "engine": "dolerite",
      "hardware": "RTX 5090, 96 GB RAM"
-    }
+    },
+    "rest": "Q8_0 / BF16"
    },
    {
     "file": "Hy4.1-flash-NVFP4.basalt",
@@ -393,7 +396,7 @@
     "type": "MXFP4",
     "rest": "MXFP8",
     "gb": 241.1,
-    "use": "The release's values; the file is about 224.5 GiB without images. Converts, not run."
+    "use": "The release's values, without images. Converts, not run."
    },
    {
     "file": "Other GGUF types",
