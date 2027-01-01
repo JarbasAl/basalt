@@ -1,5 +1,6 @@
 // src/models/gqamoe/pack.cpp - reads the gqamoe pack's meta section into a Pack.
 #include "models/gqamoe/pack.hpp"
+#include "models/gqamoe/kernels/indexer.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name, for what a pack's experts are
 #include "models/gqamoe/kernels/sparse_attn.hpp"
@@ -154,10 +155,11 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         g.idx_block = (int) at("indexer.block_size");
         g.idx_top_k = (int) at("indexer.top_k");
         if (!missing.empty() || g.idx_dim != 256 || g.idx_block != 8 || g.idx_rope <= 0 || g.idx_rope % 2 || g.idx_rope > 256 ||
-            g.idx_top_k <= 0 || g.full.n_head_kv <= 0 || g.idx_heads % g.full.n_head_kv || g.full.n_head != 16 * g.full.n_head_kv ||
+            g.idx_top_k <= 0 || g.full.n_head_kv <= 0 || g.idx_heads % g.full.n_head_kv || g.idx_heads / g.full.n_head_kv > kMaxGroupHeads ||
+            g.full.n_head != 16 * g.full.n_head_kv ||
             g.head_dim != 192) {
             err = path + ": the sparse indexer takes keys of 256, blocks of 8, 16 query heads of 192 values a KV head and "
-                         "indexer heads that divide among the KV heads";
+                         "indexer heads that divide among the KV heads, at most 16 each";
             return false;
         }
     }

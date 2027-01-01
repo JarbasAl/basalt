@@ -84,9 +84,15 @@ class GqaMoe(Arch):
             need.append("rope_freqs.weight")
         dense = int(kv.get(self.prefix + "leading_dense_block_count", 0))
         exps = tuple(f"ffn_{r}_exps.weight" for r in self.expert_roles)
+        # attn_ssmax_s marks Step 5, whose full layers all have the indexer: without this a file that lost it would
+        # convert to a model that attends to everything
+        indexed = any(n.endswith(".attn_ssmax_s") for n in self.present)
+        kinds = self.layer_kinds(kv)
         for l in range(self.stack(kv)):
-            is_dense = l < dense or f"blk.{l}.ffn_up.weight" in self.present
+            is_dense = l < dense or any(f"blk.{l}.{s}" in self.present for s in self.dense_tensors)
             layer = self.attn_tensors + (self.dense_tensors if is_dense else self.moe_tensors + exps)
+            if indexed and kinds[l:l + 1] == "F":
+                layer += INDEXER_TENSORS
             need += [f"blk.{l}.{s}" for s in layer]
         return need
 
