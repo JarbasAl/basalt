@@ -28,9 +28,13 @@ TEMPLATE = "{% for m in messages %}<_user>{{ m.content }}{% endfor %}{% if add_g
 
 
 def serve(basalt: str, pack: Path, env: dict, log: Path) -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    for port in range(18700, 19000):   # the first free one
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                break
+            except OSError:
+                continue
     url = f"http://127.0.0.1:{port}"
     with log.open("w") as out:
         server = subprocess.Popen([sys.executable, "-m", "serve.server", "--model", str(pack), "--engine-bin", basalt,
