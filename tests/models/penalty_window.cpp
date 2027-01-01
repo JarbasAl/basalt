@@ -148,6 +148,12 @@ int main(int argc, char** argv) {
     const model::Result redrawn = s.resample_row(3, allow.data(), nullptr, again);
     require(redrawn.ok(), "resample_row: " + redrawn.message);
     line("redraw", {again});
+    // the count penalties without the repeat one, which alone would keep every counted token from winning
+    kernels::SamplerParams counts = greedy;
+    counts.penalty_repeat = 1.0f;
+    counts.penalty_freq = 0.2f;
+    counts.penalty_present = 0.3f;
+    line("counts", pass(counts, true));
     line("greedy_last", pass(greedy, false));
     line("sampled", pass(sampled, true));
     line("sampled_last", pass(sampled, false));

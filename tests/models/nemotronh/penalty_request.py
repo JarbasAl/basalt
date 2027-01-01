@@ -1,5 +1,5 @@
 """A window that counts penalties draws what the penalty rule over its history gives: greedy and seeded, every row and
-the last alone, a row drawn again, and the same seeded draws one row at a time.
+the last alone, a row drawn again without its pick, and the same seeded draws one row at a time.
 
     python3 penalty_request.py BUILD/penalty_window [PACK]
 
@@ -24,12 +24,15 @@ except ImportError as e:
 
 ROOT = Path(__file__).resolve().parents[3]
 LAST_N, REPEAT, FREQ, PRESENT = 12, 2.0, 0.05, 0.1   # as penalty_window.cpp asks
+COUNT_FREQ, COUNT_PRESENT = 0.2, 0.3                  # its pass without the repeat penalty
+TOP_K = 8                                             # of its sampled draws
 
 
-def penalised(row: np.ndarray, history: list[int]) -> np.ndarray:
+def penalised(row: np.ndarray, history: list[int], repeat: float = REPEAT, freq: float = FREQ,
+              present: float = PRESENT) -> np.ndarray:
     """llama.cpp's repetition, frequency and presence penalties over the last LAST_N tokens."""
     count = np.bincount(history[-LAST_N:], minlength=len(row))[:len(row)]
-    seen = np.where(row <= 0, row * REPEAT, row / REPEAT) - count * FREQ - PRESENT
+    seen = np.where(row <= 0, row * repeat, row / repeat) - count * freq - present
     return np.where(count > 0, seen, row)
 
 
@@ -46,15 +49,27 @@ def check(window_bin: str, pack: Path, out: Path) -> int:
     # of the best score is the best
     near = [0.02 * float(rows[t].std()) for t in range(len(window))]
     moved = sum(int(scores[t].argmax()) != int(rows[t].argmax()) for t in range(len(window)))
-    wrong = [t for t, pick in enumerate(said["greedy"]) if scores[t][pick] < scores[t].max() - near[t]]
+    def off_rule(picks, want: list[np.ndarray]) -> list[int]:
+        return [t for t, pick in enumerate(picks) if want[t][pick] < want[t].max() - near[t]]
+
+    def counting(freq: float, present: float) -> list[np.ndarray]:
+        return [penalised(rows[t], tail + window[:t + 1], 1.0, freq, present) for t in range(len(window))]
+
+    counts = counting(COUNT_FREQ, COUNT_PRESENT)
     redrawn = scores[3].copy()
     redrawn[said["greedy"][3]] = -np.inf
     cases = {
         "the history is longer than the penalty window": len(tail) > LAST_N,
         "a token repeats in the window": len(set(window)) < len(window),
         "the penalties move the picks": moved >= 3,
-        "greedy picks follow the rule": not wrong,
-        "a row drawn again follows the rule": scores[3][said["redraw"][0]] >= redrawn.max() - near[3],
+        "greedy picks follow the rule": not off_rule(said["greedy"], scores),
+        "the frequency penalty moves a pick": bool(off_rule([s.argmax() for s in counting(0.0, COUNT_PRESENT)], counts)),
+        "the presence penalty moves a pick": bool(off_rule([s.argmax() for s in counting(COUNT_FREQ, 0.0)], counts)),
+        "picks under the frequency and presence penalties follow the rule": not off_rule(said["counts"], counts),
+        "a row drawn again follows the rule": said["redraw"][0] != said["greedy"][3]
+        and scores[3][said["redraw"][0]] >= redrawn.max() - near[3],
+        "sampled picks are among the penalised row's likeliest": all(
+            (scores[t] > scores[t][p] + near[t]).sum() < TOP_K for t, p in enumerate(said["sampled"])),
         "the last row alone": said["greedy_last"] == said["greedy"][-1:] and said["sampled_last"] == said["sampled"][-1:],
         "seeded draws, a window and one row a pass": said["sampled"] == said["sampled_alone"],
         "no history is refused": said["bare"] == [1],

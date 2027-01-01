@@ -1,6 +1,7 @@
 // src/core/head_draws.cpp - a request's logit bias, the masked redraw of a row and the rows' log probabilities.
 #include "basalt/core/head_draws.hpp"
 
+#include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/logprobs.hpp"
 
 #include <vector>
@@ -79,7 +80,7 @@ bool HeadDraws::draw(const HeadRows& h, const model::DecodeRequest& r, int rows,
         cudaMemcpyAsync(picks.data(), d_pick, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, h.stream) != cudaSuccess ||
         (r.logits && cudaMemcpyAsync(r.logits, h.logits + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float),
                                      cudaMemcpyDeviceToHost, h.stream) != cudaSuccess) ||
-        cudaStreamSynchronize(h.stream) != cudaSuccess) {
+        window_sync::host_sync(h.stream) != cudaSuccess) {
         err = "the pick failed";
         return false;
     }
