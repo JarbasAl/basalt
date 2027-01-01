@@ -6,6 +6,7 @@
 // tokens (session_prompt.cpp), shorter ones in the decode's windows.
 #pragma once
 
+#include "basalt/core/head_draws.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/model/adapter.hpp"
@@ -162,14 +163,9 @@ private:
     float* rows_ = nullptr;          // [kMaxWindow][n_vocab]
     int logit_rows_ = 0;
     int32_t* pick_ = nullptr;
-    float* d_bias_ = nullptr;
-    float* d_resample_bias_ = nullptr;
-    uint32_t* d_mask_ = nullptr;
     float* lp_ = nullptr;
     int32_t* lp_pick_ = nullptr;
-    std::vector<float> host_bias_;
-    bool bias_on_ = false;
-    uint64_t draws_ = 0;
+    core::HeadDraws head_;            // the bias, and the draws on the last window\'s rows
     kernels::SamplerParams sampling_{};
     bool ran_ = false;
     // Window sizes a pass has run: their kernels are loaded, so a later one may queue layers behind the join word.

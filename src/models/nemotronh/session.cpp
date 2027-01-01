@@ -65,6 +65,12 @@ uint64_t window_scratch_bytes(const Geometry& g, int T) {
 NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model_(model), g_(model.geo()) {
     const Geometry& g = g_;
     n_vocab_ = g.n_vocab;
+    head_.init(n_vocab_, [this](size_t bytes) {   // freed with the window's scratch
+        void* p = nullptr;
+        if (cudaMalloc(&p, bytes) != cudaSuccess) (void) cudaGetLastError();
+        else s_->blocks.push_back(p);
+        return p;
+    });
     context_ = (uint64_t) model.context();
     if (g.ssm_state % 32 || g.ssm_state > 1024 || g.ssm_head_dim() * (g.ssm_state / 32) > 1024) {
         err = "nemotronh: the scan takes a state of whole 32-column runs and at most 1024 threads a head; this pack has " +
@@ -282,7 +288,7 @@ NemotronSession::~NemotronSession() {
     if (s_)
         for (void* p : s_->blocks) cudaFree(p);
     for (void* p : {(void*) ssm_state_, (void*) conv_hist_, (void*) kv_k_, (void*) kv_v_, dq8_, x_q8_, ex_scr_, plan_dev_[0], plan_dev_[1],
-                    (void*) pick_, (void*) d_bias_, (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_, (void*) lp_pick_})
+                    (void*) pick_, (void*) lp_, (void*) lp_pick_})
         if (p) cudaFree(p);
     if (h_ids_) cudaFreeHost(h_ids_);
     if (h_x_) cudaFreeHost(h_x_);
@@ -842,8 +848,7 @@ void NemotronSession::drop_draft(int64_t pos) {
 
 model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "nemotronh: an empty decode window"};
-    if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::Refused, "nemotronh: repetition penalties need the window's token history, which this session does not keep"};
+    if (std::string why = core::penalty_refusal(r); !why.empty()) return {model::Status::Refused, why};
     const int rows = r.row_tokens ? r.n_tokens : 1;
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "nemotronh: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
@@ -865,45 +870,7 @@ model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
         last_tokens_.assign(r.tokens, r.tokens + r.n_tokens);
         snap_valid_ = r.n_tokens >= 2;
     }
-    std::vector<int32_t> picks((size_t) rows, -1);
-    const bool sampled = r.sampling && !r.sampling->greedy;
-    sampling_ = r.sampling ? *r.sampling : kernels::SamplerParams{};
-    if (!sampled) sampling_.greedy = true;
-    if (sampled) {
-        kernels::SamplerParams sp = *r.sampling;
-        sp.counter = draws_++;
-        sp.logit_bias = bias_on_ ? d_bias_ : nullptr;
-        kernels::sample_tokens(rows_, rows, n_vocab_, nullptr, 0, sp, pick_, stream_);
-        if (cudaGetLastError() != cudaSuccess ||
-            cudaMemcpyAsync(picks.data(), pick_, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_) != cudaSuccess ||
-            core::window_sync::host_sync(stream_) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: the sampled pick failed"};
-        if (r.logits &&
-            cudaMemcpy(r.logits, rows_ + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: the logits copy failed"};
-    } else {
-        std::vector<float> host((size_t) rows * n_vocab_);
-        if (cudaStreamSynchronize(stream_) != cudaSuccess ||
-            cudaMemcpy(host.data(), rows_, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "nemotronh: the logits copy failed"};
-        if (r.logits) std::memcpy(r.logits, host.data() + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float));
-        for (int i = 0; i < rows; ++i) {
-            const float* lg = host.data() + (size_t) i * n_vocab_;
-            int best = 0;
-            float best_v = lg[0] + (bias_on_ ? host_bias_[0] : 0.0f);
-            for (int v = 1; v < n_vocab_; ++v) {
-                const float b = lg[v] + (bias_on_ ? host_bias_[(size_t) v] : 0.0f);
-                if (b > best_v) {
-                    best_v = b;
-                    best = v;
-                }
-            }
-            picks[(size_t) i] = best;
-        }
-    }
-    if (r.row_tokens)
-        for (int i = 0; i < rows; ++i) r.row_tokens[i] = picks[(size_t) i];
-    if (r.next_token) *r.next_token = picks[(size_t) rows - 1];
+    if (!head_.draw({rows_, stream_}, r, rows, kMaxWindow, sampling_, pick_, err)) return {model::Status::Error, "nemotronh: " + err};
     return {};
 }
 

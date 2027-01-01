@@ -6,7 +6,7 @@ add_library(model_gqamoe STATIC src/models/gqamoe/adapter.cpp src/models/gqamoe/
                                 src/models/gqamoe/kernels/ops.cu src/models/gqamoe/kernels/indexer.cu
                                 src/models/gqamoe/kernels/sparse_attn.cu)
 target_include_directories(model_gqamoe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories} ${CMAKE_CURRENT_SOURCE_DIR}/src/program/tokenizer)
-target_link_libraries(model_gqamoe PUBLIC model tokenizer core kernels expert_tier expert_prompt mmq window_gemm ${_gpu_runtime_target} warnings)
+target_link_libraries(model_gqamoe PUBLIC model tokenizer core kernels session_core expert_tier expert_prompt mmq window_gemm ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the model's own kernels and the given-frequency rotation against references (GPU)
   add_executable(gqamoe_ops_parity tests/models/gqamoe/ops_parity.cpp)
@@ -25,7 +25,7 @@ if(BUILD_TESTING)
                             $<TARGET_FILE:gqamoe_logits>)
     basalt_gpu_test(NAME gqamoe_penalty_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/penalty_request.py
-                            $<TARGET_FILE:basalt>)
+                            $<TARGET_FILE:penalty_window>)
     basalt_gpu_test(NAME gqamoe_sparse_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/sparse_request.py
                             $<TARGET_FILE:gqamoe_logits>)

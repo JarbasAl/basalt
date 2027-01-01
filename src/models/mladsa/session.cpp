@@ -56,6 +56,12 @@ bool shape_is(const DevTensor& w, int K, uint64_t rows) {
 MlaDsaSession::MlaDsaSession(MlaDsaModel& model, std::string& err) : model_(model), g_(model.geo()) {
     const Geometry& g = g_;
     n_vocab_ = g.n_vocab;
+    head_.init(n_vocab_, [this](size_t bytes) {   // freed with the window's scratch
+        void* p = nullptr;
+        if (cudaMalloc(&p, bytes) != cudaSuccess) (void) cudaGetLastError();
+        else s_.blocks.push_back(p);
+        return p;
+    });
     context_ = (uint64_t) model.context();
     // llama.cpp's YaRN arguments: the rotation's magnitude comes out at 1, and the temperature goes into the scores
     kernels::RopeScaling rs;
@@ -226,8 +232,8 @@ MlaDsaSession::~MlaDsaSession() {
     for (Scratch* sc : {&s_, &ws_})
         for (void* q : sc->blocks) cudaFree(q);
     for (void* q : mmq_pad_) cudaFree(q);
-    for (void* q : {(void*) latent_, (void*) keys_, dq8_, x_q8_, ex_scr_, plan_dev_[0], plan_dev_[1], (void*) d_bias_,
-                    (void*) d_resample_bias_, (void*) d_mask_, (void*) lp_, (void*) lp_pick_})
+    for (void* q : {(void*) latent_, (void*) keys_, dq8_, x_q8_, ex_scr_, plan_dev_[0], plan_dev_[1], 
+                    (void*) lp_, (void*) lp_pick_})
         if (q) cudaFree(q);
     for (void* q : {(void*) h_ids_, (void*) h_x_, h_join_, (void*) h_sids_})
         if (q) cudaFreeHost(q);
@@ -625,52 +631,13 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
 
 model::Result MlaDsaSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "mladsa: an empty decode window"};
-    if (r.sampling && r.sampling->penalty_last_n > 0)
-        return {model::Status::Refused, "mladsa: repetition penalties need the window's token history, which this session does not keep"};
+    if (std::string why = core::penalty_refusal(r); !why.empty()) return {model::Status::Refused, why};
     if (r.n_tokens > kMaxWindow)
         return {model::Status::Refused, "mladsa: a window of " + std::to_string(r.n_tokens) + " rows; at most " + std::to_string(kMaxWindow)};
     const int rows = r.row_tokens ? r.n_tokens : 1;
     std::string err;
     if (!run(r.tokens, r.n_tokens, r.pos, rows, err)) return {model::Status::Error, err};
-    std::vector<int32_t> picks((size_t) rows, -1);
-    const bool sampled = r.sampling && !r.sampling->greedy;
-    sampling_ = r.sampling ? *r.sampling : kernels::SamplerParams{};
-    if (!sampled) sampling_.greedy = true;
-    if (sampled) {
-        kernels::SamplerParams sp = *r.sampling;
-        sp.counter = draws_++;
-        sp.logit_bias = bias_on_ ? d_bias_ : nullptr;
-        kernels::sample_tokens(rows_, rows, n_vocab_, nullptr, 0, sp, pick_, stream_);
-        if (cudaGetLastError() != cudaSuccess ||
-            cudaMemcpyAsync(picks.data(), pick_, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_) != cudaSuccess ||
-            core::window_sync::host_sync(stream_) != cudaSuccess)
-            return {model::Status::Error, "mladsa: the sampled pick failed"};
-        if (r.logits &&
-            cudaMemcpy(r.logits, rows_ + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "mladsa: the logits copy failed"};
-    } else {
-        std::vector<float> host((size_t) rows * n_vocab_);
-        if (cudaStreamSynchronize(stream_) != cudaSuccess ||
-            cudaMemcpy(host.data(), rows_, host.size() * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-            return {model::Status::Error, "mladsa: the logits copy failed"};
-        if (r.logits) std::memcpy(r.logits, host.data() + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float));
-        for (int i = 0; i < rows; ++i) {
-            const float* lg = host.data() + (size_t) i * n_vocab_;
-            int best = 0;
-            float best_v = lg[0] + (bias_on_ ? host_bias_[0] : 0.0f);
-            for (int v = 1; v < n_vocab_; ++v) {
-                const float b = lg[v] + (bias_on_ ? host_bias_[(size_t) v] : 0.0f);
-                if (b > best_v) {
-                    best_v = b;
-                    best = v;
-                }
-            }
-            picks[(size_t) i] = best;
-        }
-    }
-    if (r.row_tokens)
-        for (int i = 0; i < rows; ++i) r.row_tokens[i] = picks[(size_t) i];
-    if (r.next_token) *r.next_token = picks[(size_t) rows - 1];
+    if (!head_.draw({rows_, stream_}, r, rows, kMaxWindow, sampling_, pick_, err)) return {model::Status::Error, "mladsa: " + err};
     return {};
 }
 

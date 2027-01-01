@@ -81,7 +81,8 @@ class Quantizer:
         return out.tobytes()
 
 
-def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=None, arch="deepseek32") -> Path:
+def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=None, arch="deepseek32",
+          penalty_repeat=None) -> Path:
     rng = np.random.default_rng(seed)
     quant = Quantizer(ggml_lib)
     g = GGUFWriter()
@@ -108,6 +109,8 @@ def build(out, weights="F32", experts="Q8_0", ggml_lib=None, seed=7, template=No
     g.add("general.architecture", arch)
     g.add("general.name", "Tiny MLA-DSA")
     g.add("general.license", "mit")
+    if penalty_repeat is not None:   # the model's own sampling default, as a release states it
+        g.add("general.sampling.penalty_repeat", penalty_repeat, "f32")
     for key, value in (("block_count", n_layers), ("context_length", 4096), ("embedding_length", E),
                        ("feed_forward_length", FF), ("attention.head_count", HEADS), ("attention.head_count_kv", 1),
                        ("expert_count", N_EXPERT), ("expert_used_count", TOP_K), ("expert_shared_count", 1),

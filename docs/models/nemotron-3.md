@@ -64,8 +64,7 @@ caches and the window scratch stay on the main card.
   without `--spec`: the block's experts then take no VRAM.
 - The Mamba-2 state only moves forward, so the session keeps no checkpoints: a request that does not continue the
   last one reads its prompt from the start. Parking a conversation and the prompt cache do not apply.
-- Repetition penalties are refused (the session keeps no token history); temperature, top-k, top-p, min-p, logit
-  bias and grammars work.
+- Temperature, top-k, top-p, min-p, the repetition, presence and frequency penalties, logit bias and grammars work.
 
 ## Chat
 

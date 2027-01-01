@@ -192,6 +192,54 @@ int main(int argc, char** argv) {
     need(s.resample_row(0, mask.data(), nullptr, only), "resample_row");
     check(only == 35, "a masked redraw takes the one token allowed");
 
+    // a greedy window with penalties takes each row's largest logit under the penalty rule, computed here, over the
+    // last kLast tokens before the row
+    {
+        constexpr int kRows = 4, kLast = 12;
+        std::vector<int32_t> window = {tokens[(size_t) half], tokens[(size_t) half + 1], tokens[(size_t) half], tokens[(size_t) half]};
+        std::vector<float> raw((size_t) kRows * vocab);
+        prefill(0, half);
+        std::vector<int32_t> seen(tokens.begin(), tokens.begin() + half);
+        for (int t = 0; t < kRows; ++t) {
+            model::DecodeRequest r;
+            int32_t next = -1;
+            float* l = &raw[(size_t) t * vocab];
+            r.tokens = &window[(size_t) t], r.n_tokens = 1, r.pos = half + t, r.next_token = &next, r.logits = l;
+            need(s.decode_window(r), "unpenalised row " + std::to_string(t));
+            seen[(size_t) (half - kRows + t)] = next;   // each row's likeliest token stands inside the penalty window
+        }
+        std::vector<int32_t> history((size_t) kRows * kLast);
+        kernels::penalty_rows(seen.data(), half, window.data(), kRows, kLast, history.data());
+        kernels::SamplerParams pen;
+        pen.greedy = true, pen.penalty_last_n = kLast, pen.penalty_repeat = 2.0f, pen.penalty_freq = 0.05f,
+        pen.penalty_present = 0.1f;
+        std::vector<int32_t> picks((size_t) kRows, -1), expected;
+        int moved = 0;
+        std::vector<int32_t> before = seen;
+        for (int t = 0; t < kRows; ++t) {
+            before.push_back(window[(size_t) t]);
+            std::vector<int> count((size_t) vocab, 0);
+            for (size_t i = before.size() - kLast; i < before.size(); ++i) ++count[(size_t) before[i]];
+            const float* l = &raw[(size_t) t * vocab];
+            std::vector<float> q(l, l + vocab);
+            for (int v = 0; v < vocab; ++v) {
+                if (!count[(size_t) v]) continue;
+                q[(size_t) v] = q[(size_t) v] > 0 ? q[(size_t) v] / 2.0f : q[(size_t) v] * 2.0f;
+                q[(size_t) v] -= 0.05f * (float) count[(size_t) v] + 0.1f;
+            }
+            expected.push_back((int32_t) (std::max_element(q.begin(), q.end()) - q.begin()));
+            moved += expected.back() != (int32_t) (std::max_element(l, l + vocab) - l);
+        }
+        check(moved > 0, "the penalties move at least one row's pick");
+        prefill(0, half);
+        model::DecodeRequest r;
+        r.tokens = window.data(), r.n_tokens = kRows, r.pos = half, r.row_tokens = picks.data(), r.sampling = &pen;
+        check(!s.decode_window(r).ok(), "a window that counts penalties without a history is refused");
+        r.history = history.data(), r.history_len = kLast;
+        need(s.decode_window(r), "penalised window");
+        check(picks == expected, "each row of a penalised window takes the rule's pick");
+    }
+
     // one row at a time, capture off and on: the same bits for every token, through a cache reset and a loop change
     {
         models::dory2::Dory2Model& dm = *dynamic_cast<models::dory2::Dory2Model*>(started.model.get());
