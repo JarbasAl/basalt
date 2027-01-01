@@ -100,7 +100,9 @@ __global__ void __launch_bounds__(128, HD == 128 ? 3 : (NTL == 2 ? 2 : 1))
     // a sparse launch's row counts come from the kernel before
     if constexpr (std::is_same_v<SegView, SparseSegs>) pdl_wait();
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31, g = lane >> 2, c = lane & 3;
-    const int kvh = blockIdx.y, gx = gridDim.x, G = n_head / n_kv;
+    const int kvh = blockIdx.y, G = n_head / n_kv;
+    int gx = gridDim.x;
+    if constexpr (NTL == 1) gx = seg_splits(segs, gx);   // (two-tile launches run every split)
     const int* tile0 = seg_tile0(segs);
     const int* rows0 = seg_row0(segs);
     const int sk = seg_of(tile0, seg_n(segs), (int) blockIdx.z), row0 = rows0[sk], T = rows0[sk + 1] - row0;
@@ -595,7 +597,8 @@ bool ensure_decode_dyn_smem(size_t smem) {
 // n_chunks a segment's rows are the same in a launch of any segments.
 template <int HD>
 void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scratch, int n_chunks, float* out, cudaStream_t s,
-                 const float* gate_q = nullptr, uint16_t* gated16 = nullptr, bool wide = false) {
+                 const float* gate_q = nullptr, uint16_t* gated16 = nullptr, bool wide = false, bool fold = false,
+                 int live_chunks = 0) {
     check_prior("gqa decode attention");
     const float scale = 1.4426950408889634f / sqrtf((float) HD);
     const int gx = decode_splits(wide ? std::max(1, n_chunks / 4) : n_chunks);
@@ -621,7 +624,10 @@ void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scr
         const int tiles = ((segs.row0[k + 1] - segs.row0[k]) * (n_head / n_kv) + 15) / 16;
         segs.tile0[k + 1] = segs.tile0[k] + (tiles + ntl - 1) / ntl;
     }
-    const dim3 grid((unsigned) gx, (unsigned) n_kv, (unsigned) segs.tile0[segs.n]);
+    // chunk c is split c % gx's: with every cell under live_chunks chunks the later splits have no work
+    const int live = live_chunks > 0 && ntl == 1 ? std::min(gx, live_chunks) : gx;
+    segs.splits = live < gx ? gx : 0;
+    const dim3 grid((unsigned) live, (unsigned) n_kv, (unsigned) segs.tile0[segs.n]);
     const size_t dyn_smem = ntl == 2 ? smem2 : 0;
     const auto run = [&](auto kernel) {
         launch_pdl(kernel, grid, dim3(128), dyn_smem, s, q, n_head, n_kv, segs, n_chunks, scale, scratch);
@@ -646,8 +652,13 @@ void launch_segs(const float* q, int n_head, int n_kv, DecSegs& segs, float* scr
         }
     }
     check("gqa decode attention");
-    launch_pdl(decode_merge_kernel<HD, DecSegs>, dim3((unsigned) n_head, (unsigned) segs.row0[segs.n]), dim3(HD), 0, s,
-               (const float*) scratch, n_head, gx, out, gate_q, gated16, segs);
+    if (fold) {
+        launch_pdl(decode_merge_kernel<HD, DecSegs, true>, dim3((unsigned) n_head, (unsigned) segs.row0[segs.n]), dim3(HD), 0, s,
+                   (const float*) scratch, n_head, gx, out, gate_q, gated16, segs);
+    } else {
+        launch_pdl(decode_merge_kernel<HD, DecSegs>, dim3((unsigned) n_head, (unsigned) segs.row0[segs.n]), dim3(HD), 0, s,
+                   (const float*) scratch, n_head, gx, out, gate_q, gated16, segs);
+    }
     check("gqa decode attention/merge");
 }
 

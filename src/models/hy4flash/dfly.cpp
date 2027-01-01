@@ -368,7 +368,10 @@ std::unique_ptr<DflyRunner> DflyRunner::create(const Env& env, std::string& err)
     p.meta_d = (int32_t*) p.dev(kDflyMaxLayers * 16, ok);
     const size_t attw = mla_attend_work_bytes((int) H, env.sel_cap + kDflyMaxDrafts, kDflyMaxDrafts);
     p.attw = p.dev((attw + 3) / 4, ok);
-    if (ok) cudaMemset(p.attw, 0, attw);
+    if (ok) {   // cleared before the slot's stream reads it
+        cudaMemset(p.attw, 0, attw);
+        cudaStreamSynchronize(nullptr);
+    }
     p.cat = p.dev(2 * E, ok); p.fused = p.dev(E, ok); p.emb0 = p.dev(E, ok);
     p.hg = p.dev(d.hc_ffn, ok); p.hu = p.dev(d.hc_ffn, ok); p.hh = p.dev(d.hc_ffn, ok);
     p.hcout = p.dev(E + d.lc_rank, ok);

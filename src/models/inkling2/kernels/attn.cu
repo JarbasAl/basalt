@@ -230,6 +230,7 @@ void attention_decode_int8_test_set_slices(int slices) {
     MmaDevice& d = mma_devices[dev];
     d.slices = slices;
     check_mma_probe(cudaMemcpyToSymbol(c_slices, &d.slices, sizeof(int)));
+    check_mma_probe(cudaStreamSynchronize(nullptr));   // a non-blocking stream's next launch reads it
 }
 
 void attention_window(const AttnPrep& pa, const AttnArgs& a, int rows, int64_t max_keys, void* scratch, void* stream) {
