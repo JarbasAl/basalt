@@ -1,26 +1,6 @@
-"""Shared matplotlib style for docs plots. Copy this file into docs/img/ of a repo.
+"""Matplotlib style of the docs figures.
 
-    from plot_style import save
-
-    def draw(fig, theme, data):
-        ax = fig.subplots()
-        ax.barh(list(data), list(data.values()), color=theme["series"][0])
-        ax.set_xlabel("PER (%)")
-
-    save("docs/img/per-by-language", draw, per)   # writes .json and .png
-
-save() writes the data to <stem>.json, then calls draw once with the light theme and writes <stem>.png.
-A figure check compares the JSON with a fresh read, because the PNG bytes move
-between matplotlib versions. With DOCS_FIGURES_DATA_ONLY set, only the JSON is
-written, and matplotlib is not needed. Embed the figure with:
-
-    ![<the main result, in words>](img/per-by-language.png)
-
-Each figure is one PNG on a white background. There is no dark variant and no SVG.
-
-The categorical order is fixed: series 1 takes theme["series"][0], and so on.
-Fold a ninth series into "Other". Colours come from the reference palette of the
-dataviz skill; the steps are validated for colour-vision deficiency.
+save() writes <stem>.json and <stem>.png. With DOCS_FIGURES_DATA_ONLY set it writes the JSON only.
 """
 import json
 import os

@@ -28,6 +28,11 @@ Builds: Dolerite development builds; models that Dolerite takes unchanged from B
 
 Dolerite writes faster in 21 of 27 rows and reads faster in 24 of 27 rows. llama.cpp is faster in the others.
 
+| Rows | Count | Dolerite writes faster | Dolerite reads faster |
+| :--- | ---: | ---: | ---: |
+| Same file type in both columns | 18 | 16 | 18 |
+| Other rows | 9 | 5 | 6 |
+
 | Model | Bits | Dolerite file | Dolerite write | Dolerite read | llama.cpp file | llama.cpp write | llama.cpp read |
 | :--- | ---: | :--- | ---: | ---: | :--- | ---: | ---: |
 | Qwen4-35B | 4 | NVFP4 | 661.1 | 30,595 | Q4_K_M | 281.0 | 13,117 |

@@ -9,12 +9,23 @@ import sys
 
 from plot_speed import RESULT, ROOT, TITLES, figure_data
 
-PAGES = ("README.md", "docs/index.md", "docs/benchmarks.md")
+# each page and the figures it must show
+PAGES = {"README.md": ("write",), "docs/index.md": ("write",), "docs/benchmarks.md": ("write", "read")}
+TABLE_PAGE = "docs/benchmarks.md"
 BEGIN, END = "<!-- speed-table:begin -->", "<!-- speed-table:end -->"
 
 
 def faster(rows, metric):
     return sum(r["dolerite"][metric] > r["llama_cpp"][metric] for r in rows)
+
+
+def by_file_type(rows):
+    same = [r for r in rows if r["dolerite"]["file"] == r["llama_cpp"]["file"]]
+    other = [r for r in rows if r["dolerite"]["file"] != r["llama_cpp"]["file"]]
+    out = ["| Rows | Count | Dolerite writes faster | Dolerite reads faster |", "| :--- | ---: | ---: | ---: |"]
+    for name, group in (("Same file type in both columns", same), ("Other rows", other)):
+        out.append(f"| {name} | {len(group)} | {faster(group, 'write')} | {faster(group, 'read')} |")
+    return out
 
 
 def table(result):
@@ -23,6 +34,7 @@ def table(result):
            f"Method: {result['method']}", "", f"Builds: {result['builds']}.", "",
            f"Dolerite writes faster in {faster(rows, 'write')} of {len(rows)} rows and reads faster in "
            f"{faster(rows, 'read')} of {len(rows)} rows. llama.cpp is faster in the others.", "",
+           *by_file_type(rows), "",
            "| Model | Bits | Dolerite file | Dolerite write | Dolerite read | llama.cpp file | llama.cpp write | llama.cpp read |",
            "| :--- | ---: | :--- | ---: | ---: | :--- | ---: | ---: |"]
     for r in rows:
@@ -48,13 +60,24 @@ def render(text, result):
 
 
 def stale():
-    """The files that differ from the result file."""
+    """The files that differ from the result file, and the parts that are missing."""
     result = json.loads(RESULT.read_text(encoding="utf-8"))
-    bad = [p for p in PAGES if render((ROOT / p).read_text(encoding="utf-8"), result) != (ROOT / p).read_text(encoding="utf-8")]
+    bad = []
+    for page, metrics in PAGES.items():
+        text = (ROOT / page).read_text(encoding="utf-8")
+        if render(text, result) != text:
+            bad.append(page)
+        if page == TABLE_PAGE and not re.search(f"{BEGIN}.*?{END}", text, re.S):
+            bad.append(f"{page}: no table markers")
+        bad += [f"{page}: no {metric} figure" for metric in metrics
+                if not re.search(rf"!\[[^\]]*\]\((?:docs/)?img/speed-{metric}\.png\)", text)]
     for metric in TITLES:
-        path = ROOT / f"docs/img/speed-{metric}.json"
-        if json.loads(path.read_text(encoding="utf-8")) != figure_data(metric):
-            bad.append(str(path.relative_to(ROOT)))
+        stem = ROOT / f"docs/img/speed-{metric}"
+        data = stem.with_suffix(".json")
+        if not data.is_file() or json.loads(data.read_text(encoding="utf-8")) != figure_data(metric):
+            bad.append(str(data.relative_to(ROOT)))
+        if not stem.with_suffix(".png").is_file():
+            bad.append(f"no {stem.relative_to(ROOT)}.png")
     return bad
 
 
