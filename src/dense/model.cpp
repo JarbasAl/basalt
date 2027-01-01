@@ -6,6 +6,7 @@
 #include "basalt/core/pooled_kv.hpp"
 #include "basalt/core/vmm.hpp"
 #include "internal.hpp"
+#include "tiered.hpp"
 
 #include "basalt/kernels/gdn_prompt.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
@@ -71,8 +72,10 @@ std::string Geometry::check() const {
         if (n_kv <= 0 || n_head % n_kv || n_head / n_kv > kernels::kGqaMaxGroup) return "attention head grouping not supported";
         if (rope.rot <= 0 || rope.rot > head_dim || rope.rot % 2 || rope.rot / 2 > 64) return "rotary width not supported";
     }
-    if (moe_experts > 0 && (moe_used <= 0 || moe_used > moe_experts || moe_used > 16 || moe_experts > 512 || moe_ff % 64 || n_embd % 64))
-        return "routed experts: used 1-16 of at most 512, widths in 64-value blocks";
+    if (moe_experts > 0 && (moe_used <= 0 || moe_used > moe_experts || moe_used > 16 || moe_experts > 512))
+        return "routed experts: used 1-16 of at most 512";
+    if (moe_experts > 0 && !kernels::moe::tile_shape_supported(n_embd, moe_ff))
+        return "routed experts " + std::to_string(n_embd) + " x " + std::to_string(moe_ff) + ": the kernels take 2048 x 512, 2048 x 256 and 3072 x 1024";
     if (gdn_layers() > 0) {
         if (!kernels::gdn_prompt_supported(gdn_state, gdn_k_heads, gdn_v_heads, gdn_conv)) return "GDN geometry not supported";
         if (!kernels::dec_gdn_rec_supported(n_embd)) return "GDN window kernel not built for this width";
@@ -266,7 +269,10 @@ model::SplitSpec split_spec(const Geometry& g, const Options& o, const BlockDraf
     return s;
 }
 
+Model::Model() = default;
+
 Model::~Model() {
+    tiered.reset();
     if (pre_stream) cudaStreamDestroy(pre_stream);
     if (clear_stream) cudaStreamDestroy(clear_stream);
     if (pre_in) cudaEventDestroy(pre_in);
@@ -816,6 +822,20 @@ ModelPtr make_model(const Geometry& g, const Weights& w, const Options& o, std::
         return nullptr;
     }
     return m;
+}
+
+bool open_expert_tier(Model& m, core::ExpertTierSpec spec, core::LoadPlan& reads, std::string& err) {
+    const core::OnDevice on(m.dev);
+    if (!m.ensure_chunk(err)) return false;   // the prompt workspaces before the tier takes what is left
+    auto t = std::make_unique<TieredExperts>();
+    if (!t->open(m, std::move(spec), reads, err)) return false;
+    m.tiered = std::move(t);
+    return true;
+}
+
+bool attach_expert_tier(Model& m, std::string& err) {
+    const core::OnDevice on(m.dev);
+    return m.tiered->attach(err);
 }
 
 void destroy(Model* m) { delete m; }
