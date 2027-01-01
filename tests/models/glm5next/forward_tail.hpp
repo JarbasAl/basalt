@@ -1,4 +1,5 @@
-// tests/models/glm5next/forward_tail.hpp - forward_test.cpp's checks of the indexer's tail and the shared experts' clamp.
+// tests/models/glm5next/forward_tail.hpp - forward_test.cpp's checks of the indexer's tail, the shared experts'
+// clamp and the session's bounds.
 // Included inside its anonymous namespace, after make_pack, check and decode_rows.
 #pragma once
 
@@ -43,4 +44,31 @@ void tail_and_clamp_checks(const std::vector<int32_t>& one) {
             check(a != c, "the shared experts' clamp is reached, so the line above says something");
         }
     }
+}
+
+// a window past the cache is refused, and an empty one is refused
+void bounds_checks(basalt::model::ModelSession& sess, const std::vector<int32_t>& one, int vocab) {
+    basalt::model::DecodeRequest dr;
+    dr.tokens = one.data();
+    dr.n_tokens = 1;
+    dr.pos = (int64_t) sess.context();
+    check(!sess.decode_window(dr).ok(), "a window past the cache is refused");
+    dr.pos = 0;
+    dr.n_tokens = 0;
+    check(!sess.decode_window(dr).ok(), "an empty window is refused");
+    // an id outside the pack's vocab cannot address an embedding row
+    const std::vector<int32_t> bad = {vocab};
+    dr.tokens = bad.data();
+    dr.n_tokens = 1;
+    check(!sess.decode_window(dr).ok(), "a token id outside the vocab is refused");
+    // penalties without a token history: the window is Refused, and the session still runs the same window without them
+    basalt::kernels::SamplerParams penalised;
+    penalised.greedy = true;
+    penalised.penalty_last_n = 64;
+    penalised.penalty_freq = 0.1f;
+    dr.tokens = one.data();
+    dr.sampling = &penalised;
+    check(sess.decode_window(dr).status == basalt::model::Status::Refused, "a window with a penalty is refused");
+    dr.sampling = nullptr;
+    check(sess.decode_window(dr).ok(), "the session runs the same window without the penalty");
 }

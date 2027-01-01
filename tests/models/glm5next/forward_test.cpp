@@ -118,7 +118,7 @@ int argmax(const std::vector<float>& v) {
 }
 
 
-#include "forward_tail.hpp"   // tail_and_clamp_checks, over the helpers above
+#include "forward_tail.hpp"   // tail_and_clamp_checks and bounds_checks, over the helpers above
 
 }  // namespace
 
@@ -624,32 +624,7 @@ int main() {
         }
     }
 
-    // --- bounds: a window past the cache is refused, and an empty one is refused
-    {
-        basalt::model::DecodeRequest dr;
-        dr.tokens = one.data();
-        dr.n_tokens = 1;
-        dr.pos = (int64_t) sess->context();
-        check(!sess->decode_window(dr).ok(), "a window past the cache is refused");
-        dr.pos = 0;
-        dr.n_tokens = 0;
-        check(!sess->decode_window(dr).ok(), "an empty window is refused");
-        // an id outside the pack's vocab cannot address an embedding row
-        const std::vector<int32_t> bad = {vocab};
-        dr.tokens = bad.data();
-        dr.n_tokens = 1;
-        check(!sess->decode_window(dr).ok(), "a token id outside the vocab is refused");
-        // penalties are not taken: the window is Refused, and the session still runs the same window without them
-        basalt::kernels::SamplerParams penalised;
-        penalised.greedy = true;
-        penalised.penalty_last_n = 64;
-        penalised.penalty_freq = 0.1f;
-        dr.tokens = one.data();
-        dr.sampling = &penalised;
-        check(sess->decode_window(dr).status == basalt::model::Status::Refused, "a window with a penalty is refused");
-        dr.sampling = nullptr;
-        check(sess->decode_window(dr).ok(), "the session runs the same window without the penalty");
-    }
+    bounds_checks(*sess, one, vocab);
 
     // --- the same tokens as one window and one token at a time, in both formats: a causal model cannot tell the two
     //     shapes apart, so what is left over is the kernels. Up to the narrow product's eight columns a window runs
