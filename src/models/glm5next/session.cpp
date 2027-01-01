@@ -52,6 +52,12 @@ GlmSession::GlmSession(GlmModel& model, const CacheDims& dims, uint64_t context,
         return;
     }
     if (!caches_.alloc(dims, context, n_seq, err)) return;
+    head_.init(n_vocab_, [this](size_t bytes) {   // freed with the session
+        void* p = nullptr;
+        if (cudaMalloc(&p, bytes) != cudaSuccess) (void) cudaGetLastError();
+        else head_blocks_.push_back(p);
+        return p;
+    });
     const size_t n_logits = (size_t) n_vocab_;
     const cudaError_t e_logits = cudaMalloc(reinterpret_cast<void**>(&logits_), n_logits * sizeof(float));
     if (e_logits != cudaSuccess) {
@@ -83,9 +89,7 @@ GlmSession::~GlmSession() {
     if (logits_) cudaFree(logits_);
     if (lp_) cudaFree(lp_);
     if (pick_) cudaFree(pick_);
-    if (d_bias_) cudaFree(d_bias_);
-    if (d_resample_bias_) cudaFree(d_resample_bias_);
-    if (d_mask_) cudaFree(d_mask_);
+    for (void* p : head_blocks_) cudaFree(p);
     if (stream_) cudaStreamDestroy(stream_);
     caches_.free();
 }
@@ -199,19 +203,8 @@ model::Result GlmSession::check_fits(int n_tokens) {
 /// The request's per-token biases. Null turns them off, which is what a request without `logit_bias` asks for - and
 /// the engine asks on every request, so this has to answer rather than refuse. A bias of -inf bans its token.
 model::Result GlmSession::set_logit_bias(const float* bias) {
-    bias_on_ = bias != nullptr;
-    if (!bias_on_) return {};
-    const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-    if (!d_bias_) {
-        void* v = nullptr;
-        if (cudaMalloc(&v, bytes) != cudaSuccess)
-            return {model::Status::Error, "glm5next: out of device memory for a logit bias"};
-        d_bias_ = (float*) v;
-    }
-    // on this session's stream: a plain cudaMemcpy does not order against it, so a draw could read the previous bias
-    if (cudaMemcpyAsync(d_bias_, bias, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-        return {model::Status::Error, "glm5next: the logit bias upload failed"};
-    host_bias_.assign(bias, bias + n_vocab_);
+    std::string err;
+    if (!head_.set_bias(bias, stream_, err)) return {model::Status::Error, "glm5next: " + err};
     return {};
 }
 
@@ -228,40 +221,9 @@ model::Result GlmSession::resample_row(int row, const uint32_t* allow_mask, cons
     if (row < 0 || row >= rows)
         return {model::Status::Error, "glm5next: row " + std::to_string(row) +
                                           " is outside the last window's " + std::to_string(rows) + " rows of logits"};
-    const float* src = rows == 1 ? logits_ : f->row_logits() + (size_t) row * n_vocab_;
-    if (allow_mask) {
-        const size_t bytes = (((size_t) n_vocab_ + 31u) / 32u) * sizeof(uint32_t);
-        if (!d_mask_) {
-            void* v = nullptr;
-            if (cudaMalloc(&v, bytes) != cudaSuccess)
-                return {model::Status::Error, "glm5next: out of device memory for a grammar mask"};
-            d_mask_ = (uint32_t*) v;
-        }
-        // on this session's stream, as set_logit_bias does: the draw below reads what this uploads
-        if (cudaMemcpyAsync(d_mask_, allow_mask, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-            return {model::Status::Error, "glm5next: the grammar mask upload failed"};
-    }
-    if (bias) {
-        const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-        if (!d_resample_bias_) {
-            void* v = nullptr;
-            if (cudaMalloc(&v, bytes) != cudaSuccess)
-                return {model::Status::Error, "glm5next: out of device memory for a resample bias"};
-            d_resample_bias_ = (float*) v;
-        }
-        if (cudaMemcpyAsync(d_resample_bias_, bias, bytes, cudaMemcpyHostToDevice, stream_) != cudaSuccess)
-            return {model::Status::Error, "glm5next: the resample bias upload failed"};
-    }
-    kernels::SamplerParams sp = sampling_;
-    sp.logit_bias = bias ? d_resample_bias_ : (bias_on_ ? d_bias_ : nullptr);
-    sp.allow_mask = allow_mask ? d_mask_ : nullptr;
-    sp.counter = draws_++;   // a fresh draw, so the row does not pick what its undrawn draw already picked
-    kernels::sample_tokens(src, 1, n_vocab_, nullptr, 0, sp, pick_, stream_);
-    int32_t got = -1;
-    if (cudaGetLastError() != cudaSuccess || cudaStreamSynchronize(stream_) != cudaSuccess ||
-        cudaMemcpy(&got, pick_, sizeof(int32_t), cudaMemcpyDeviceToHost) != cudaSuccess)
-        return {model::Status::Error, "glm5next: the masked draw failed"};
-    token = got;
+    const core::HeadRows head{rows == 1 ? logits_ : f->row_logits(), stream_, head_.history(), head_.history_len()};
+    if (!head_.redraw(head, row, sampling_, allow_mask, bias, true, pick_, &token, err))
+        return {model::Status::Error, "glm5next: " + err};
     return {};
 }
 
@@ -385,12 +347,7 @@ model::Result GlmSession::row_logprobs(int row0, int n, const int32_t* picks, in
 /// how it checks a drafted window's drafts.
 model::Result GlmSession::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "glm5next: an empty decode window"};
-    if (r.sampling && r.sampling->penalty_last_n > 0) {
-        // Refused is the one status the solo decode loop survives: any other ends the engine for every client. The
-        // server answers a message that starts with "sampling " with a 400
-        return {model::Status::Refused,
-                "sampling penalties: glm5next repetition penalties need the window's token history, which this session does not keep"};
-    }
+    if (std::string why = core::penalty_refusal(r); !why.empty()) return {model::Status::Refused, why};
     // One pick per row needs the rows' logits, so their rows all go through the output projection. kExpertRows is the
     // row count the session's own buffers are sized for; no drafter this model runs asks for more.
     const int rows = r.row_tokens ? r.n_tokens : 1;
@@ -411,62 +368,9 @@ model::Result GlmSession::decode_window(const model::DecodeRequest& r) {
     cells_valid_ = std::min(cells_valid_, r.pos);
     if (!f->run(0, r.tokens, r.n_tokens, r.pos, err, rows)) return {model::Status::Error, err};
     cells_valid_ = r.pos + r.n_tokens;
-    std::vector<int32_t> picks((size_t) rows, -1);
-    const bool sampled = r.sampling && !r.sampling->greedy;
-    // What this window samples with, kept for resample_row: a grammar's re-draw repeats the window's own chain, with
-    // the mask as its only difference. Without a request's settings the greedy argmax below is what a re-draw repeats.
-    sampling_ = r.sampling ? *r.sampling : kernels::SamplerParams{};
-    if (!sampled) sampling_.greedy = true;
-    if (sampled) {
-        // The chain the engine asked for, on each row. The logits and the picks are both device buffers, which is what
-        // sample_tokens requires of them.
-        kernels::SamplerParams sp = *r.sampling;
-        sp.counter = draws_++;
-        sp.logit_bias = bias_on_ ? d_bias_ : nullptr;
-        kernels::sample_tokens(rows > 1 ? f->row_logits() : logits_, rows, n_vocab_, nullptr, 0, sp, pick_, stream_);
-        if (cudaGetLastError() != cudaSuccess ||
-            cudaMemcpyAsync(picks.data(), pick_, (size_t) rows * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_) !=
-                cudaSuccess ||
-            core::window_sync::host_sync(stream_) != cudaSuccess) {
-            return {model::Status::Error, "glm5next: the sampled pick failed"};
-        }
-        // The engine may still want the row's logits; they are only worth copying when it does. A drafted window kept
-        // its rows in the pass's own buffer, not the session's single-row one.
-        if (r.logits) {
-            const float* src = rows == 1 ? logits_ : f->row_logits() + (size_t) (rows - 1) * n_vocab_;
-            if (cudaMemcpy(r.logits, src, (size_t) n_vocab_ * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess)
-                return {model::Status::Error, "glm5next: the logits copy failed"};
-        }
-    } else {
-        // Greedy, with the grammar's bias added before the argmax. One host copy holds the rows, the last of them
-        // last; `logits` asks for one row only, so the rows land in a buffer of our own and its last one goes over.
-        std::vector<float> host;
-        float* out = rows == 1 ? r.logits : nullptr;
-        if (!out) {
-            host.resize((size_t) rows * n_vocab_);
-            out = host.data();
-        }
-        const bool got = rows == 1 ? f->copy_logits(out, err) : f->copy_row_logits(out, err);
-        if (!got) return {model::Status::Error, err};
-        if (rows > 1 && r.logits)
-            std::memcpy(r.logits, out + (size_t) (rows - 1) * n_vocab_, (size_t) n_vocab_ * sizeof(float));
-        for (int row_i = 0; row_i < rows; ++row_i) {
-            const float* lg = out + (size_t) row_i * n_vocab_;
-            int best = 0;
-            float best_v = lg[0] + (bias_on_ ? host_bias_[0] : 0.0f);
-            for (int v = 1; v < n_vocab_; ++v) {
-                const float biased = lg[v] + (bias_on_ ? host_bias_[v] : 0.0f);
-                if (biased > best_v) {
-                    best_v = biased;
-                    best = v;
-                }
-            }
-            picks[(size_t) row_i] = best;
-        }
-    }
-    if (r.row_tokens)
-        for (int i = 0; i < rows; ++i) r.row_tokens[i] = picks[(size_t) i];
-    if (r.next_token) *r.next_token = picks[(size_t) rows - 1];
+    // a window of several rows kept them in the pass's own buffer, not the session's single-row one
+    if (!head_.draw({rows > 1 ? f->row_logits() : logits_, stream_}, r, rows, kExpertRows, sampling_, pick_, err))
+        return {model::Status::Error, "glm5next: " + err};
     return {model::Status::Ok, ""};
 }
 

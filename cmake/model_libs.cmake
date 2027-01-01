@@ -446,7 +446,7 @@ if(BASALT_MODEL_MLADSA)
 endif()
 
 # a decode window's draws under penalties, for tests/models/*/penalty_request.py
-if(BUILD_TESTING AND (BASALT_MODEL_GQAMOE OR BASALT_MODEL_NEMOTRONH OR BASALT_MODEL_MLADSA))
+if(BUILD_TESTING AND (BASALT_MODEL_GQAMOE OR BASALT_MODEL_NEMOTRONH OR BASALT_MODEL_MLADSA OR BASALT_MODEL_GLM5NEXT))
   add_executable(penalty_window tests/models/penalty_window.cpp)
   target_link_libraries(penalty_window PRIVATE models ${_gpu_runtime_target} warnings)
   basalt_embed_manifest(penalty_window)
@@ -682,7 +682,7 @@ add_library(model_glm5next STATIC src/models/glm5next/adapter.cpp src/models/glm
                                   src/models/glm5next/kernels/head_transpose.cu
                                   src/models/glm5next/kernels/expert_sum.cu)
 target_include_directories(model_glm5next PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
-target_link_libraries(model_glm5next PUBLIC model tokenizer core kernels expert_tier ${_gpu_runtime_target} warnings)
+target_link_libraries(model_glm5next PUBLIC model tokenizer core kernels expert_tier session_core ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the recurrent KDA step against a CPU oracle at the model's head geometry (GPU)
   add_executable(kda_parity tests/models/glm5next/kernels/kda_parity.cpp)
@@ -774,7 +774,10 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME glm5next_ring_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/ring_request.py
                             $<TARGET_FILE:glm5next_logits>)
-    set_tests_properties(glm5next_ring_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+    basalt_gpu_test(NAME glm5next_penalty_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/penalty_request.py
+                            $<TARGET_FILE:penalty_window>)
+    set_tests_properties(glm5next_ring_request glm5next_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
   # the program tests/models/glm5next/determinism.py runs many times (needs a device; not a ctest case: it is statistical)
   add_executable(glm5next_decode_logits tests/models/glm5next/decode_logits.cpp)
