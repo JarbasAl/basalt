@@ -1,5 +1,8 @@
 # Install Basalt from a release
 
+These releases are Basalt's and do not hold Dolerite's changes. Dolerite has no releases: to run it,
+[build from source](quickstart.md).
+
 This walkthrough uses one Blackwell GPU and an x64 computer. For an Arm64 computer use the [Arm64 guide](arm64.md).
 Use a terminal on Linux or PowerShell on Windows. Run one command at a time and stop at the first error.
 
@@ -66,5 +69,5 @@ For a missing pack, check the filename inside `models` against the path in the J
 Open the [web console](console.md) at <http://127.0.0.1:8080> and send a message.
 
 Set your OpenAI-compatible client's base URL to `http://127.0.0.1:8080/v1` and model to `qwen4`.
-Or send the [sample request](../README.md#try-a-chat) from a second terminal. Stop the server with Ctrl+C
+Or send the [sample request](quickstart.md#try-a-chat) from a second terminal. Stop the server with Ctrl+C
 in the first terminal. Next time, reopen the same folder and run only the start command in step 3.

@@ -48,13 +48,13 @@ attention layers and latent relu^2 experts in the expert tier, on one card and o
 [guide](nemotron-3.md) says what it runs and what it does not.
 
 Step 3.7 Flash (`gqamoe`) is full and sliding-window grouped-query attention layers with gated experts in the expert
-tier, on one card and one slot, with no published pack and no speed or quality measurement; see its
+tier, on one card and one slot, with no published pack and no quality measurement; see its
 [guide](step-3-7-flash.md). Step 5 Preview is the same architecture with a sparse indexer in its full layers
 ([guide](step-5-preview.md)).
 
 Amazon Ergo (`gqamoe`) has the same kind of layers with squared-ReLU experts that have no gate, on one card and one
-slot, with no published pack and no speed or quality measurement; see its [guide](ergo.md).
+slot, with no published pack and no quality measurement; see its [guide](ergo.md).
 
 MiniMax M3.1 Flash (`gqamoe`) is grouped-query attention with block sparse selection in every layer and gated experts
-in the expert tier, on one card and one slot, with no published pack and no speed or quality measurement; see its
+in the expert tier, on one card and one slot, with no published pack and no quality measurement; see its
 [guide](minimax-m3-1-flash.md).

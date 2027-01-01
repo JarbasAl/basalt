@@ -1,17 +1,54 @@
 # AGENTS.md
 
-Basalt is a local inference engine built for NVIDIA Blackwell (sm_120, and sm_121 on the integrated Blackwell of an Arm64
-machine) on Linux and Windows. A model runs on one Blackwell GPU, optionally with more GPUs as peer expert tiers, and, for the mixture-of-experts models, system RAM holding the rest (a dense model runs fully on one GPU). The C++/CUDA engine is in `src/` and `include/`, each model's own code under `src/models/<model>`, and the Python server with an OpenAI- and Anthropic-compatible API is in `serve/`.
+Dolerite is TigreGotico's fork of Basalt, a local inference engine for NVIDIA Blackwell GPUs (sm_120, and sm_121 on
+Arm64) on Linux and Windows. The program, its commands and the `.basalt` file keep Basalt's names.
+
+## Map
+
+| Path | Content |
+| :--- | :--- |
+| `src/`, `include/` | the C++ and CUDA engine. A model's own code is in `src/models/<model>` |
+| `serve/` | the Python server (OpenAI and Anthropic APIs) and the web console |
+| `tools/` | converters, the quality suite and the repository checks |
+| `data/flags.toml` | each flag, declared once |
+| `docs/` | documentation, [index](docs/index.md) |
+
+## Commands
+
+```sh
+cmake --workflow --preset release
+uv sync --locked --group test
+uv run python -m pytest -q
+python3 tools/flags/gen.py
+python3 docs/img/speed_table.py
+```
+
+[Building](docs/building.md) gives the CPU tests and the builds of selected models.
 
 ## Rules
 
-[CONTRIBUTING.md](CONTRIBUTING.md) is the project's rulebook and applies to agents in full: scope, platform and model layering, one fast path, what every change must include, benchmark hygiene, commits and docs. The rules below are only for agents.
+[CONTRIBUTING.md](CONTRIBUTING.md) is Basalt's rulebook: scope, layering, one fast path, what each change must include,
+benchmark hygiene, commit messages and docs. It applies here, with the exceptions below.
 
-- **Design the end state first.** Before writing code, design the architecture properly and read similar code. If a model already implements the feature, reuse that logic or make it shared. Do not propose features or improvements before testing them and checking the architecture.
-- **Flag odd numbers.** Sanity-check every result before reporting it (size against speed, run-to-run spread, earlier numbers) and report anything odd with its suspected cause.
-- **Read before answering.** Check the code, docs and existing results before stating a fact about Basalt.
-- **Prevent duplicate PRs and require evidence.** Before proposing or opening a PR, check open issues and PRs for the same work. Don’t claim ABBA or KLD validation is complete unless the underlying run evidence is available, verifiable, and tied to the candidate and baseline revisions.
-- **No amends, no force-pushes.** Always make new commits.
-- **PR merges.** Use rebase and merge so commit messages keep their titles (prefer rebase and merge for larger commits; squash is fine for smaller commits).
-- **Don't push or publish anywhere** (GitHub, HF, any remote) without the user's approval.
-- **Don't write tools nobody asked for.**
+- Open a pull request against `dev` of `TigreGotico/dolerite`, as a draft. Report a problem in this repository.
+- Never push to `dev` or `main`, and open no pull request against `main`.
+- Each pull request needs an independent review before it merges.
+- Commit messages and pull request titles are conventional commits. Use `feat:` only for a change that a user sees.
+  This replaces Basalt's `area: what it does` style.
+- Pull requests are squashed. A merge of Basalt's `main` into `dev` uses a merge commit.
+- Basalt's limits on open pull requests and on stale labels do not run here. Its release and community workflows do
+  not run here either.
+- `tools/check_device_code.py` sets the device code limits of this fork. Raise one only with the time of a clean build
+  before and after.
+- Keep the text of a page that comes from Basalt. Change it only where it is false for Dolerite, because each merge
+  of Basalt conflicts with a rewrite.
+- A table of measured numbers comes from a file in `benchmarks/results/`. A script writes it.
+- Design the end state first. Read similar code, and reuse or share what another model has.
+- Do not propose features or improvements before testing them and checking the architecture.
+- Sanity-check each result before you report it, and report an odd number with its suspected cause.
+- Check the code, the docs and the results before you state a fact about the engine.
+- Before you open a pull request, search the open ones and the issues for the same work.
+- Claim an ABBA or a KLD check only when its run evidence is available and names the candidate and the baseline.
+- Do not amend or force-push. Add new commits.
+- Do not publish (a release, a Hugging Face repository) without the owner's approval.
+- Do not write a tool that nobody asked for.

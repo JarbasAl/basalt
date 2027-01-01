@@ -1,19 +1,28 @@
 # Xing4.1 Flash
+<!-- agent-hint
+covers: how to pack and run Xing4.1 Flash
+source: src/models/mladsa
+generated: no
+verify: python3 tools/check_docs.py docs/models/xing41.md
+see: ../about.md
+-->
 
-The `mladsa` adapter runs Xing4.1 Flash, from a GGUF of architecture `deepseek32`. The adapter reads each such file
+The `mladsa` adapter runs Xing4.1 Flash, from a GGUF of architecture `deepseek32`. This page gives the commands, the
+types and the limits.
+
+```sh
+python3 tools/convert/convert.py --gguf Xing4.1-Flash-00001-of-00004.gguf --out Xing4.1-Flash.basalt
+bin/basalt serve Xing4.1-Flash.basalt --max-context 32768
+```
+
+The adapter reads each such file
 with Xing4.1's `llama-bpe` pre-tokenizer, so it does not support a model that has another one.
 Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that selects 2,048 cells, 3 dense layers, and
 256 sigmoid-routed experts with 8 in use and one shared expert.
 
 ## Pack
 
-Make a pack from a GGUF:
-
-```sh
-python3 tools/convert/convert.py --gguf Xing4.1-Flash-00001-of-00004.gguf --out Xing4.1-Flash.basalt
-```
-
-The converter keeps the type of each tensor. It leaves out the MTP layer.
+The first command above makes a pack from a GGUF. The converter keeps the type of each tensor. It leaves out the MTP layer.
 
 | Part | Types that the engine reads |
 | --- | --- |
@@ -27,7 +36,7 @@ matrices and the indexer included) and F32 for the vectors and the router's gate
 
 ## Run
 
-Save this as `basalt_config.json` in the Basalt folder:
+To set an alias and a port, save this as `basalt_config.json` in the repository folder:
 
 ```json
 {
@@ -83,6 +92,9 @@ set to zero, the two paths give the same log-probabilities.
 The table above has F32 matrices. A 2-bit file has Q8_0 matrices, and each product then rounds its input. On such a
 file the output of the first attention layer is 1.1e-2 from the F32 one, in both paths. The difference grows with
 the layers in the random model: the final log-probabilities of the engine and of llama.cpp are each 0.41 from
-llama.cpp's on F32 weights (mean of the top 8). No real weights were run.
+llama.cpp's on F32 weights (mean of the top 8). The quality on real weights is not measured.
 
 The `mladsa_parity` test compares each kernel with a double-precision CPU reference.
+
+---
+[← Step 5 Preview](step-5-preview.md) · [Home](../index.md) · [About →](../about.md)
