@@ -1,10 +1,12 @@
 """The MiniMax M3.1 dialect: thinking, XML calls with nested arguments, markers split across deltas."""
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from serve.models import chat_protocol, dialect_for
 from serve.models.minimaxm3 import NS, MiniMaxM3
 from serve.service_load import ServiceLoad
+from serve.service_prompt import ServicePrompt
 
 TOOLS = [{"name": "f", "parameters": {"type": "object", "properties": {
     "city": {"type": "string"}, "days": {"type": "integer"},
@@ -63,6 +65,49 @@ class MiniMaxDialectTest(unittest.TestCase):
         events = run(CALL[:60], 5)
         self.assertEqual([e for e in events if e.kind == "tool_call"], [])
         self.assertEqual(joined(events, "content"), "")
+
+    def test_arguments_written_by_the_released_template_come_back(self):
+        """Every value the model's own template writes for a call is read back as it was."""
+        props = {"empty_list": {"type": "array", "items": {"type": "string"}}, "empty_object": {"type": "object"},
+                 "item_object": {"type": "object", "properties": {"item": {"type": "integer"}}},
+                 "maybe": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}]},
+                 "blank": {"type": "string"}, "flag": {"type": "boolean"}}
+        args = {"empty_list": [], "empty_object": {}, "item_object": {"item": 4}, "maybe": [5], "blank": "",
+                "flag": True, "untyped_list": [1, 2], "untyped_text": "plain text"}
+        source = (Path(__file__).parent / "fixtures" / "minimaxm3_chat_template.jinja").read_text()
+        text = MiniMaxM3().template(source).render(
+            [{"role": "user", "content": "go"},
+             {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "f", "arguments": args}}]}],
+            add_generation_prompt=False)
+        call = text[text.rindex(f"{NS}<tool_call>"):]
+        events = run(call, 1000, [{"name": "f", "parameters": {"type": "object", "properties": props}}])
+        self.assertEqual([e.call.arguments for e in events if e.kind == "tool_call"], [args])
+
+    def test_thinking_off_closes_the_block_in_the_prompt(self):
+        template = MiniMaxM3().template("P")
+        self.assertEqual(("P</mm:think>", "P", "P"),
+                         (template.render([], enable_thinking=False), template.render([], enable_thinking=True),
+                          template.render([], add_generation_prompt=False, enable_thinking=False)))
+
+    def test_newlines_before_the_answer_are_format(self):
+        events = run("<mm:think>a</mm:think>\n\nHello\n\nthere", 1)
+        self.assertEqual(joined(events, "content"), "Hello\n\nthere")
+
+    def test_a_forced_call_of_another_tool_is_dropped(self):
+        tools = TOOLS + [{"name": "g", "parameters": {"type": "object", "properties": {}}}]
+        parser = MiniMaxM3().parser(True, tools)
+        parser.set_forced_opening(MiniMaxM3().forced_opening("f"))
+        events = parser.feed(f'{NS}</invoke>\n{NS}<invoke name="g">{NS}</invoke>\n{NS}</tool_call>') + parser.finish()
+        self.assertEqual([e.call.name for e in events if e.kind == "tool_call"], ["f"])
+
+    def test_a_named_tool_without_a_grammar_takes_the_unguarded_opening(self):
+        class Dialect(MiniMaxM3):
+            def unguarded_opening(self, name, tools):
+                return "unguarded " + name
+
+        svc = SimpleNamespace(grammar_engine=True, grammar=True, dialect=Dialect())
+        choice = {"type": "function", "function": {"name": "f"}}
+        self.assertEqual("unguarded f", ServicePrompt.chat_tools(svc, choice, TOOLS)[2])
 
 
 if __name__ == "__main__":
