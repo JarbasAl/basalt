@@ -1,5 +1,6 @@
 // src/kernels/cuda/dense_ops.cu - see include/basalt/kernels/dense_ops.hpp.
 #include "basalt/kernels/dense_ops.hpp"
+#include "basalt/kernels/cpu/swiglu.hpp"
 #include "basalt/kernels/gqa_attn.hpp"
 #include "basalt/kernels/kv_cells.cuh"
 #include "basalt/kernels/kv_fp4.cuh"
@@ -95,6 +96,12 @@ void swiglu_clamped(const float* g, const float* u, float limit, float* h, int64
     launch_pdl(swiglu_clamped_kernel, blocks_for(rows * width), dim3(256), 0, (cudaStream_t) stream, g, u, limit, h, rows,
                width, ld_gu);
     check("swiglu_clamped");
+}
+
+void swiglu_oai(const float* g, const float* u, float* h, int64_t rows, int64_t width, int64_t ld_gu, void* stream) {
+    if (rows <= 0) return;
+    launch_pdl(swiglu_oai_kernel, blocks_for(rows * width), dim3(256), 0, (cudaStream_t) stream, g, u, h, rows, width, ld_gu);
+    check("swiglu_oai");
 }
 
 void swiglu_clamped_q8_1(const float* g, const float* u, float limit, void* x_q8_1, int64_t n, void* stream) {

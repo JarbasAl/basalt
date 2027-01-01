@@ -31,7 +31,7 @@ namespace {
 
 const ggml_type_traits_cpu* traits(int type) { return ggml_get_type_traits_cpu((ggml_type) type); }
 
-SwiGlu glu_of(const NativeFmt& f) { return {f.swiglu_limit, f.gate_softcap, f.up_softcap, f.gelu}; }
+SwiGlu glu_of(const NativeFmt& f) { return {f.swiglu_limit, f.gate_softcap, f.up_softcap, f.gelu, f.oai}; }
 
 // The gate/up rows through ggml's single-token dot, then the layer's SwiGLU.
 void gu_rows_ggml(const NativeFmt& f, const uint8_t* blob, const void* const* act, int nt, float* const* ff, int r0,
@@ -198,6 +198,17 @@ void mx8_down_rows(const NativeFmt& f, const uint8_t* blob, const void* const* h
         Mx8Act a(hq + t0, m, n);
         ggml_mxfp8_q8_0_rows(n, blob + f.down_off, f.d_row, a.p, m, out + t0, r0, r1);
     }
+}
+
+// Raw multi-token rows of an i-quant or K-quant matrix (no activation), or null where only the ggml dot serves it.
+KqRows raw_rows_for(int type, int nt, int n) noexcept {
+    static const bool avx512 = cpu_avx512_ok();
+    static const bool avx2 = cpu_avx2_ok();
+    static const bool avxvnni = cpu_avxvnni_ok();
+    static const bool avxvnni_int8 = cpu_avxvnni_int8_ok();
+    if (avx512 && iq512_supported(type)) return iq512_rows;
+    if (!avx512 && avx2 && n % 256 == 0 && iq_any_exact_256_supported(type)) return iq_any_exact_256_rows;
+    return kq_rows_for(type, nt, avx2, avx512, avxvnni, avxvnni_int8);
 }
 
 }  // namespace
@@ -410,6 +421,14 @@ void native_gu_rows(const NativeFmt& f, const uint8_t* blob, const void* const* 
     if (exl3_supported(f.gu_type) || stq_pair_supported(f.gu_type)) {
         if (stq_pair_supported(f.gu_type)) stq_gu_rows(exl3_isa(), f, blob, (const float* const*) act, nt, ff, r0, r1);
         else exl3_gu_rows(exl3_isa(), f, blob, (const float* const*) act, nt, ff, r0, r1);
+        return;
+    }
+    if (f.oai) {   // the kernels with a SwiGLU built in do not have this one: raw rows, then swiglu()
+        const KqRows kg = raw_rows_for(f.gu_type, nt, (int) f.n_embd), ku = raw_rows_for(f.up_type, nt, (int) f.n_embd);
+        if (kg && ku)
+            gu_rows_kq(kg, ku, f, blob, act, nt, ff, r0, r1);
+        else
+            gu_rows_ggml(f, blob, act, nt, ff, r0, r1, 1.f, 1.f);
         return;
     }
     // The multi-token kernels decode the weights once for all tokens; the single-token ggml dot below serves the
