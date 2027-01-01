@@ -31,28 +31,33 @@ def measured(row: dict, key: str, field: str, fmt: str) -> str:
     m = row.get(key)
     if m is None:
         return ""
-    engine = "" if m["engine"] == "dolerite" else f" ({m['engine']})"
+    engine = f" ({m['engine']})" if m["engine"] == "llama.cpp" else ""
     return format(m[field], fmt) + engine
 
 
 def table(guide: dict) -> str:
     rows = guide["rows"]
+    # "Other weights" is a column only when most rows have it; else the few known values join the row's text
+    wide = sum("rest" in r for r in rows) * 2 > len(rows)
+    if not wide:
+        rows = [{**r, "use": f"{r['use']} Other weights: {bits(r['rest'])}."} if "rest" in r else r for r in rows]
     columns = [
         ("File", lambda r: f"[{r['file']}]({r['url']})" if "url" in r else r["file"]),
         (f"{guide.get('main', 'Experts')} (bits per weight)", lambda r: bits(r.get("type", ""))),
-        ("Other weights", lambda r: bits(r.get("rest", ""))),
+        ("Other weights", lambda r: bits(r.get("rest", "")) if wide else ""),
         ("Size", lambda r: f"{r['gb']} GB" if "gb" in r else ""),
         ("Card memory", lambda r: measured(r, "card", "mib", ",") + (" MiB" if "card" in r else "")),
-        ("Write", lambda r: measured(r, "speed", "write", ",.0f")),
-        ("Read", lambda r: measured(r, "speed", "read", ",")),
+        ("Write, tokens/s", lambda r: measured(r, "speed", "write", ",.0f")),
+        ("Read, tokens/s", lambda r: measured(r, "speed", "read", ",")),
         ("Quality", lambda r: measured(r, "quality", "score", ".1f")),
+        ("KLD (its maker)", lambda r: f"{r['kld']:.3f}" if "kld" in r else ""),
         ("Use it when", lambda r: r["use"]),
     ]
     cells = [[get(r) for _, get in columns] for r in rows]
     keep = [i for i in range(len(columns)) if any(c[i] for c in cells)]
     lines = ["| " + " | ".join(columns[i][0] for i in keep) + " |", "| " + " | ".join(["---"] * len(keep)) + " |"]
     # a value nobody measured, and a fact about the file that the repository does not have
-    empty = ["not measured" if columns[i][0] in ("Card memory", "Write", "Read", "Quality") else "not recorded"
+    empty = ["not measured" if columns[i][0] in ("Card memory", "Write, tokens/s", "Read, tokens/s", "Quality", "KLD (its maker)") else "not recorded"
              for i in range(len(columns))]
     lines += ["| " + " | ".join(c[i] or empty[i] for i in keep) + " |" for c in cells]
 
@@ -61,14 +66,17 @@ def table(guide: dict) -> str:
         notes.append("Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked "
                      "from) unless the cell names another engine.")
     if any("speed" in r for r in rows):
-        notes.append("Write and read are tokens per second for one request.")
+        notes.append("Write and read speeds are for one request.")
     if any("card" in r for r in rows):
         notes.append("Card memory is at a context of 32K.")
     if any("quality" in r for r in rows):
         notes.append("Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.")
     if any(r.get("quality", {}).get("engine") == "llama.cpp" for r in rows):
         notes.append("The llama.cpp runs cut off more long answers, so their scores can be a little low.")
-    return "\n".join(lines) + ("\n\n" + " ".join(notes) if notes else "")
+    if any("kld" in r for r in rows):
+        notes.append("KLD is the distance from the original model, from the pack author's own test: lower is closer.")
+    text = "\n".join(lines) + ("\n\n" + " ".join(notes) if notes else "")
+    return f"**Short answer:** {guide['short']}\n\n{text}"
 
 
 def render(text: str, guide: dict) -> str:

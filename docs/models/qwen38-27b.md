@@ -5,6 +5,8 @@ A dense model. Runs with the same command as any model: `basalt serve PACK`. Wha
 ## Which file to choose
 
 <!-- files:begin -->
+**Short answer:** Take the one ready file.
+
 | File | Weights (bits per weight) | Size | Use it when |
 | --- | --- | --- | --- |
 | [Qwen3.8-27B-QUASAR-NVFP4.basalt](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) | NVFP4 (4.5) | 21.1 GB | The only ready file: weights trained for NVFP4. |

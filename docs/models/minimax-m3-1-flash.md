@@ -21,12 +21,14 @@ Text only: the vision encoder is not ported.
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Write | Read | Use it when |
-| --- | --- | --- | --- | --- |
-| Unsloth UD-IQ3_XXS GGUF | IQ3_XXS (3.06) | 8 | 416 | You convert it yourself. We ran it; writing is slow. |
-| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not measured | not measured | converts, not run |
+**Short answer:** Take UD-IQ3_XXS, the only file that we ran.
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Unsloth UD-IQ3_XXS GGUF](https://huggingface.co/unsloth/MiniMax-M3.1-Flash-GGUF) | IQ3_XXS (3.06) | 160.0 GB | 8 | 416 | You convert it yourself. We ran it; writing is slow. |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | may convert, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
 **In simple words.** One GGUF file is the one we ran: 3-bit experts, a common middle ground. It writes slowly on one 32 GB card. The converter accepts other rounding types, but nobody has run them here, so a smaller file is a test of your own.

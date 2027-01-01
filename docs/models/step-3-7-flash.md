@@ -20,12 +20,14 @@ Architecture id `gqamoe`, file architecture `step35`. What it supports next to t
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Size | Card memory | Write | Read | Use it when |
+**Short answer:** Take the one ready file. We tested it with a 32 GB card and 96 GB of RAM.
+
+| File | Experts (bits per weight) | Size | Card memory | Write, tokens/s | Read, tokens/s | Use it when |
 | --- | --- | --- | --- | --- | --- | --- |
 | [Step-3.7-Flash-UD-IQ3_XXS.basalt](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt) | IQ3_XXS (3.06) | 73.8 GB | 28,787 MiB | 75 | 3,162 | You have a 32 GB card and 96 GB of RAM. Text only, no drafter. You can also convert the GGUF yourself. |
-| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | not measured | converts, not run |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | not measured | may convert, not run |
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request. Card memory is at a context of 32K.
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Card memory is at a context of 32K.
 <!-- files:end -->
 
 **In simple words.** There is one ready file, with 3-bit experts. The model is much larger than a 32 GB card, so the experts live in RAM and the busiest move to the card. A 2-bit file would need less RAM and make more mistakes; nobody has run one here. We did not measure the quality of this file.

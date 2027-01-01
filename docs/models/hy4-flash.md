@@ -8,14 +8,16 @@ Hy4.1-flash runs on the same architecture: [guide](hy41-flash.md).
 ## Which file to choose
 
 <!-- files:begin -->
+**Short answer:** Take NVFP4 with 128 GB of RAM (its maker). With 96 GB take the Q4_K / Q3_K hybrid (its maker). We ran none of these files.
+
 | File | Experts (bits per weight) | Other weights | Size | Use it when |
 | --- | --- | --- | --- | --- |
-| [Hy4-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.7 GB | The default. Its experts need 128 GB of RAM (96 GB is tight). Loads 77.8 GiB in RAM, and about 7.2 GiB on the card. |
-| [25L-Q6_K / 16L-NVFP4 hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q6_K-NVFP4-Basalt) | Q6_K (6.56) / NVFP4 (4.5) | Q8_0 (8.5) | 182.1 GB | 192 GB of RAM (128 GB is tight). Untested in Dolerite. Loads 100.0 GiB in RAM, and about 7.2 GiB on the card. |
-| [25L-Q5_K / 16L-Q4_K-Q5_K hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q5_K-Q4_K-Basalt) | Q5_K (5.5) / Q4_K (4.5) | Q8_0 (8.5) | 171.5 GB | 128 to 192 GB of RAM. Untested in Dolerite. Loads 91.0 GiB in RAM, and about 7.2 GiB on the card. |
-| [25L-Q4_K / 16L-Q3_K hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q4_K-Q3_K-Basalt) | Q4_K (4.5) / Q3_K (3.44) | Q8_0 (8.5) | 150.0 GB | 96 GB of RAM (64 GB with SSD spill or a second card). Untested in Dolerite. Loads 71.0 GiB in RAM, and about 7.2 GiB on the card. |
-| [Hy4-Flash-STQ-4.000bpw-v2.basalt](https://huggingface.co/florian862-art/Hy4-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 148.8 GB | 96 to 128 GB of RAM with no SSD spill. Untested in Dolerite. Loads 79.6 GiB in RAM and card. |
-| [AngelSlim Q4_K_M GGUF, [test pack](../model-file/hy4-flash.md#hy4-flash-test-pack)](https://huggingface.co/AngelSlim/Hy4-flash-GGUF) | Q4_K (4.5) | not recorded | not recorded | converts, not run |
+| [Hy4-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.7 GB | The default. Its experts need 128 GB of RAM; 96 GB is tight (its maker). Loads 77.8 GiB in RAM, and about 7.2 GiB on the card. |
+| [25L-Q6_K / 16L-NVFP4 hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q6_K-NVFP4-Basalt) | Q6_K (6.56) / NVFP4 (4.5) | Q8_0 (8.5) | 182.1 GB | 192 GB of RAM, tight with 128 GB (its maker). Untested in Dolerite. Loads 100.0 GiB in RAM, and about 7.2 GiB on the card. |
+| [25L-Q5_K / 16L-Q4_K-Q5_K hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q5_K-Q4_K-Basalt) | Q5_K (5.5) / Q4_K (4.5) | Q8_0 (8.5) | 171.5 GB | 128 to 192 GB of RAM (its maker). Untested in Dolerite. Loads 91.0 GiB in RAM, and about 7.2 GiB on the card. |
+| [25L-Q4_K / 16L-Q3_K hybrid](https://huggingface.co/florian862-art/Hy4-flash-Hybrid-Q4_K-Q3_K-Basalt) | Q4_K (4.5) / Q3_K (3.44) | Q8_0 (8.5) | 150.0 GB | 96 GB of RAM, or 64 GB with SSD spill or a second card (its maker). Untested in Dolerite. Loads 71.0 GiB in RAM, and about 7.2 GiB on the card. |
+| [Hy4-Flash-STQ-4.000bpw-v2.basalt](https://huggingface.co/florian862-art/Hy4-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 148.8 GB | 96 to 128 GB of RAM with no SSD spill (its maker). Untested in Dolerite. Loads 79.6 GiB in RAM and card. |
+| AngelSlim Q4_K_M GGUF, [test pack](../model-file/hy4-flash.md#hy4-flash-test-pack) | Q4_K (4.5) | not recorded | 168.3 GB | converts, not run. Source: [AngelSlim's GGUF](https://huggingface.co/AngelSlim/Hy4-flash-GGUF). |
 <!-- files:end -->
 
 **In simple words.** NVFP4 rounds each expert number to one of 16 steps. The hybrid packs keep the layers that matter most at a finer step and the others at a coarser one, like packing fragile things with more padding. The STQ pack uses a cleverer code for about the same number of bits. Only the NVFP4 file is from Basalt; the others are community files that we did not test.

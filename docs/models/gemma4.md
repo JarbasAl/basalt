@@ -7,6 +7,8 @@ runs every size; each runs with the same command as any model: `basalt serve PAC
 ## Which file to choose
 
 <!-- files:begin -->
+**Short answer:** Each file is a different model, so take the model that you want. The 12B is the smallest file.
+
 | File | Experts or MLP (bits per weight) | Other weights | Size | Use it when |
 | --- | --- | --- | --- | --- |
 | [Gemma-4-12B-it-F8.basalt](https://huggingface.co/jesdga/Gemma-4-Basalt) | FP8 E4M3 (8) | FP8 E4M3 (8) | 14.4 GB | You want a dense model for a small card. Text only. |

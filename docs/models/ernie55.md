@@ -9,12 +9,14 @@ The preview release is text-only (no vision encoder).
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
-| --- | --- | --- | --- | --- | --- | --- |
-| [ERNIE-5.5-Flash-Preview-MXFP4.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | MXFP4 (4.25) | Q8_0 (8.5) / BF16 (16) | 166.7 GB | not measured | not measured | You want the release's expert values unchanged and have 192 GB of RAM (its maker's advice). We ran it. |
-| [ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt) | STQ, 2.75 average | Q8_0 (8.5) / BF16 (16) | 116.5 GB | 65 | 2,430 | You have 128 to 192 GB of RAM: the experts then stay off the SSD. |
+**Short answer:** Take `STQ-2.750bpw-v2`, the file that we measured. Take MXFP4 for the release's own expert values, with 192 GB of RAM (its maker).
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+| File | Experts (bits per weight) | Other weights | Size | Write, tokens/s | Read, tokens/s | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [ERNIE-5.5-Flash-Preview-MXFP4.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | MXFP4 (4.25) | Q8_0 (8.5) / BF16 (16) | 166.7 GB | not measured | not measured | not measured | You want the release's expert values unchanged and have 192 GB of RAM (its maker). |
+| [ERNIE-5.5-Flash-Preview-STQ-2.750bpw-v2.basalt](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-STQ-Basalt) | STQ, 2.75 average | Q8_0 (8.5) / BF16 (16) | 116.5 GB | 65 | 2,430 | 87.4 | You have 128 to 192 GB of RAM: the experts then stay off the SSD (its maker). |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
 <!-- files:end -->
 
 **In simple words.** The MXFP4 file is the release as its maker trained it: nothing is rounded again. The STQ file packs the experts into fewer bits with a smarter code, so it needs much less memory. It is like a careful summary of a long book: shorter, but some detail is gone. Take MXFP4 if you have the memory, and STQ if the experts would otherwise be read from the SSD.

@@ -8,6 +8,8 @@ A mixture-of-experts model built on the Qwen3.5/3.6 hybrid stack (`qwen35moe`). 
 ## Which file to choose
 
 <!-- files:begin -->
+**Short answer:** Take the one file for old setups. For new work take [Qwen4-35B-A3B](qwen4-35b-a3b.md).
+
 | File | Experts (bits per weight) | Other weights | Size | Use it when |
 | --- | --- | --- | --- | --- |
 | [Qwen3.6-35B-A3B-NVFP4.basalt](https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) / BF16 (16) | 22.6 GB | The only file. Use Qwen4-35B-A3B for new work. |

@@ -20,13 +20,15 @@ The source is `glm-dsa.cpp` of llama.cpp and the metadata of `Xylolabs/GLM-5.4-G
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
-| --- | --- | --- | --- | --- | --- | --- |
-| [Xylolabs IQ2_M GGUF](https://huggingface.co/Xylolabs/GLM-5.4-GGUF) | IQ1_M (1.75) / IQ2_XXS (2.06) / IQ2_S (2.56) / IQ3_XXS (3.06) / IQ3_S (3.44) | Q6_K (6.56) / Q8_0 (8.5) / Q4_K (4.5) | 268 GB | 2 | 99 | You convert it yourself. We ran it. |
-| [GLM-5.4-IQ1_M.basalt](https://huggingface.co/Xylolabs/GLM-5.4-Basalt) | IQ1_M (1.75) / IQ2_XXS (2.06) | not recorded | 183.8 GB | not measured | not measured | Its maker built it for one DGX Spark. Untested in Dolerite. |
-| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not recorded | not measured | not measured | converts, not run |
+**Short answer:** Take the IQ2_M GGUF, the file that we ran. With 96 GB of RAM it wrote 2 tokens/s. The IQ1_M pack is for one DGX Spark (its maker).
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Xylolabs IQ2_M GGUF](https://huggingface.co/Xylolabs/GLM-5.4-GGUF) | IQ1_M (1.75) / IQ2_XXS (2.06) / IQ2_S (2.56) / IQ3_XXS (3.06) / IQ3_S (3.44) | 268.5 GB | 2 | 99 | You convert it yourself. We ran it. Other weights: Q6_K (6.56) / Q8_0 (8.5) / Q4_K (4.5). |
+| [GLM-5.4-IQ1_M.basalt](https://huggingface.co/Xylolabs/GLM-5.4-Basalt) | IQ1_M (1.75) / IQ2_XXS (2.06) | 183.8 GB | not measured | not measured | For one DGX Spark (its maker). Untested in Dolerite. |
+| Other GGUF types | IQ1 to IQ4, Q2 to Q8_0, MXFP4, MXFP8, NVFP4 | not recorded | not measured | not measured | may convert, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
 **In simple words.** IQ2_M is the larger file that we ran: it keeps more detail and needs about 268 GB. The IQ1_M pack is much smaller because it rounds the experts harder, and its maker built it for a different computer. Its maker's page gives its error figures. This is a very large model: both run slowly on one 32 GB card.

@@ -9,15 +9,17 @@ and tools work as on [Hy4-flash](hy4-flash.md). This page covers what differs: t
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Other weights | Size | Write | Read | Use it when |
-| --- | --- | --- | --- | --- | --- | --- |
-| [Hy4.1-Flash-STQ-4.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 149.9 GB | not measured | not measured | Its maker: 96 to 128 GB of RAM, or one 96 GB card. Top-1 against BF16 87.36% (maker's check). Loads about 78.2 GiB. |
-| [Hy4.1-Flash-STQ-3.500bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.5 | Q8_0 (8.5) / BF16 (16) | 140.6 GB | not measured | not measured | Its maker: 96 GB of RAM, or one 96 GB card. Top-1 against BF16 86.32% (maker's check). Loads about 69.5 GiB. |
-| [Hy4.1-Flash-STQ-3.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.0 | Q8_0 (8.5) / BF16 (16) | 131.3 GB | 86 | 4,338 | Its maker: 64 to 96 GB of RAM, or one 96 GB card. Top-1 against BF16 83.79% (maker's check). Loads about 60.9 GiB. |
-| [Hy4.1-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4.1-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.8 GB | 37 | 2,323 | NVFP4 fits a 96 GB card at an 8K context, so no expert runs from RAM there. Top-1 85.97%. Less close to BF16 than Q6_K / Q5_K. |
-| Standard pack, [built from BF16](#convert-from-bf16) | Q6_K (6.56) / Q5_K (5.5) | not recorded | not recorded | not measured | not measured | The experts run from RAM and you want the closest values: top-1 89.32%. |
+**Short answer:** With 96 GB of RAM take STQ 3.0, which wrote 86 tokens/s in our test against 37 for NVFP4. Take the standard pack when you need the closest values (its maker).
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+| File | Experts (bits per weight) | Other weights | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Hy4.1-Flash-STQ-4.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 149.9 GB | not measured | not measured | 96 to 128 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 87.36% (its maker). Loads about 78.2 GiB. |
+| [Hy4.1-Flash-STQ-3.500bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.5 | Q8_0 (8.5) / BF16 (16) | 140.6 GB | not measured | not measured | 96 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 86.32% (its maker). Loads about 69.5 GiB. |
+| [Hy4.1-Flash-STQ-3.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.0 | Q8_0 (8.5) / BF16 (16) | 131.3 GB | 86 | 4,338 | 64 to 96 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 83.79% (its maker). Loads about 60.9 GiB. |
+| [Hy4.1-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4.1-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.8 GB | 37 | 2,323 | NVFP4 fits a 96 GB card at an 8K context, so no expert runs from RAM there. Top-1 85.97% (its maker). Less close to BF16 than Q6_K / Q5_K. |
+| Standard pack, [built from BF16](#convert-from-bf16) | Q6_K (6.56) / Q5_K (5.5) | not recorded | not recorded | not measured | not measured | The experts run from RAM and you want the closest values: top-1 89.32% (its maker). |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
 **In simple words.** All these files hold the same model with its numbers rounded in different ways. Q6_K and Q5_K keep the most detail and need the most room. NVFP4 is coarser, and it can stay whole on a 96 GB card, which makes it quick. The STQ files use a cleverer code to store more detail in fewer bits; their maker measured them, not us. If your experts run from RAM in any case, take the closest file that fits.

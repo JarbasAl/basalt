@@ -50,7 +50,7 @@ Dolerite writes faster in 21 of 27 rows and reads faster in 24 of 27 rows. llama
 | Dory 2.0 4B, 4 loops | 4 | NVFP4 | 233.4 | 4,103 | NVFP4 | 102.8 | 3,834 |
 | Qwen3.8 Flash-Next 125B | 4 | IQ4_XS | 226.0 | 10,415 | IQ4_XS | 146.7 | 4,015 |
 | Hy4.1-flash | 3 | STQ 3.0 | 86.3 | 4,338 | IQ3_XXS | 57.0 | 1,664 |
-| Step 3.7 Flash | 3 | IQ3_XXS | 68.2 | 3,162 | IQ3_XXS | 82.3 | 2,852 |
+| Step 3.7 Flash | 3 | IQ3_XXS | 75.2 | 3,162 | IQ3_XXS | 82.3 | 2,852 |
 | ERNIE 5.5 Flash | 3 | STQ 2.75 | 64.7 | 2,430 | IQ3_XXS | 24.1 | 649 |
 | Ornith 1.5 122B | 4 | NVFP4 | 55.3 | 3,248 | IQ4_XS | 71.9 | 3,692 |
 | DeepSeek V4.1 Flash | 2 | IQ2_XXS | 46.0 | 1,569 | IQ2_XXS | 38.0 | 1,144 |

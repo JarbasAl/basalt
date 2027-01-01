@@ -23,12 +23,14 @@ Xing4.1 has 45 layers, 128 heads of MLA attention, a lightning indexer that sele
 ## Which file to choose
 
 <!-- files:begin -->
-| File | Experts (bits per weight) | Other weights | Write | Read | Use it when |
-| --- | --- | --- | --- | --- | --- |
-| IQ2_XS GGUF | IQ2_XS (2.31) | Q8_0 (8.5) | 26 | 658 | You convert a 2-bit file yourself. We ran it. |
-| Other GGUF types | IQ2_XXS, IQ3_XXS, Q4_K, Q8_0 and the other expert kernel types | not recorded | not measured | not measured | converts, not run |
+**Short answer:** Take the IQ2_XS file, the only one that we ran. With 96 GB of RAM it wrote 26 tokens/s.
 
-Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read are tokens per second for one request.
+| File | Experts (bits per weight) | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- |
+| IQ2_XS GGUF | IQ2_XS (2.31) | 26 | 658 | Our own 2-bit quantization of the release, not published. We ran it. Other weights: Q8_0 (8.5). |
+| Other GGUF types | IQ2_XXS, IQ3_XXS, Q4_K, Q8_0 and the other expert kernel types | not measured | not measured | may convert, not run |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
 <!-- files:end -->
 
 **In simple words.** The 2-bit file keeps about four levels for each expert number and the other weights at 8 bits. It is the small way to run a large model: expect some mistakes in long or exact work, and test your task. We measured speed, not quality.

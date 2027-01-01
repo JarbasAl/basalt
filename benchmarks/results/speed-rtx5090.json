@@ -219,7 +219,7 @@
    "bits": 3,
    "dolerite": {
     "file": "IQ3_XXS",
-    "write": 68.2,
+    "write": 75.2,
     "read": 3162
    },
    "llama_cpp": {

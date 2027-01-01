@@ -31,4 +31,4 @@ def test_file_tables_follow_files_json():
     for guide in json.loads(model_files_table.DATA.read_text(encoding="utf-8")).values():
         for row in guide["rows"]:
             for value in (row[k] for k in ("speed", "quality", "card") if k in row):
-                assert value["engine"] in ("dolerite", "llama.cpp") and value["hardware"]
+                assert value["engine"] in ("dolerite", "basalt", "llama.cpp") and value["hardware"]
