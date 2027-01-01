@@ -27,6 +27,7 @@ void Prefill::route_hist_reset() {
         if (m.hist != nullptr) {
             cudaStreamSynchronize(m.cs);
             cudaMemset(m.hist, 0, (size_t) m.hist_n * 4);
+            cudaStreamSynchronize(nullptr);   // cleared before the kernels on m.cs count into it
         }
         m.hist_tokens = 0;
         m.hist_on = m.hist != nullptr;

@@ -877,6 +877,12 @@ bool Prefill::Run::execute_grouped(bool& handled) {
                                     return false;
                                 }
                             }
+                            // the taps come from pageable memory, and the next graphs run on m.cs
+                            if (cudaStreamSynchronize(nullptr) != cudaSuccess) {
+                                err = std::string("prefill: restoring drafter taps: ") +
+                                      cudaGetErrorString(cudaGetLastError());
+                                return false;
+                            }
                         }
                     }
                     const int flow = chunk.finish();

@@ -4,7 +4,8 @@
 Starts `basalt --serve --ppl-out DIR/rows.txt`, sends one `GEN 1 score=0 score_top=K <ids>` per conversation (the
 whole stream is teacher-forced, so every reference row exists), splits the rows file per conversation by byte offset
 and writes DIR/conv_NNNN.txt. Conversations longer than --max-context are skipped. Then: score.py REF --basalt
-DIR/conv_*.txt [--smoke], which scores the conversations the file names give."""
+DIR/conv_*.txt [--smoke], which scores the conversations the file names give.
+--engine-args passes extra flags to the engine (for example --engine-args='--loops 2 --gdp-state bf16')."""
 import argparse, os, shlex, subprocess, sys, time
 from pathlib import Path
 from safetensors.numpy import load_file
@@ -47,7 +48,7 @@ _consume = {
     "--conversation-cache-slots", "--conversation-idle-seconds", "--diag-drafter-gpu", "--diag-dump",
     "--diag-gpu-cut", "--diag-gpu-ref", "--diag-gpu-trace", "--diag-logits",
     "--diag-rows", "--diag-tensor-link", "--diag-tier-ram", "--diag-tier-vram",
-    "--dmtp-weights", "--draft-experts", "--draft-log", "--draft-vocab",
+    "--dmtp-weights", "--gdp-state", "--loop-draft", "--loops", "--draft-experts", "--draft-log", "--draft-vocab",
     "--drafter", "--dump-final-r", "--dump-mixed", "--dump-residual",
     "--dump-routing", "--eos-ids", "--exp", "--expert-cache",
     "--expert-profile", "--expert-profile-save", "--expert-profile-save-every", "--gpu",

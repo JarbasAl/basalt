@@ -30,6 +30,8 @@ bool cells_copy(uint8_t* host, uint8_t* dev, size_t at, size_t n, size_t row, in
                                 : cudaMemcpy2D(addr(at), (size_t) cs, host, row, wide, rows, cudaMemcpyHostToDevice);
         if (e == cudaSuccess && rest != 0)
             e = cudaMemcpy2D(addr(at) + wide, (size_t) cs, host + wide, row, rest, rows, cudaMemcpyHostToDevice);
+        // a copy from pageable memory can return before it lands, and the caches are read on other streams
+        if (e == cudaSuccess && !to_host) e = cudaStreamSynchronize(nullptr);
         if (e != cudaSuccess) return false;
         host += rows * row, at += rows * row, n -= rows * row;
     }
