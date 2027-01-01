@@ -17,6 +17,7 @@ import ggufq  # noqa: E402
 from gguf_reader import GGUFFile  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 import iq_fixture  # noqa: E402
+import model_sections  # noqa: E402
 from model_file import SECTION_ALIGN, ModelFile  # noqa: E402
 
 N_EXPERT = 32             # expert_count: the router takes a multiple of 32 and throws otherwise
@@ -589,6 +590,28 @@ class Glm5NextTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             convert.convert(self.args(gguf=[str(bad)]))
         self.assertIn("indexer_compressor_gate", str(cm.exception))
+
+    def without(self, gone):
+        """The tiny GGUF with one tensor left out."""
+        real = {m: getattr(GGUFWriter, m) for m in ("add_f32", "add_raw")}
+        for meth, add in real.items():
+            setattr(GGUFWriter, meth, lambda w, name, *a, add=add: None if name == gone else add(w, name, *a))
+        try:
+            return self.gguf(self.t / "short.gguf")
+        finally:
+            for meth, add in real.items():
+                setattr(GGUFWriter, meth, add)
+
+    def test_a_file_without_any_one_of_its_tensors_is_refused_by_name(self):
+        whole = self.gguf(self.t / "whole.gguf")
+        names = sorted(model_sections.SourceModel([whole], frozenset(), size_of=lambda n, t: 0).where)
+        self.assertGreater(len(names), 90)
+        for name in names:
+            with self.subTest(name):
+                short = self.without(name)
+                with self.assertRaises(SystemExit) as cm:
+                    convert.convert(self.args(gguf=[str(short)], force=True))
+                self.assertIn(name, str(cm.exception))
 
     def test_no_drafter_block_is_refused(self):
         bad = self.gguf(self.t / "bad-nextn.gguf", nextn=0)
