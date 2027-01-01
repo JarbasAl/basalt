@@ -125,7 +125,30 @@ def allocation(ck: DoryCheckpoint):
     return formats, name, hashlib.sha256(raw).hexdigest()
 
 
+POSITIVE = ("vocab_size", "hidden_size", "intermediate_size", "num_hidden_layers", "num_attention_heads",
+            "num_key_value_heads", "head_dim", "linear_num_key_heads", "linear_key_head_dim", "linear_num_value_heads",
+            "linear_value_head_dim", "linear_num_householder", "linear_conv_kernel_dim", "loop_conditioning_hidden_size",
+            "loop_adapter_rank", "n_input_layers", "n_recurrent_layers", "n_output_layers")
+# what the engine's load takes
+RANGES = {"n_recurrent_loops": (1, 16), "loop_conditioning_max_loops": (1, 16), "max_position_embeddings": (1, 1 << 26)}
+
+
+def check_numbers(c: dict) -> None:
+    for k in POSITIVE:
+        if type(c[k]) is not int or c[k] < 1:
+            raise S.ConvertError(f"config.json: {k} is {c[k]!r}, expected a positive integer")
+    for k, (lo, hi) in RANGES.items():
+        if type(c[k]) is not int or not lo <= c[k] <= hi:
+            raise S.ConvertError(f"config.json: {k} is {c[k]!r}, expected an integer from {lo} to {hi}")
+    eps = c["rms_norm_eps"]
+    if type(eps) not in (int, float) or not 0 < eps < math.inf:
+        raise S.ConvertError(f"config.json: rms_norm_eps is {eps!r}, expected a positive number")
+    if c["linear_key_head_dim"] == 128:
+        raise S.ConvertError("config.json: linear_key_head_dim is 128, the GDP kernels take 16, 32 or 64")
+
+
 def check_config(c: dict) -> None:
+    check_numbers(c)
     if c["hidden_act"] != "relu2":
         raise S.ConvertError(f"config.json: hidden_act {c['hidden_act']!r}, expected 'relu2'")
     if c.get("tie_word_embeddings"):

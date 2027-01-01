@@ -22,7 +22,7 @@ CFG = {
     "model_type": "dory2", "hidden_act": "relu2", "tie_word_embeddings": False,
     "vocab_size": 32, "hidden_size": 16, "intermediate_size": 24, "num_hidden_layers": 9,
     "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 4, "max_position_embeddings": 64,
-    "rms_norm_eps": 1e-6,
+    "rms_norm_eps": 1e-6, "n_recurrent_loops": 4, "loop_conditioning_max_loops": 4,
     "layer_types": ["linear_attention", "full_attention", "mlp"] * 3,
     "n_input_layers": 3, "n_recurrent_layers": 3, "n_output_layers": 3,
     "linear_num_key_heads": 2, "linear_key_head_dim": 4, "linear_num_value_heads": 4, "linear_value_head_dim": 4,
@@ -250,7 +250,18 @@ class Dory2RefusalTest(unittest.TestCase):
             "matrix bytes long": (dict(change={"model.layers.1.mixer.o_proj.weight": ("BF16", (16, 16), self.base["model.layers.1.mixer.o_proj.weight"][2] + b"\0\0")}),
                                   "model.layers.1.mixer.o_proj.weight has 514 bytes"),
             "float layer count": (dict(cfg={"num_hidden_layers": 9.0}), "config.json:"),
-            "zero key heads": (dict(cfg={"linear_num_key_heads": 0}), "config.json:"),
+            "zero key heads": (dict(cfg={"linear_num_key_heads": 0}),
+                               "config.json: linear_num_key_heads is 0, expected a positive integer"),
+            "too many loops": (dict(cfg={"n_recurrent_loops": 40}),
+                               "config.json: n_recurrent_loops is 40, expected an integer from 1 to 16"),
+            "no conditioned loops": (dict(cfg={"loop_conditioning_max_loops": 0}),
+                                     "config.json: loop_conditioning_max_loops is 0, expected an integer from 1 to 16"),
+            "negative context": (dict(cfg={"max_position_embeddings": -1}),
+                                 "config.json: max_position_embeddings is -1, expected an integer from 1 to"),
+            "eps as text": (dict(cfg={"rms_norm_eps": "1e-6"}),
+                            "config.json: rms_norm_eps is '1e-6', expected a positive number"),
+            "key width 128": (dict(cfg={"linear_key_head_dim": 128}),
+                              "config.json: linear_key_head_dim is 128, the GDP kernels take 16, 32 or 64"),
         }
         for name, (kw, want) in cases.items():
             with self.subTest(refusal=name):
