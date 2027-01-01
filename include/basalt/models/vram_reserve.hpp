@@ -73,7 +73,7 @@ inline constexpr VramReserveDefault kMladsaReserve = {
     "the kernel modules the first request loads and the room the driver pages in, which the expert arena's plan leaves out",
     "1 GiB on MLA-DSA models"};
 
-/// The looped layout (GLM-5.4): its prompts take up to 1.2 GiB past what the plan counts.
+/// The looped layout (GLM-5.4): its prompts allocate memory that the plan does not count.
 inline constexpr VramReserveDefault kMladsaLoopReserve = {
     "mladsa-loop", 1536, 1536,
     "what the prompts of a looped model allocate after the expert arena's plan",

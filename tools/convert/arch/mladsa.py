@@ -13,15 +13,6 @@ import re
 
 from . import Arch, gguf_stem, register
 
-ATTN_TENSORS = ("attn_norm", "attn_q_a_norm", "attn_kv_a_norm", "attn_q_a", "attn_q_b", "attn_kv_a_mqa", "attn_k_b",
-                "attn_v_b", "attn_output", "ffn_norm")
-INDEXER_TENSORS = ("indexer.k_norm.weight", "indexer.k_norm.bias", "indexer.proj.weight", "indexer.attn_k.weight",
-                   "indexer.attn_q_b.weight")
-DENSE_TENSORS = ("ffn_gate", "ffn_up", "ffn_down")
-MOE_TENSORS = ("ffn_gate_inp.weight", "exp_probs_b.bias", "ffn_gate_exps.weight", "ffn_up_exps.weight",
-               "ffn_down_exps.weight", "ffn_gate_shexp.weight", "ffn_up_shexp.weight", "ffn_down_shexp.weight")
-
-
 def prefix(kv: dict) -> str:
     return kv["general.architecture"] + "."
 
@@ -47,12 +38,48 @@ class MlaDsa(Arch):
             m = re.match(r"blk\.(\d+)\.", name)
             if m and int(m.group(1)) >= n:
                 del model.where[name]
-        # the routed experts and the router are read before `meta_extra`, and an absent layer of experts is a shorter list
-        from model_sections import ConvertError
-        for l in range(int(kv.get(prefix(kv) + "leading_dense_block_count", 0)), n):
-            for t in ("ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"):
-                if f"blk.{l}.{t}.weight" not in model.where:
-                    raise ConvertError(f"the GGUF has no blk.{l}.{t}.weight")
+        # here, before anything is read: the experts and the router are read before `meta_extra`
+        from model_sections import check_shapes
+        self.check(kv, {})
+        check_shapes(model, self.shapes(kv, model.where))
+
+    def shapes(self, kv, have) -> dict:
+        """Every tensor the engine reads with its dimensions in GGUF order. `exp_probs_b.bias` is the one a file may lack."""
+        P = prefix(kv)
+        get = lambda key: int(kv[P + key])
+        e, h, ql, kl = (get(k) for k in ("embedding_length", "attention.head_count", "attention.q_lora_rank",
+                                         "attention.kv_lora_rank"))
+        rope, qk, v = (get(k) for k in ("rope.dimension_count", "attention.key_length_mla", "attention.value_length_mla"))
+        ih, id_ = get("attention.indexer.head_count"), get("attention.indexer.key_length")
+        ne, ffx = get("expert_count"), get("expert_feed_forward_length")
+        shared = ffx * int(kv.get(P + "expert_shared_count", 0))
+        vocab = int(kv.get(P + "vocab_size") or len(kv["tokenizer.ggml.tokens"]))
+        lead = int(kv.get(P + "leading_dense_block_count", 0))
+        ff = get("feed_forward_length") if lead else 0
+        want = {"token_embd.weight": [e, vocab], "output_norm.weight": [e], "output.weight": [e, vocab]}
+        if kv["general.architecture"] == "glm-loop":
+            for c in (0, 1):
+                want.update({f"loop_gate_{c}.weight": [e, 1], f"loop_gate_{c}.bias": [1]})
+        full = indexer_full(kv)
+        for l in range(main_layers(kv)):
+            layer = {"attn_norm": [e], "attn_q_a_norm": [ql], "attn_kv_a_norm": [kl], "ffn_norm": [e],
+                     "attn_q_a": [e, ql], "attn_q_b": [ql, h * qk], "attn_kv_a_mqa": [e, kl + rope],
+                     "attn_k_b": [qk - rope, kl, h], "attn_v_b": [kl, v, h], "attn_output": [h * v, e]}
+            if full[l]:
+                layer.update({"indexer.proj": [e, ih], "indexer.attn_k": [e, id_], "indexer.attn_q_b": [ql, ih * id_]})
+                want.update({f"blk.{l}.indexer.k_norm.{p}": [id_] for p in ("weight", "bias")})
+            if l < lead:
+                layer.update({"ffn_gate": [e, ff], "ffn_up": [e, ff], "ffn_down": [ff, e]})
+            else:
+                layer.update({"ffn_gate_inp": [e, ne], "ffn_gate_exps": [e, ffx, ne], "ffn_up_exps": [e, ffx, ne],
+                              "ffn_down_exps": [ffx, e, ne]})
+                if shared:
+                    layer.update({"ffn_gate_shexp": [e, shared], "ffn_up_shexp": [e, shared],
+                                  "ffn_down_shexp": [shared, e]})
+                if f"blk.{l}.exp_probs_b.bias" in have:
+                    want[f"blk.{l}.exp_probs_b.bias"] = [ne]
+            want.update({f"blk.{l}.{name}.weight": dims for name, dims in layer.items()})
+        return want
 
     def expert_layers(self, model):
         return sorted(int(n.split(".")[1]) for n in model.where if n.endswith(".ffn_gate_exps.weight"))
@@ -77,6 +104,11 @@ class MlaDsa(Arch):
                     "attention.indexer.key_length", "attention.indexer.top_k", "expert_count", "expert_used_count"):
             if int(kv.get(P + key, 0)) <= 0:
                 raise ConvertError(f"the GGUF lacks {P}{key}")
+        # llama.cpp reads a glm-loop file without the key as sigmoid
+        if int(kv.get(P + "expert_gating_func", 2 if kv["general.architecture"] == "glm-loop" else 0)) != 2:
+            raise ConvertError(f"{P}expert_gating_func is not sigmoid (2)")
+        if not kv.get(P + "expert_weights_norm"):
+            raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
         if main_layers(kv) <= 0:
             raise ConvertError("the GGUF has no layers besides the drafter's")
         if not indexer_full(kv)[0]:
@@ -89,27 +121,7 @@ class MlaDsa(Arch):
                 raise ConvertError("the loop has no window")
 
     def meta_extra(self, kv, tensors, own):
-        from model_sections import ConvertError
-        names = set(tensors)
-        full = indexer_full(kv)
         P = prefix(kv)
-        lead = int(kv.get(P + "leading_dense_block_count", 0))
-        need = ["token_embd.weight", "output_norm.weight", "output.weight"]
-        if kv["general.architecture"] == "glm-loop":
-            need += [f"loop_gate_{c}.{part}" for c in (0, 1) for part in ("weight", "bias")]
-        for l in range(main_layers(kv)):
-            b = f"blk.{l}."
-            need += [b + t + ".weight" for t in ATTN_TENSORS]
-            if full[l]:
-                need += [b + t for t in INDEXER_TENSORS]
-            if l < lead:
-                need += [b + t + ".weight" for t in DENSE_TENSORS]
-            else:
-                # the routed experts are in their own section, not among `tensors`
-                need += [b + t for t in MOE_TENSORS if not t.endswith("_exps.weight") and t != "exp_probs_b.bias"]
-        for n in need:
-            if n not in names:
-                raise ConvertError(f"the GGUF has no {n}")
         geometry = {k[len(P):]: v for k, v in kv.items() if k.startswith(P)}
         return {"arch": self.name, "geometry": geometry}
 
