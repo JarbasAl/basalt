@@ -47,7 +47,7 @@ void tail_and_clamp_checks(const std::vector<int32_t>& one) {
 }
 
 // a window past the cache is refused, and an empty one is refused
-void bounds_checks(basalt::model::ModelSession& sess, const std::vector<int32_t>& one, int vocab) {
+void bounds_checks(basalt::models::glm5next::GlmSession& sess, const std::vector<int32_t>& one, int vocab) {
     basalt::model::DecodeRequest dr;
     dr.tokens = one.data();
     dr.n_tokens = 1;
