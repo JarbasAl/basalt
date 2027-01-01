@@ -94,8 +94,10 @@ class MiniMaxDialectTest(unittest.TestCase):
                            "users": {"type": "array", "items": {"$ref": "#/$defs/User"}},
                            "code": {"allOf": [{"type": "string"}, {"minLength": 1}]},
                            "nested": {"type": "object", "properties": {"code": {"allOf": [{"type": "string"}]}}},
+                           "refined": {"type": "object", "properties": {"v": {"type": "string"}},
+                                       "allOf": [{"properties": {"v": {"minLength": 1}}}]},
                            "loop": {"$ref": "#/$defs/Loop"}, "lost": {"$ref": "#/$defs/None"}}}
-        args = {"headers": {"a": "1e3", "b": "true"}, "counts": {"a": 2}, "code": "5", "nested": {"code": "7"},
+        args = {"headers": {"a": "1e3", "b": "true"}, "counts": {"a": 2}, "code": "5", "nested": {"code": "7"}, "refined": {"v": "5"},
                 "users": [{"id": "null", "age": 3, "boss": {"id": "12", "age": 4, "boss": None}}], "loop": "1",
                 "lost": "text"}
 

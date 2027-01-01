@@ -58,11 +58,12 @@ def _value(children: list, text: str, schema, root: dict):
     if all(name == "item" for name, _, _ in children) and "object" not in types:
         items = next((b["items"] for b in branches if isinstance(b.get("items"), dict)), {})
         return [_value(c, t, items, root) for _, c, t in children]
-    props, rest = {}, {}
+    props, rest = {}, {}                              # a property's schemas in every branch: one may only refine another
     for b in branches:
-        props.update(b["properties"] if isinstance(b.get("properties"), dict) else {})
+        for name, prop in (b["properties"] if isinstance(b.get("properties"), dict) else {}).items():
+            props.setdefault(name, []).append(prop)
         rest = b["additionalProperties"] if isinstance(b.get("additionalProperties"), dict) else rest
-    return {name: _value(c, t, props.get(name, rest), root) for name, c, t in children}
+    return {name: _value(c, t, {"anyOf": props[name]} if name in props else rest, root) for name, c, t in children}
 
 
 def arguments(body: str, props: dict, root: dict) -> dict:
