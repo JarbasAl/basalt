@@ -68,7 +68,9 @@ bool Session::ring_open(int want_cap, bool allow_shrink) {
         }
         if (!ring_) return false;
     }
-    if (cudaMemset((uint8_t*) ring_ + 2 * (size_t) cap * stride_, 0, past) != cudaSuccess) {
+    // the tail is zero before the ring's streams read it
+    if (cudaMemset((uint8_t*) ring_ + 2 * (size_t) cap * stride_, 0, past) != cudaSuccess ||
+        cudaStreamSynchronize(nullptr) != cudaSuccess) {
         cudaGetLastError();
         cudaFree(ring_);
         ring_ = nullptr;
