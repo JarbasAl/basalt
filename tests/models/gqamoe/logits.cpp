@@ -1,6 +1,6 @@
 // tests/models/gqamoe/logits.cpp - the logits a pack gives for token ids, for the comparison with llama.cpp.
 //
-//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--ram-mib N] [--before OTHER.txt]
+//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--ram-mib N] [--bus-share X] [--before OTHER.txt]
 // (glm5next_logits is the same program.)
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
@@ -84,7 +84,7 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--bus-share X] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--ram-mib N] [--bus-share X] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0, expert_ram = -1, expert_vram = -1;

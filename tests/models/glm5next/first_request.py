@@ -14,7 +14,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools" / "convert"), str(ROOT / "tools")]
-import test_convert_glm5next  # noqa: E402
+try:
+    import test_convert_glm5next
+except ImportError as e:
+    print(f"skipped: {e}")
+    sys.exit(77)
 
 test_convert_glm5next.N_EXPERT = 352
 import glm5next_tiny_pack  # noqa: E402

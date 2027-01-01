@@ -770,6 +770,10 @@ if(BUILD_TESTING)
   basalt_embed_manifest(glm5next_logits)
   find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    # a first request of a few tokens returns (GPU; needs numpy, else skipped)
+    basalt_gpu_test(NAME glm5next_first_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/first_request.py
+                            $<TARGET_FILE:basalt>)
     # a long prompt with experts in the file, over a tiny pack (GPU; needs numpy, else skipped)
     basalt_gpu_test(NAME glm5next_ring_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/ring_request.py
@@ -777,7 +781,7 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME glm5next_penalty_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/penalty_request.py
                             $<TARGET_FILE:penalty_window>)
-    set_tests_properties(glm5next_ring_request glm5next_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+    set_tests_properties(glm5next_first_request glm5next_ring_request glm5next_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
   # the program tests/models/glm5next/determinism.py runs many times (needs a device; not a ctest case: it is statistical)
   add_executable(glm5next_decode_logits tests/models/glm5next/decode_logits.cpp)
