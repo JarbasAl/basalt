@@ -56,10 +56,12 @@ on by default; `enable_thinking` false turns it off, and there are no reasoning 
 ## Limits
 
 - Text only.
-- One card, or two with `--gpu-mode peer`, and one conversation slot.
-- No drafter.
-- The engine is compared with a numpy forward of the authors' modeling file on a tiny random pack. It is not run on the
-  release weights, so there is no measurement of quality or speed.
+- One conversation slot.
+- One card. `--gpu-mode peer` accepts a second card, and Ling is not run on two cards.
+- No drafter: `--spec 2` or more is turned off with a warning.
+- With a 3-bit pack on an RTX 5090 with 96 GB of RAM, the engine writes 10 tokens per second and reads 190. Quality is
+  not measured on the release weights: the engine is compared with a numpy forward of the authors' modeling file on a
+  tiny random pack.
 
 ---
 [← GLM-5.4](glm54.md) · [Home](../index.md) · [MiniMax M3.1 Flash →](minimax-m3-1-flash.md)

@@ -34,7 +34,7 @@ The KV cache is FP16. A full layer keeps the whole context, a sliding layer keep
 
 ## Pack
 
-No pack is published. The first command above converts a GGUF, split or whole.
+This fork publishes no pack. The first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The router tensors must
 be F32. The projections must have an MMQ product for the prompt path (without it the engine reads prompts in windows

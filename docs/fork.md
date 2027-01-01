@@ -31,8 +31,8 @@ and where to report a problem.
 | [`qwen35moe` experts off the card](models/qwen36-35b-a3b.md#experts-off-the-card) | Runs a pack whose routed experts do not fit on the card, at token widths of 2,048 and 3,072 (the sizes of Ornith 122B) | this fork |
 | [`--bus-share`](configuration/index.md#expert-cache-and-memory) | Sets the share of the expert misses that the PCIe bus carries to the card, in place of the learned share | this fork |
 
-Ready packs, both text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Jarbas/Mistral-5-Flash-IQ2_XXS-Basalt) and
-[Flint 1.1, NVFP4](https://huggingface.co/Jarbas/Flint-v1.1-NVFP4-Basalt).
+Ready packs, all text only: [Mistral 5 Flash, 2-bit experts](https://huggingface.co/Dolerite-Models/Mistral-5-Flash-IQ2_XXS-Basalt),
+[Flint 1.1, NVFP4](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt) and [Dory 2.0 4B, NVFP4](https://huggingface.co/Dolerite-Models/Dory-2.0-4B-NVFP4-Basalt).
 
 ## How Dolerite follows Basalt
 
