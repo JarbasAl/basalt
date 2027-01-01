@@ -137,6 +137,9 @@ PRE_PATTERNS["flint"] = [
     r"| ?[\p{P}\p{S}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
 ]
 PRE_SOURCES["flint"] = "FLINT"
+# Dory 2.0: the one-digit split without the contractions, its checkpoint's own expression, with ignore_merges
+PRE_PATTERNS["dory2"] = TEKKEN_PATTERNS
+IGNORE_MERGES.add("dory2")
 TYPE_BYTE = 6
 QWEN_PRES = {"qwen2", "qwen35", "qwen4"}   # the names that take QWEN35_PATTERN
 
