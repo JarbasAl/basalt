@@ -346,6 +346,7 @@ int ExpertTier::fetch_rows(int layer, Lookup& lk, const int* start, const std::v
 int ExpertTier::fetch_impl(int layer, Lookup& lk, const Use* use, const int* start, const std::vector<int>* warm) {
     fetch_active_.store(false, std::memory_order_relaxed);   // an early return leaves no stale fetch for finish_cpu to observe
     fetch_scratch_used_ = false;
+    fetches_ = true;
     if (s_.diag_tier_frozen) return 0;
     if (direct_vram_ssd_) return fetch_direct_ssd(layer, lk, use, start);
     const bool spilling = reads_.is_open();

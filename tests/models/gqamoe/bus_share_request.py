@@ -1,5 +1,6 @@
 """--bus-share reaches the expert tier, over a tiny Step 3.7 pack whose card slots miss: the TIER report names the share
 that ran. Unset, Step takes 1; 0 leaves every miss to the CPU; with experts read from the file the share does not act.
+Skipped (77) when the card has no room for the expert tier.
 
     python3 bus_share_request.py BUILD/gqamoe_logits
 """
@@ -41,6 +42,9 @@ def main() -> int:
             ram = [] if "--expert-ram" in extra else ["--expert-ram", str(options["experts_n"])]
             r = subprocess.run([logits, str(pack), str(ids), str(Path(d, "out.f32")), "tokens", "--context", "8192",
                                 "--expert-vram", str(slots), *ram, *extra], capture_output=True, text=True, timeout=300)
+            if r.returncode and "not enough device memory for the expert tier" in r.stdout + r.stderr:
+                print("skipped: the card has no room for the expert tier")
+                return 77
             report = re.search(r"TIER final: \d+ lookups:.*?([\d.]+)% bus copy.*?, (bus [^,]*), home", r.stdout + r.stderr)
             ok = (r.returncode == 0 and report is not None and report[2] == share
                   and (float(report[1]) > 0) == crosses)
