@@ -1,0 +1,386 @@
+{
+ "hardware": "NVIDIA RTX 5090 (32 GB), 96 GB RAM",
+ "unit": "tokens per second",
+ "method": "One user. write: mean of the second run of a code, a prose and a Portuguese prompt. read: one prompt of about 15,000 tokens. Each engine has its best settings, with a drafter where the model has one.",
+ "builds": "Dolerite development builds; models that Dolerite takes unchanged from Basalt were measured with Basalt 0.11.0 or with Dolerite",
+ "rows": [
+  {
+   "model": "Qwen4-35B",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 661.1,
+    "read": 30595
+   },
+   "llama_cpp": {
+    "file": "Q4_K_M",
+    "write": 281.0,
+    "read": 13117
+   }
+  },
+  {
+   "model": "Qwen4-35B",
+   "bits": 2,
+   "dolerite": {
+    "file": "Ora 2.6",
+    "write": 546.0,
+    "read": 18817
+   },
+   "llama_cpp": {
+    "file": "Ora 2.6",
+    "write": 244.8,
+    "read": 10123
+   }
+  },
+  {
+   "model": "Qwen4-35B",
+   "bits": 3,
+   "dolerite": {
+    "file": "Ora 3.5",
+    "write": 512.6,
+    "read": 19637
+   },
+   "llama_cpp": {
+    "file": "Ora 3.5",
+    "write": 228.3,
+    "read": 9824
+   }
+  },
+  {
+   "model": "Dory 2.0 4B, 1 loop",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 446.0,
+    "read": 10129
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 247.6,
+    "read": 9138
+   }
+  },
+  {
+   "model": "Inkling 2 Mini",
+   "bits": 2,
+   "dolerite": {
+    "file": "Ora 2.4",
+    "write": 396.1,
+    "read": 14349
+   },
+   "llama_cpp": {
+    "file": "Ora 2.4",
+    "write": 266.6,
+    "read": 6838
+   }
+  },
+  {
+   "model": "Mistral 5 Nano 95B",
+   "bits": 4,
+   "dolerite": {
+    "file": "MXFP4",
+    "write": 395.7,
+    "read": 15729
+   },
+   "llama_cpp": {
+    "file": "4-bit",
+    "write": 167.8,
+    "read": 4066
+   }
+  },
+  {
+   "model": "Flint 1.1",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 392.0,
+    "read": 17257
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 312.4,
+    "read": 17102
+   }
+  },
+  {
+   "model": "Inkling 2 Mini",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 352.3,
+    "read": 20580
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 231.6,
+    "read": 9185
+   }
+  },
+  {
+   "model": "Muse Glimmer 30B",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 351.4,
+    "read": 15872
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 203.4,
+    "read": 7408
+   }
+  },
+  {
+   "model": "Dory 2.0 4B, 2 loops",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 312.3,
+    "read": 6792
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 168.5,
+    "read": 6265
+   }
+  },
+  {
+   "model": "Qwen3.8 Flash-Next 125B",
+   "bits": 3,
+   "dolerite": {
+    "file": "IQ3_XXS",
+    "write": 309.0,
+    "read": 10601
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 159.1,
+    "read": 4261
+   }
+  },
+  {
+   "model": "Nemotron Cascade 3 30B",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 288.3,
+    "read": 5379
+   },
+   "llama_cpp": {
+    "file": "Q4_0",
+    "write": 419.7,
+    "read": 20383
+   }
+  },
+  {
+   "model": "Dory 2.0 4B, 4 loops",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 233.4,
+    "read": 4103
+   },
+   "llama_cpp": {
+    "file": "NVFP4",
+    "write": 102.8,
+    "read": 3834
+   }
+  },
+  {
+   "model": "Qwen3.8 Flash-Next 125B",
+   "bits": 4,
+   "dolerite": {
+    "file": "IQ4_XS",
+    "write": 226.0,
+    "read": 10415
+   },
+   "llama_cpp": {
+    "file": "IQ4_XS",
+    "write": 146.7,
+    "read": 4015
+   }
+  },
+  {
+   "model": "Hy4.1-flash",
+   "bits": 3,
+   "dolerite": {
+    "file": "STQ 3.0",
+    "write": 86.3,
+    "read": 4338
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 57.0,
+    "read": 1664
+   }
+  },
+  {
+   "model": "Step 3.7 Flash",
+   "bits": 3,
+   "dolerite": {
+    "file": "IQ3_XXS",
+    "write": 68.2,
+    "read": 3162
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 82.3,
+    "read": 2852
+   }
+  },
+  {
+   "model": "ERNIE 5.5 Flash",
+   "bits": 3,
+   "dolerite": {
+    "file": "STQ 2.75",
+    "write": 64.7,
+    "read": 2430
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 24.1,
+    "read": 649
+   }
+  },
+  {
+   "model": "Ornith 1.5 122B",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 55.3,
+    "read": 3248
+   },
+   "llama_cpp": {
+    "file": "IQ4_XS",
+    "write": 71.9,
+    "read": 3692
+   }
+  },
+  {
+   "model": "DeepSeek V4.1 Flash",
+   "bits": 2,
+   "dolerite": {
+    "file": "IQ2_XXS",
+    "write": 46.0,
+    "read": 1569
+   },
+   "llama_cpp": {
+    "file": "IQ2_XXS",
+    "write": 38.0,
+    "read": 1144
+   }
+  },
+  {
+   "model": "Mistral 5 Flash 422B",
+   "bits": 2,
+   "dolerite": {
+    "file": "IQ2_XXS",
+    "write": 45.7,
+    "read": 1401
+   },
+   "llama_cpp": {
+    "file": "IQ2_XXS",
+    "write": 29.2,
+    "read": 345
+   }
+  },
+  {
+   "model": "Hy4.1-flash",
+   "bits": 4,
+   "dolerite": {
+    "file": "NVFP4",
+    "write": 37.1,
+    "read": 2323
+   },
+   "llama_cpp": {
+    "file": "IQ4_XS",
+    "write": 46.6,
+    "read": 1589
+   }
+  },
+  {
+   "model": "Xing4.1 Flash 285B",
+   "bits": 2,
+   "dolerite": {
+    "file": "IQ2_XS",
+    "write": 26.0,
+    "read": 658
+   },
+   "llama_cpp": {
+    "file": "2-bit",
+    "write": 34.3,
+    "read": 855
+   }
+  },
+  {
+   "model": "GLM-5.3-Flash 320B",
+   "bits": 3,
+   "dolerite": {
+    "file": "IQ3_XXS",
+    "write": 20.7,
+    "read": 630
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 17.9,
+    "read": 381
+   }
+  },
+  {
+   "model": "Mistral 5 Flash 422B",
+   "bits": 3,
+   "dolerite": {
+    "file": "3-bit",
+    "write": 18.8,
+    "read": 469
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 12.5,
+    "read": 207
+   }
+  },
+  {
+   "model": "MiniMax M3.1 Flash",
+   "bits": 3,
+   "dolerite": {
+    "file": "IQ3_XXS",
+    "write": 7.9,
+    "read": 416
+   },
+   "llama_cpp": {
+    "file": "IQ3_XXS",
+    "write": 9.0,
+    "read": 263
+   }
+  },
+  {
+   "model": "Amazon Ergo 1.1T",
+   "bits": 2,
+   "dolerite": {
+    "file": "IQ2_XXS",
+    "write": 3.3,
+    "read": 330
+   },
+   "llama_cpp": {
+    "file": "IQ2_XXS",
+    "write": 3.0,
+    "read": 102
+   }
+  },
+  {
+   "model": "GLM-5.4 754B",
+   "bits": 2,
+   "dolerite": {
+    "file": "IQ2_M",
+    "write": 2.3,
+    "read": 99
+   },
+   "llama_cpp": {
+    "file": "IQ2_M",
+    "write": 1.6,
+    "read": 91
+   }
+  }
+ ]
+}
