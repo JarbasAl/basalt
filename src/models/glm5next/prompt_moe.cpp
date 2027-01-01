@@ -671,7 +671,7 @@ void PromptMoe::ring_start(int il, int T) {
     }
     if (!from_file.empty() && !copy_from_file(il, from_file, err)) {
         basalt::log::warn("basalt glm5next", "%s", err.c_str());
-        for (const auto& [e, dst] : from_file) ptr[(size_t) e] = nullptr;   // the layer is refused if it routes to one
+        for (const auto& [e, dst] : from_file) pos[(size_t) e] = -1, ptr[(size_t) e] = nullptr;   // as an expert in no place
     }
     ring_has_copy_[slot] = waited;
     if (waited) cudaEventRecord(ring_copied_[slot], copy_);

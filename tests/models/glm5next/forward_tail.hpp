@@ -68,7 +68,7 @@ void bounds_checks(basalt::models::glm5next::GlmSession& sess, const std::vector
     penalised.penalty_freq = 0.1f;
     dr.tokens = one.data();
     dr.sampling = &penalised;
-    check(sess.decode_window(dr).status == basalt::model::Status::Refused, "a window with a penalty is refused");
+    check(sess.decode_window(dr).status == basalt::model::Status::Refused, "a window with a penalty and no history is refused");
     dr.sampling = nullptr;
     check(sess.decode_window(dr).ok(), "the session runs the same window without the penalty");
 }
