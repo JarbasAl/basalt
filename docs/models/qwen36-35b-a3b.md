@@ -20,12 +20,25 @@ The `qwen35moe` architecture: 40 layers (30 gated delta-net, 10 gated attention)
 
 ## Memory and cards
 
-- **Single card only:** All weights and routed experts stay resident on the main Blackwell GPU (21.1 GiB); multi-GPU (`peer` and `split`) is refused.
+- **Single card only:** multi-GPU (`peer` and `split`) is refused. A pack that fits keeps all weights and routed experts on the card (this pack: 21.1 GiB).
+- **Experts in RAM:** see [below](#experts-off-the-card).
 - **Context:** `--max-context`, default 8,192, up to 262,144 (past it with `--rope-scaling yarn --rope-scale F`). Supports `--kv fp16` (default), `--kv int8`, `--kv nvfp4` and the experimental `--kv k8v5` (9.1 KiB per position over the 10 attention layers against int8's 10.3; one card, not with `--kv-resident`).
 - **Slots:** one request runs at a time unless `--max-running N` asks for up to 64, each slot's cells and recurrent state from the
   KV pool while it holds a conversation ([running](../running.md#concurrent-requests)).
 
-## Drafting
+## Experts off the card
+
+The `qwen35moe` family also runs a pack whose routed experts are not on the card. The start plans every expert on the card first. When that plan needs more card memory than is free (for the experts, the context, the slots or the workspace), the experts stay off the card and one conversation runs. The log gives the reason. The start is refused when one conversation of the whole `--max-context` does not fit that way either. `--expert-cache N` or `--resident-budget-gib N` forces the experts off the card.
+
+- The experts are in card slots, in page-locked RAM and, when RAM is short, in the pack file. The CPU computes the experts that are not on the card and do not cross the bus.
+- The dense weights, the MTP drafter and its experts stay on the card.
+- One conversation runs at a time, and its K/V for the whole `--max-context` is allocated at start. `--max-running` is an upper limit.
+- A `--kv-pool` floor of more than one conversation is refused.
+- `--gpu-plan` gives no memory figures for such a start.
+- Drafting works. With `--diag-tier-frozen`, a drafted run and a plain run give the same tokens.
+- A prompt gives the same bits as on a start with all experts on the card. A decoded token agrees only closely: the CPU rounds its experts differently.
+- A decode window runs from the host, not from a captured graph, so it is slower than with all experts on the card.
+
 
 On by default with the pack's MTP drafter (`--spec` default 8; `--spec 0` turns it off). Draft steps run as CUDA graphs, and the draft head scores a reduced candidate vocabulary. Output is bitwise identical to plain decoding.
 

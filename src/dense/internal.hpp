@@ -161,6 +161,8 @@ struct SplitHand {
     size_t first_tap = 0;          ///< the first of them among the drafter's target layers
 };
 
+class TieredExperts;
+
 class Model {
 public:
     Geometry g;
@@ -210,6 +212,7 @@ public:
     // next window waits for them before it writes those rows again (rec_wait), the commits themselves run side by side
     std::vector<cudaEvent_t> commit_ev;
     size_t commit_n = 0;
+    std::unique_ptr<TieredExperts> tiered;       // routed experts that do not all fit on the card (null: none)
     std::unique_ptr<vision::Mmproj> mmproj;
     std::unique_ptr<vision::CudaEncoder> encoder;
     BlockDrafter bd_dec;                         // the block drafter as decode windows run it (its products in Q8 planes)
@@ -226,6 +229,7 @@ public:
     int split_dev = -1;
     int dev = 0;                                 // the CUDA device this card's weights live on
     int home = 0;                                // the device of the card that holds layer 0; later cards' products plan as it
+    Model();   // out of line, as the destructor: TieredExperts is incomplete here
     ~Model();
     bool ensure_chunk(std::string& err, bool is_stage = false);
     /// llama.cpp's MMQ readied for every product of the model (its kernels loaded for each format and height).

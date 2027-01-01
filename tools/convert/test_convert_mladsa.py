@@ -108,17 +108,26 @@ class MlaDsaGgufTest(unittest.TestCase):
         names = [n for n in names if not n.startswith("blk.") or n.split(".")[1] in ("0", str(routed))]
         self.assertGreater(len(names), 30)
 
+        calls = []          # the generator is slow: its writer calls are kept once and replayed with one tensor cut
+
+        def keep(meth, call, w, n, *a):
+            calls.append((meth, call, n, a))
+            return call(w, n, *a)
+        self.patched(keep)
+        path = self.t / "patched.gguf"
+
         for name in names:
-            def cut(meth, call, w, n, *a):
+            w = GGUFWriter()
+            for meth, call, n, a in calls:
                 if n == name and meth == "add_f32":
-                    return call(w, n, a[0][:-1])
-                if n == name and meth == "add_raw":     # one row, or one expert, fewer
+                    a = (a[0][:-1],)
+                elif n == name and meth == "add_raw":   # one row, or one expert, fewer
                     shape, type_name, data = a
-                    return call(w, n, [*shape[:-1], shape[-1] - 1], type_name,
-                                data[:len(data) // shape[-1] * (shape[-1] - 1)])
-                return call(w, n, *a)
+                    a = ([*shape[:-1], shape[-1] - 1], type_name, data[:len(data) // shape[-1] * (shape[-1] - 1)])
+                call(w, n, *a)
+            w.write(path)
             with self.subTest(name):
-                self.refused(self.patched(cut), name)
+                self.refused(path, name)
 
     def test_another_router_gate_is_refused(self):
         for key, value in (("expert_gating_func", 1), ("expert_weights_norm", False)):
