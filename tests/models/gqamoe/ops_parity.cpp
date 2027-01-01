@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <vector>
 
@@ -318,6 +319,92 @@ void check_sparse_attention(bool all) {
     report(all ? "gqa_sparse_attn every cell, 7 x 32 of 192" : "gqa_sparse_attn a third of the cells", host(out, ref.size()), ref, 5e-3);
 }
 
+// the bits of a row's choice and attention do not depend on the rows beside it
+void check_width() {
+    const int T = 40, NKV = 4, NH = 64, H = 16, HD = 192, TOPK = 512, CTX = 12000, B = kIdxBlock;
+    const int64_t stride = (int64_t) (TOPK + 1) * B, blocks = CTX / B, pos0 = CTX - T;
+    auto q = rnd((size_t) T * H * kIdxDim), w = rnd((size_t) T * H), qh = rnd((size_t) T * NH * HD);
+    auto k = rnd((size_t) CTX * NKV * HD), v = rnd((size_t) CTX * NKV * HD);
+    std::vector<uint16_t> sum((size_t) blocks * kIdxDim), kh(k.size()), vh(v.size());
+    for (auto& x : sum) x = __half_as_ushort(__float2half_rn((float) (rng() % 100) * 0.01f - 0.5f));
+    for (size_t i = 0; i < k.size(); ++i) {
+        kh[i] = __half_as_ushort(__float2half_rn(k[i]));
+        vh[i] = __half_as_ushort(__float2half_rn(v[i]));
+    }
+    float *dq = dev(q), *dw = dev(w), *dqh = dev(qh), *scores = dev(std::vector<float>((size_t) T * NKV * blocks));
+    uint16_t *dsum = dev_of(sum), *dk = dev_of(kh), *dvv = dev_of(vh);
+    int32_t *list = dev_of(std::vector<int32_t>((size_t) T * NKV * stride)), *count = dev_of(std::vector<int32_t>((size_t) T * NKV));
+    float* scratch = dev(std::vector<float>(basalt::kernels::gqa_sparse_scratch_floats(T, NH, 64)));
+    float *out = dev(std::vector<float>((size_t) T * NH * HD)), *one = dev(std::vector<float>((size_t) T * NH * HD));
+    for (int splits : {64, 8}) {
+        indexer_select(dq, dw, dsum, pos0, T, H, NKV, TOPK, scores, blocks, list, stride, count, nullptr);
+        basalt::kernels::gqa_sparse_attn(dqh, dk, dvv, NH, NKV, list, count, stride, CTX, T, scratch, splits, out, nullptr);
+        for (int t = 0; t < T; ++t) {
+            indexer_select(dq + (size_t) t * H * kIdxDim, dw + (size_t) t * H, dsum, pos0 + t, 1, H, NKV, TOPK, scores, blocks,
+                           list, stride, count, nullptr);
+            basalt::kernels::gqa_sparse_attn(dqh + (size_t) t * NH * HD, dk, dvv, NH, NKV, list, count, stride, CTX, 1, scratch,
+                                             splits, one + (size_t) t * NH * HD, nullptr);
+        }
+        const auto a = host(out, (size_t) T * NH * HD), b = host(one, (size_t) T * NH * HD);
+        size_t bad = 0, nan = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            bad += std::memcmp(&a[i], &b[i], 4) != 0;
+            nan += std::isnan(a[i]);
+        }
+        std::printf("select and attend, 40 rows vs 1, splits %-3d %zu of %zu differ, %zu NaN  %s\n", splits, bad, a.size(), nan,
+                    bad || nan ? "FAIL" : "ok");
+        failures += bad || nan;
+    }
+}
+
+// the window attention of 192-wide heads against a double reference on the cache's fp16 values, the cache a ring
+void check_window_192(int64_t window, bool wide) {
+    const int T = 7, NKV = 2, NH = 16 * NKV, HD = 192, CAP = 600;
+    const int64_t pos0 = 1000, cells = window + basalt::kernels::kGqaMaxWindow;
+    auto q = rnd((size_t) T * NH * HD), k = rnd((size_t) CAP * NKV * HD), v = rnd((size_t) CAP * NKV * HD);
+    std::vector<uint16_t> kh(k.size()), vh(v.size());
+    for (size_t i = 0; i < k.size(); ++i) {
+        kh[i] = __half_as_ushort(__float2half_rn(k[i]));
+        vh[i] = __half_as_ushort(__float2half_rn(v[i]));
+    }
+    basalt::kernels::GqaWindowSeg seg;
+    seg.k_cache = dev_of(kh);
+    seg.v_cache = dev_of(vh);
+    seg.pos0 = pos0;
+    seg.T = T;
+    seg.hi = pos0 + T;
+    seg.window = window;
+    seg.cap = CAP;
+    seg.causal = true;
+    float* out = dev(std::vector<float>(q.size()));
+    float* scratch = dev(std::vector<float>(basalt::kernels::gqa_decode_scratch_floats(cells, T, NH, HD)));
+    basalt::kernels::gqa_window_attn_segs(dev(q), NH, NKV, HD, &seg, 1, scratch, cells, out, nullptr, wide);
+    std::vector<double> ref(q.size());
+    for (int t = 0; t < T; ++t)
+        for (int h = 0; h < NH; ++h) {
+            const int64_t last = pos0 + t, first = last - window + 1;
+            const int g = h / 16, n = (int) (last - first + 1);
+            std::vector<double> s((size_t) n);
+            double m = -1e300, sum = 0;
+            for (int c = 0; c < n; ++c) {
+                const int cell = (int) ((first + c) % CAP);
+                double dot = 0;
+                for (int d = 0; d < HD; ++d)
+                    dot += (double) q[((size_t) t * NH + h) * HD + d] * __half2float(__ushort_as_half(kh[((size_t) cell * NKV + g) * HD + d]));
+                s[(size_t) c] = dot / std::sqrt((double) HD);
+                m = std::max(m, s[(size_t) c]);
+            }
+            for (int c = 0; c < n; ++c) sum += s[(size_t) c] = std::exp(s[(size_t) c] - m);
+            for (int c = 0; c < n; ++c) {
+                const int cell = (int) ((first + c) % CAP);
+                for (int d = 0; d < HD; ++d)
+                    ref[((size_t) t * NH + h) * HD + d] +=
+                        s[(size_t) c] / sum * __half2float(__ushort_as_half(vh[((size_t) cell * NKV + g) * HD + d]));
+            }
+        }
+    report(wide ? "gqa_window_attn_segs 7 x 32 of 192, wide" : "gqa_window_attn_segs 7 x 32 of 192", host(out, ref.size()), ref, 5e-3);
+}
+
 void time_sparse() {
     const int T = 32, NKV = 4, NH = 64, H = 16, HD = 192, TOPK = 512, CTX = 100000;
     const int64_t stride = (int64_t) (TOPK + 1) * kIdxBlock, blocks = CTX / kIdxBlock;
@@ -454,6 +541,9 @@ int main() {
     check_select(512);
     check_sparse_attention(true);
     check_sparse_attention(false);
+    check_width();
+    check_window_192(512, false);
+    check_window_192(512, true);
     time_sparse();
     check_sparse(32, 4, 4);
     check_sparse(128, 16, 16);
