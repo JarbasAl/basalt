@@ -13,6 +13,8 @@ namespace basalt::models::gqamoe {
 constexpr int kIdxDim = 256;
 /// The positions of one summarised block.
 constexpr int kIdxBlock = 8;
+/// The most indexer heads of one KV head that a selection scores.
+constexpr int kMaxGroupHeads = 16;
 
 /// In place, x [T][heads][256] at positions pos0 + t: BF16, normed per head, BF16, the first `rope` dims rotated NeoX-style
 /// (theta), BF16. `bias` null: the query form, an RMS norm with weight 1 + w, the result rounded to E4M3 (what scores
