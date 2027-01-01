@@ -60,6 +60,7 @@ AREAS = (
     "qwen35",
     "flint",
     "nemotronh",
+    "dory2",
     "gqamoe",
     "mladsa",
     "multi-gpu",
