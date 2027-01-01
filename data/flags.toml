@@ -95,10 +95,10 @@ gpu-plan.doc = {binary = "engine", default = "", text = "Print the `--gpu`, `--g
 plan-reclaim-mib.flag = {value = "CARD:MIB,..", type = "custom", by_hand = true}
 plan-reclaim-mib.help = "--gpu-plan: count this much more of each card as free, by --gpu number (like\n0:21504,1:3100): the memory of a running server the planned start replaces"
 plan-reclaim-mib.doc = {binary = "engine", default = "none", text = "With `--gpu-plan`: memory per card, in MiB and by `--gpu` number, to count as free on top of what the driver reports, for a start that replaces processes running now (a server it restarts). [GPUs](gpus.md#a-start-that-replaces-a-running-server)"}
-loops.flag = {value = "N", type = "int", min = 0, default = 0, models = ["dory2"]}
+loops.flag = {value = "N", type = "int", default = 0, models = ["dory2"]}
 loops.help = "run the recurrent layers N times per token, 1 up to the count the model was\nreleased with (default {default}: that count); fewer loops take less time and KV memory"
 loops.doc = {type = "integer", default = "`0` (the release's count)", text = "Dory 2.0 only. How many times the recurrent layers run for each token. Fewer loops take less time and KV memory and change the output."}
-loop-draft.flag = {value = "N", type = "int", min = 0, default = 0, models = ["dory2"]}
+loop-draft.flag = {value = "N", type = "int", default = 0, models = ["dory2"]}
 loop-draft.help = "draft up to N tokens a window with the same model at 1 loop; the text\nstays the same; needs 2 loops or more (1 to 7; 0 = off)"
 loop-draft.doc = {type = "integer", default = "`0` (off)", text = "Dory 2.0 only. Up to this many tokens are drafted a window by the same weights run at 1 loop, on the model's own cache, and the full model verifies them. The text stays the same; the drafts take a few tens of MiB more. Needs 2 loops or more; `0` turns it off, `1` to `7` draft that many tokens."}
 gdp-state.flag = {value = "FORMAT", type = "choice", choices = ["fp32", "bf16"], default = "fp32", error = "--gdp-state: fp32 or bf16", models = ["dory2"]}

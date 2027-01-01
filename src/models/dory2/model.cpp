@@ -254,7 +254,7 @@ model::Result Dory2Model::plan(const model::LoadRequest& req, core::LoadPlan& re
                                             std::to_string(g.default_loops)};
     const int64_t most = req.max_context > 0 ? std::min<int64_t>(req.max_context, g.context) : g.context;
     const int draft_req = loop_draft_flag();
-    if (draft_req > 7)
+    if (draft_req < 0 || draft_req > 7)
         return {model::Status::Refused,
                 "dory2: --loop-draft " + std::to_string(draft_req) + ", the drafter takes 1 to 7 (0 = off)"};
     const bool drafting = draft_req > 0 && loops > 1;
