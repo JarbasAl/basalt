@@ -5,6 +5,7 @@
 // run() returns immediately; join() orders the main stream behind the peer's row copies.
 #include "models/ernie55/stq_peer_prefill.hpp"
 
+#include "basalt/core/device_copy.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/on_device.hpp"
 #include "basalt/kernels/exl3_kernels.hpp"
@@ -211,7 +212,7 @@ struct StqPeerPrefill::Impl {
         if (ok) {
             std::vector<int32_t> ident((size_t) cr);
             for (int64_t i = 0; i < cr; ++i) ident[(size_t) i] = (int32_t) i;
-            ok = cudaMemcpy(d_ident_, ident.data(), (size_t) cr * 4, cudaMemcpyHostToDevice) == cudaSuccess;
+            ok = core::device_copy(d_ident_, ident.data(), (size_t) cr * 4, cudaMemcpyHostToDevice) == cudaSuccess;
         }
         if (ok) {
             ok = cudaStreamCreateWithFlags(&copy_st_, cudaStreamNonBlocking) == cudaSuccess &&

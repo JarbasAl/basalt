@@ -55,8 +55,8 @@ itself. Serve it with an Arm64 Python.
   `load_fence`, `prefetch` and `cpu_relax` (`isb`); a host thread that polls a word the GPU or another thread wrote takes a load
   fence before it reads what the word covers, and one that publishes takes a store fence first.
 - **Synchronous copies.** A `cudaMemcpy` from pageable memory can return before the bytes reach the device, on a discrete card as on
-  an integrated GPU, and a non-blocking stream does not wait for them. A synchronous copy whose bytes such a stream reads goes through
-  `core/device_copy.hpp`, which synchronizes the default stream after it.
+  an integrated GPU, and a non-blocking stream does not wait for them. After a synchronous copy or a `cudaMemset` whose bytes such a
+  stream reads, the default stream is synchronized: `core/device_copy.hpp` does it for a plain copy.
 
 ## Memory
 
