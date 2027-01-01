@@ -77,6 +77,7 @@ inline uint8_t* poisoned(size_t n) {
     uint8_t* p = nullptr;
     cudaMalloc(&p, n);
     cudaMemset(p, 0xa5, n);
+    cudaStreamSynchronize(nullptr);   // a kernel on a non-blocking stream does not wait for the fill
     return p;
 }
 template <class T> T* zeros(size_t n) {
