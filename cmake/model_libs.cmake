@@ -446,7 +446,7 @@ if(BASALT_MODEL_MLADSA)
 endif()
 
 # a decode window's draws under penalties, for tests/models/*/penalty_request.py
-if(BUILD_TESTING AND (BASALT_MODEL_GQAMOE OR BASALT_MODEL_NEMOTRONH OR BASALT_MODEL_MLADSA))
+if(BUILD_TESTING AND (BASALT_MODEL_GQAMOE OR BASALT_MODEL_NEMOTRONH OR BASALT_MODEL_MLADSA OR BASALT_MODEL_GLM5NEXT))
   add_executable(penalty_window tests/models/penalty_window.cpp)
   target_link_libraries(penalty_window PRIVATE models ${_gpu_runtime_target} warnings)
   basalt_embed_manifest(penalty_window)
@@ -682,7 +682,7 @@ add_library(model_glm5next STATIC src/models/glm5next/adapter.cpp src/models/glm
                                   src/models/glm5next/kernels/head_transpose.cu
                                   src/models/glm5next/kernels/expert_sum.cu)
 target_include_directories(model_glm5next PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${_gpu_include_directories})
-target_link_libraries(model_glm5next PUBLIC model tokenizer core kernels expert_tier ${_gpu_runtime_target} warnings)
+target_link_libraries(model_glm5next PUBLIC model tokenizer core kernels expert_tier session_core ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the recurrent KDA step against a CPU oracle at the model's head geometry (GPU)
   add_executable(kda_parity tests/models/glm5next/kernels/kda_parity.cpp)
@@ -764,6 +764,25 @@ if(BUILD_TESTING)
   target_include_directories(glm5next_prompt_moe_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${_gpu_include_directories})
   target_link_libraries(glm5next_prompt_moe_parity PRIVATE model_glm5next ${_gpu_runtime_target} warnings)
   basalt_gpu_test(NAME glm5next_prompt_moe_parity COMMAND glm5next_prompt_moe_parity)
+  # the pack's logits for token ids, compared with llama.cpp's on the same GGUF (tests/models/gqamoe/logits.cpp)
+  add_executable(glm5next_logits tests/models/gqamoe/logits.cpp)
+  target_link_libraries(glm5next_logits PRIVATE models ${_gpu_runtime_target} warnings)
+  basalt_embed_manifest(glm5next_logits)
+  find_package(Python3 3.12 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    # a first request of a few tokens returns (GPU; needs numpy, else skipped)
+    basalt_gpu_test(NAME glm5next_first_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/first_request.py
+                            $<TARGET_FILE:basalt>)
+    # a long prompt with experts in the file, over a tiny pack (GPU; needs numpy, else skipped)
+    basalt_gpu_test(NAME glm5next_ring_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/ring_request.py
+                            $<TARGET_FILE:glm5next_logits>)
+    basalt_gpu_test(NAME glm5next_penalty_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/glm5next/penalty_request.py
+                            $<TARGET_FILE:penalty_window>)
+    set_tests_properties(glm5next_first_request glm5next_ring_request glm5next_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+  endif()
   # the program tests/models/glm5next/determinism.py runs many times (needs a device; not a ctest case: it is statistical)
   add_executable(glm5next_decode_logits tests/models/glm5next/decode_logits.cpp)
   target_link_libraries(glm5next_decode_logits PRIVATE models ${_gpu_runtime_target} warnings)

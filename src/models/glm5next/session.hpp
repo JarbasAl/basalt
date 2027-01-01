@@ -5,6 +5,7 @@
 // owns everything the forward needs so plan() can hand a ready session to the engine.
 #pragma once
 
+#include "basalt/core/head_draws.hpp"
 #include "basalt/model/adapter.hpp"
 #include "models/glm5next/cache_buf.hpp"
 
@@ -120,12 +121,8 @@ private:
     float* logits_ = nullptr;
     float* lp_ = nullptr;   ///< device: row_logprobs' rows and scratch for kExpertRows, made with the session
     int32_t* pick_ = nullptr;     ///< device: kExpertRows tokens, the sampler chain's picks or row_logprobs'
-    float* d_bias_ = nullptr;     ///< device: the request's [n_vocab] bias, added by the sampler
-    float* d_resample_bias_ = nullptr;  ///< device: optional per-row [n_vocab] bias override for resample_row
-    uint32_t* d_mask_ = nullptr;  ///< device: a grammar's packed allow bitmask, for one row drawn again
-    std::vector<float> host_bias_;  ///< the same bias for the greedy argmax, which never enters a kernel
-    bool bias_on_ = false;
-    uint64_t draws_ = 0;          ///< absolute draw index, which Philox counts from
+    core::HeadDraws head_;             ///< the bias, and the draws on the last window's rows
+    std::vector<void*> head_blocks_;   ///< head_'s device memory
     kernels::SamplerParams sampling_{};   ///< what the last window sampled with, which a re-draw repeats
     std::unique_ptr<GlmForward> forward_;
     std::string fwd_err_;   ///< why the forward pass cannot run here, once it has said so

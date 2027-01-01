@@ -1,6 +1,7 @@
 // tests/models/gqamoe/logits.cpp - the logits a pack gives for token ids, for the comparison with llama.cpp.
 //
-//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--before OTHER.txt]
+//     gqamoe_logits PACK.basalt IDS.txt OUT.f32 MODE [--context N] [--expert-cache N] [--expert-ram N] [--expert-vram N] [--resident-gib G] [--ram-mib N] [--bus-share X] [--before OTHER.txt]
+// (glm5next_logits is the same program.)
 //
 // MODE: `tokens` decodes one token a window and writes every position's row; `whole` reads the prompt in one read and
 // writes the last row, then decodes the ids of --then (if given) one by one and writes their rows; `chunks` reads it in
@@ -83,7 +84,7 @@ struct Run {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--bus-share X] [--before F] [--then F]");
+    require(argc >= 5, "usage: gqamoe_logits PACK IDS OUT tokens|whole|chunks|ring|rewind|repeat [--context N] [--expert-cache N] [--ram-mib N] [--bus-share X] [--before F] [--then F]");
     const std::string pack_path = argv[1], mode = argv[4];
     int64_t context = 4096;
     int expert_cache = 0, expert_ram = -1, expert_vram = -1;
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
         else if (a == "--expert-vram") expert_vram = std::atoi(argv[i + 1]);
         else if (a == "--resident-gib") resident_gib = std::atof(argv[i + 1]);
         else if (a == "--bus-share") bus_share = std::atof(argv[i + 1]);
+        else if (a == "--ram-mib") resident_gib = std::atof(argv[i + 1]) / 1024.0;
         else if (a == "--before") before = argv[i + 1];
         else if (a == "--then") then = argv[i + 1];
         else require(false, "unknown option " + a);

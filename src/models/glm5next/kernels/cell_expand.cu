@@ -29,19 +29,6 @@ __global__ void cell_expand_kernel(const int32_t* __restrict__ top_pools, const 
             const int ts = j - kpool * n_top_pool;
             const int32_t m = tail_idxs[(size_t) ts * gridDim.x + t];
             cell = (m != sentinel) ? m : -1;
-            // A tail cell in a pool this token already attends is a duplicate: the pool expansion emits all of that
-            // pool's member cells, and the tail's cells always live in the token's own pool. Attending one twice
-            // doubles its weight in the softmax - the freshest kpool-1 rows of the context, which is most of a short
-            // one and vanishes relative to a long one. A duplicate becomes a masked slot, not a dropped one: n_sel is
-            // the window's contract.
-            if (cell >= 0) {
-                const int32_t pool = cell / kpool;
-                for (int ps = 0; ps < n_top_pool; ++ps)
-                    if (top_pools[(size_t) t * n_top_pool + ps] == pool) {
-                        cell = -1;
-                        break;
-                    }
-            }
         }
         ids_out[(size_t) t * n_sel + j] = cell;
     }

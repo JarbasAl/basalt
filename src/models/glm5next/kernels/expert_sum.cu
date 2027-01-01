@@ -4,6 +4,7 @@
 // token's K expert rows in order, so the sum comes out in the same order as the host reference the port was checked
 // against. The rows arrive as pointers because they are made in three different places; every load is issued before
 // any of them is used, which is what keeps the mapped host rows off the critical path.
+#include "basalt/kernels/cuda_launch.hpp"
 #include "models/glm5next/kernels/expert_sum.hpp"
 
 #include <cuda_runtime.h>
@@ -56,6 +57,8 @@ __global__ void k_put_words(const PutWords s, int* __restrict__ dst, int n) {
 }
 
 }  // namespace
+
+void load_weighted_sum_block() { basalt::kernels::cuda_launch::load_module<k_weighted_sum_block>(); }
 
 void weighted_sum_block(const RowPtrs& rows, const float* w, int n_tokens, int K, int n, float* out,
                         cudaStream_t stream) {

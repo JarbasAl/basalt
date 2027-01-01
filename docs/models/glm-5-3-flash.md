@@ -15,7 +15,13 @@ python3 tools/convert/convert.py --gguf GLM-5.3-Flash-UD-IQ1_S-00001-of-0000N.gg
 
 (the shards after the first are found by name, the architecture is read from the GGUF, and the next-n block is
 kept as the last block). The quantisations this page's numbers come from are UD-IQ1_S, 93,332,244,714 bytes for
-the whole file, and UD-IQ2_XXS. A tiny runnable pack for the tests - 28 MiB, four blocks of hidden 256, its
+the whole file, and UD-IQ2_XXS. The routed experts keep the GGUF's own block types, and layers may
+differ: Unsloth's UD-IQ3_XXS file (four shards) holds IQ2_S, IQ3_S and Q2_K gate and up rows over IQ3_S, IQ4_XS
+and Q3_K down rows. Every type the shared expert tier computes loads; the gate and up rows of one layer must have
+one type.
+
+`tools/convert/glm5next_tiny_gguf.py` writes a tiny random GGUF with those types, at the release's head widths,
+for a comparison with llama.cpp (`glm5next_logits` writes the logits of a pack). A tiny runnable pack for the tests - 28 MiB, four blocks of hidden 256, its
 routed experts IQ2_XXS over IQ3_XXS down:
 
 ```sh

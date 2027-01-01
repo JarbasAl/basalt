@@ -72,6 +72,29 @@ std::string fixture() {
     return make_pack("/tmp/glm5next_runnable.basalt", "");
 }
 
+/// The logits of every position of `tokens`, one token a window on a fresh model of `path`. Empty if it does not run.
+std::vector<float> decode_rows(const std::string& path, const std::vector<int32_t>& tokens) {
+    basalt::models::glm5next::GlmModel m;
+    basalt::core::LoadPlan plan;
+    std::vector<std::unique_ptr<basalt::model::ModelSession>> ss;
+    basalt::model::LoadRequest rq;
+    rq.paths = {path};
+    std::string e;
+    if (!m.plan(rq, plan, ss).ok() || !basalt::core::Loader{}.run(plan, e) || !m.attach(rq, ss).ok() || ss.empty())
+        return {};
+    const int vocab = m.desc().n_vocab;
+    std::vector<float> rows(tokens.size() * (size_t) vocab, 0.f);
+    for (size_t t = 0; t < tokens.size(); ++t) {
+        basalt::model::DecodeRequest dr;
+        dr.tokens = &tokens[t];
+        dr.n_tokens = 1;
+        dr.pos = (int64_t) t;
+        dr.logits = rows.data() + t * (size_t) vocab;
+        if (!ss[0]->decode_window(dr).ok()) return {};
+    }
+    return rows;
+}
+
 bool have_sm120() {
     int n = 0;
     if (cudaGetDeviceCount(&n) != cudaSuccess) return false;
@@ -93,6 +116,9 @@ int argmax(const std::vector<float>& v) {
     for (int i = 1; i < (int) v.size(); ++i) if (v[i] > v[best]) best = i;
     return best;
 }
+
+
+#include "forward_tail.hpp"   // tail_and_clamp_checks and bounds_checks, over the helpers above
 
 }  // namespace
 
@@ -283,6 +309,8 @@ int main() {
                   "the dense block ignores swiglu_clamp_exp");
         }
     }
+
+    tail_and_clamp_checks(one);
 
     // --- the same session, asked for position 0 twice, must answer the same. A session outlives the conversations it
     // serves and this model keeps no checkpoint to restore, so position 0 is the only signal that the KDA state and
@@ -596,32 +624,7 @@ int main() {
         }
     }
 
-    // --- bounds: a window past the cache is refused, and an empty one is refused
-    {
-        basalt::model::DecodeRequest dr;
-        dr.tokens = one.data();
-        dr.n_tokens = 1;
-        dr.pos = (int64_t) sess->context();
-        check(!sess->decode_window(dr).ok(), "a window past the cache is refused");
-        dr.pos = 0;
-        dr.n_tokens = 0;
-        check(!sess->decode_window(dr).ok(), "an empty window is refused");
-        // an id outside the pack's vocab cannot address an embedding row
-        const std::vector<int32_t> bad = {vocab};
-        dr.tokens = bad.data();
-        dr.n_tokens = 1;
-        check(!sess->decode_window(dr).ok(), "a token id outside the vocab is refused");
-        // penalties are not taken: the window is Refused, and the session still runs the same window without them
-        basalt::kernels::SamplerParams penalised;
-        penalised.greedy = true;
-        penalised.penalty_last_n = 64;
-        penalised.penalty_freq = 0.1f;
-        dr.tokens = one.data();
-        dr.sampling = &penalised;
-        check(sess->decode_window(dr).status == basalt::model::Status::Refused, "a window with a penalty is refused");
-        dr.sampling = nullptr;
-        check(sess->decode_window(dr).ok(), "the session runs the same window without the penalty");
-    }
+    bounds_checks(*sess, one, vocab);
 
     // --- the same tokens as one window and one token at a time, in both formats: a causal model cannot tell the two
     //     shapes apart, so what is left over is the kernels. Up to the narrow product's eight columns a window runs
