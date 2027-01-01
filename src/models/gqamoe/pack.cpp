@@ -1,5 +1,6 @@
 // src/models/gqamoe/pack.cpp - reads the gqamoe pack's meta section into a Pack.
 #include "models/gqamoe/pack.hpp"
+#include "models/gqamoe/kernels/indexer.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name, for what a pack's experts are
 
@@ -98,7 +99,6 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     g.n_ff_exp = (int) at("expert_feed_forward_length");
     g.n_ff_shexp = (int) at("expert_shared_feed_forward_length");
     g.n_ff = (int) at("feed_forward_length");
-    g.leading_dense = (int) opt("leading_dense_block_count", 0);
     g.expert_scale = (float) opt("expert_weights_scale", 1.0);
     g.rms_eps = (float) opt("attention.layer_norm_rms_epsilon", 1e-5);
     g.context_length = (int64_t) opt("context_length", 0);
@@ -116,12 +116,12 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": meta.geometry.layer_kinds '" + g.kinds + "' does not describe " + std::to_string(g.n_layers) + " layers";
         return false;
     }
-    // llama.cpp's step35: the rotary width is the dimension count (the head width without one) in the sliding layers and
-    // half of it in the full ones
+    // a file that names both rotary widths (Step 5) means them; otherwise llama.cpp's step35: the dimension count (the
+    // head width without one) in the sliding layers and half of it in the full ones
     const int rot = (int) opt("rope.dimension_count", g.head_dim);
     // ergo's full layers do not rotate: a zero-frequency pair is the identity
-    g.full.rot = g.ergo ? 2 : rot / 2;
-    g.sliding.rot = rot;
+    g.full.rot = g.ergo ? 2 : gj->get("rope.dimension_count_swa") ? rot : rot / 2;
+    g.sliding.rot = (int) opt("rope.dimension_count_swa", rot);
     g.full.theta = (float) opt("rope.freq_base", 10000.0);
     g.sliding.theta = (float) opt("rope.freq_base_swa", g.full.theta);
     const std::vector<float> heads = per_layer(gj->get("attention.head_count"), g.n_layers);
@@ -135,6 +135,21 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         if (a.n_head <= 0 || a.n_head_kv <= 0 || a.n_head % a.n_head_kv) {
             err = path + ": the attention heads (" + std::to_string(a.n_head) + " over " + std::to_string(a.n_head_kv) +
                   " KV heads) do not divide";
+            return false;
+        }
+    }
+    g.idx_heads = (int) opt("indexer.head_count", 0);
+    if (g.idx_heads) {
+        g.idx_dim = (int) at("indexer.key_length");
+        g.idx_rope = (int) at("indexer.rope_dimension_count");
+        g.idx_block = (int) at("indexer.block_size");
+        g.idx_top_k = (int) at("indexer.top_k");
+        if (!missing.empty() || g.idx_dim != 256 || g.idx_block != 8 || g.idx_rope <= 0 || g.idx_rope % 2 || g.idx_rope > 256 ||
+            g.idx_top_k <= 0 || g.full.n_head_kv <= 0 || g.idx_heads % g.full.n_head_kv || g.idx_heads / g.full.n_head_kv > kMaxGroupHeads ||
+            g.full.n_head != 16 * g.full.n_head_kv ||
+            g.head_dim != 192) {
+            err = path + ": the sparse indexer takes keys of 256, blocks of 8, 16 query heads of 192 values a KV head and "
+                         "indexer heads that divide among the KV heads, at most 16 each";
             return false;
         }
     }
@@ -166,12 +181,14 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
     }
     p.experts_range = p.file.range("experts");
     if (!read_expert_layout(p.file, g.n_layers, p.experts, err)) return false;
+    // the dense layers lead the stack, and Step 5's last layer is dense too: the tensors say which they are
     for (int l = 0; l < g.n_layers; ++l) {
         const bool listed = l < (int) p.experts.size() && p.experts[(size_t) l].blob_bytes != 0;
-        if (listed != g.is_moe(l)) {
-            err = path + ": layer " + std::to_string(l) + " " + (listed ? "lists" : "does not list") + " experts in experts.layout";
+        if (listed == (p.find("blk." + std::to_string(l) + ".ffn_up.weight") != nullptr)) {
+            err = path + ": layer " + std::to_string(l) + " needs either experts in experts.layout or a dense ffn_up.weight";
             return false;
         }
+        g.moe.push_back(listed);
     }
     p.experts.resize((size_t) g.n_layers);
     return true;

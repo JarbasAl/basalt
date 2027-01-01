@@ -1,8 +1,9 @@
 """A short first request returns. A kernel loads at its first launch, and a launch that loads one while the stream waits for the
-host (the experts' join word) never returns. Each case is its own process with a time limit, over Step 3.7's and Ergo's tiny packs
-whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no other layer uses. Then a
-resume over sliding cells a longer read overwrote is refused. BF16 dense weights run with head counts of whole 16s, and a
-BF16 head gate of 4 rows is refused at load (the converter's own refusal switched off to make that pack).
+host (the experts' join word) never returns. Each case is its own process with a time limit, over tiny packs of Step 3.7,
+Ergo and Step 5 whose card slots miss: experts in RAM and in the file, and all in RAM; the head has a kernel no
+other layer uses. Then a resume over sliding cells a longer read overwrote is refused. BF16 dense weights run with head
+counts of whole 16s, and a BF16 head gate of 4 rows is refused at load (the converter's own refusal switched off to make
+that pack).
 
     python3 first_request.py BUILD/gqamoe_logits
 """
@@ -21,14 +22,16 @@ except ImportError as e:
     print(f"skipped: {e}")
     sys.exit(77)
 
+BASE = dict(layers="SSSFSSSF", window=512, context=8192, dense="Q8_0", output="BF16")
+# the writer's options, the experts a layer holds in RAM beside the file, and the fewest card slots the model takes
 SHAPES = {
-    "step35": dict(layers="SSSFSSSF", dense_layers=3, heads_full=4, heads_sliding=6, kv_heads=2, window=512, experts_n=352,
-                   experts_used=8, context=8192, dense="Q8_0", output="BF16"),
-    "ergo": dict(layers="SSSFSSSF", dense_layers=1, heads_sliding=8, kv_heads=2, window=512, experts_n=256, experts_used=3,
-                 context=8192, dense="Q8_0", output="BF16"),
+    "step35": (tiny_gguf, dict(BASE, arch="step35", dense_layers=3, heads_full=4, heads_sliding=6, kv_heads=2, experts_n=352,
+                               experts_used=8), 120, 8),
+    "ergo": (tiny_gguf, dict(BASE, arch="ergo", dense_layers=1, heads_sliding=8, kv_heads=2, experts_n=256, experts_used=3),
+             120, 3),
+    "step5": (tiny_gguf, dict(BASE, dense_layers=3, head=192, heads_full=64, heads_sliding=8, kv_heads=4, experts_n=352,
+                              experts_used=8, rope_full=1e7, indexer=1, rope_dims=64), 175, 15),
 }
-CASES = {"RAM and file": "120", "RAM": "352"}   # experts a layer holds in RAM
-SLOTS = {"step35": "8", "ergo": "3"}            # on the card: the fewest each takes
 
 
 def main() -> int:
@@ -56,7 +59,7 @@ def bf16(a, env) -> int:
     for name, heads, refused in (("16 and 32 heads", (16, 32), False), ("4 and 6 heads", (4, 6), True)):
         with tempfile.TemporaryDirectory() as d:
             gguf, pack, ids = Path(d, "m.gguf"), Path(d, "m.basalt"), Path(d, "p.ids")
-            shape = dict(SHAPES["step35"], dense="BF16", heads_full=heads[0], heads_sliding=heads[1])
+            shape = dict(SHAPES["step35"][1], dense="BF16", heads_full=heads[0], heads_sliding=heads[1])
             tiny_gguf.write(gguf, tiny_gguf.options(**shape), tiny_gguf.Ggml(a.lib) if a.lib else None)
             subprocess.run([sys.executable, "-c", UNCHECKED, str(root / "tools/convert/convert.py"), "--gguf", str(gguf),
                             "--out", str(pack)], check=True, env=env, stdout=subprocess.DEVNULL)
@@ -75,17 +78,19 @@ def bf16(a, env) -> int:
 
 
 def run(a, arch, env) -> int:
+    writer, options, ram, slots = SHAPES[arch]
     root, failed = tiny_gguf.ROOT, 0
     with tempfile.TemporaryDirectory() as d:
         gguf, pack, ids = Path(d, "m.gguf"), Path(d, "m.basalt"), Path(d, "p.ids")
-        tiny_gguf.write(gguf, tiny_gguf.options(arch=arch, **SHAPES[arch]), tiny_gguf.Ggml(a.lib) if a.lib else None)
+        writer.write(gguf, writer.options(**options), tiny_gguf.Ggml(a.lib) if a.lib else None)
         subprocess.run([sys.executable, str(root / "tools/convert/convert.py"), "--gguf", str(gguf), "--out", str(pack)],
                        check=True, env=env, stdout=subprocess.DEVNULL)
-        cases = [(rows, "whole", name, ram) for rows in (1, 4, 24) for name, ram in CASES.items()]
-        for rows, mode, name, ram in cases + [(1500, "ring", "RAM", CASES["RAM"])]:
+        cases = [(rows, "whole", name, held) for rows in (1, 4, 24)
+                 for name, held in (("RAM and file", ram), ("RAM", options["experts_n"]))]
+        for rows, mode, name, held in cases + [(1500, "ring", "RAM", options["experts_n"])]:
             ids.write_text(" ".join(str(t * 7 % 500) for t in range(rows)))
-            cmd = [a.logits, str(pack), str(ids), str(Path(d, "out.f32")), mode, "--context", "8192", "--expert-vram",
-                   SLOTS[arch], "--expert-ram", ram]
+            cmd = [a.logits, str(pack), str(ids), str(Path(d, "out.f32")), mode, "--context", "8192",
+                   "--expert-vram", str(slots), "--expert-ram", str(held)]
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=a.seconds)
                 result = "ok" if r.returncode == 0 else f"FAIL (exit {r.returncode}): {r.stderr[-400:]}"

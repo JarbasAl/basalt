@@ -37,6 +37,7 @@ const ModelShape kShapes[] = {
     {"Flint-1.1", "flint", "flint", 49, 2048, 256, "fp16", nullptr},
     {"Step-3.7-Flash", "gqamoe", "step35", 45, 4096, 288, "", "step35"},
     {"Amazon-Ergo", "gqamoe", "ergo", 64, 8192, 256, "", "ergo"},
+    {"Step-5-Preview", "gqamoe", "step35", 92, 4096, 352, "", "step35"},
 };
 // registry:end
 
