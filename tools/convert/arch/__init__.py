@@ -91,7 +91,12 @@ def register(arch: Arch, *names: str) -> None:
         REGISTRY[n] = arch
 
 
-def for_architecture(name) -> Arch:
-    """The rules for `general.architecture`; an architecture without its own entry is converted as Flash-Next."""
+def known() -> dict[str, Arch]:
+    """Every `general.architecture` with rules of its own."""
     from . import qwen4exp, deepseek41, hy4flash, glm5next, nemotronh, mladsa, gqamoe, minimax_m3  # noqa: F401  (register themselves)
-    return REGISTRY.get(name) or REGISTRY["qwen4exp"]
+    return REGISTRY
+
+
+def for_architecture(name) -> Arch:
+    """The rules for `general.architecture`; a pack of an architecture without its own entry is read as Flash-Next's."""
+    return known().get(name) or REGISTRY["qwen4exp"]

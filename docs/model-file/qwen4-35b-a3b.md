@@ -102,6 +102,29 @@ once at load and never by window size.
 
 How each stage rounds and what it costs in quality: [precision](../precision/qwen4-35b-a3b.md).
 
+## Pack from a GGUF with mixed expert types
+
+[Ora Computing's GGUFs](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF) have 2-bit and 3-bit experts, and layers
+whose gate and up rows differ in type. The engine has kernels for these mixes at this model's width: gate+up IQ2_XXS+IQ2_XS,
+IQ2_XS+IQ2_S, IQ2_S+IQ2_XS, IQ2_S+IQ3_XXS and IQ3_XXS+IQ3_S. It refuses another mix at start.
+
+```sh
+hf download oracomputing/Qwen4-35B-A3B-Ora-GGUF --include "*2.6bpw*" --local-dir gguf
+python3 tools/convert/convert.py --gguf gguf/Qwen4-35B-A3B-Ora-2.6bpw-00001-of-00002.gguf --compat-bf16 --no-vision \
+  --out Qwen4-35B-A3B-Ora-2.6bpw.basalt
+```
+
+`--compat-bf16` widens the Q8_0 hyper-connection and state-space matrices to BF16. These layers decode on the grouped expert
+kernels, not on the device-planned tail, and their prompt path is MMQ.
+
+Ora's GGUF holds a next-n draft layer as its last block. The converter leaves it out. For the drafter and the vision
+sections, give a pack of the model to `--sections-from` and remove `--no-vision`:
+
+```sh
+python3 tools/convert/convert.py --gguf gguf/Qwen4-35B-A3B-Ora-2.6bpw-00001-of-00002.gguf --compat-bf16 \
+  --sections-from Qwen4-35B-A3B-NVFP4.basalt --out Qwen4-35B-A3B-Ora-2.6bpw.basalt
+```
+
 ## Qwen4-35B-A3B EXL3 pack
 
 From an ExLlamaV3 checkpoint ([Qwen4-35B-A3B-exl3](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3), one branch per bitrate),

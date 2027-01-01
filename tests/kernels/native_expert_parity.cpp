@@ -4,6 +4,7 @@
 //     build/native_expert_parity --synthetic GU/DOWN ...      random weights quantized by ggml (e.g. q4_K/q5_1)
 //       `GU/DOWN@H:FF` runs it at another geometry (a pack's true expert shape, e.g. iq2_xxs/iq3_xxs@4096:2048),
 //       `#cL` appends the model's SwiGLU limit (gate capped at L, up clamped to +-L): the CPU and GPU limited paths.
+//       `#oai` takes SwiGLU-OAI (MiniMax M3) on both paths.
 //     build/native_expert_parity --q5_1-min                   the Q5_1 min term on crafted activations
 //     build/native_expert_parity --synthetic nvfp4/nvfp4      NVFP4: the CPU tier and the GPU's generic kernels
 //     build/native_expert_parity --experts FILE [layer ...]   NVFP4 experts of a pack's experts.bin or a .basalt
@@ -108,8 +109,10 @@ int main(int argc, char** argv) {
             // A pack's own expert geometry, when the file's default is not the one to ask about: `iq2_xxs/iq3_xxs@4096:2048`
             int64_t hs = H, fs = FF;
             float clamp = 0.f;
+            bool oai = false;
             if (const size_t hash = arg.find('#'); hash != std::string::npos) {
-                clamp = (float) std::atof(arg.c_str() + hash + 2);   // `#c10`
+                oai = arg.substr(hash) == "#oai";
+                if (!oai) clamp = (float) std::atof(arg.c_str() + hash + 2);   // `#c10`
                 arg = arg.substr(0, hash);
             }
             if (const size_t at = arg.find('@'); at != std::string::npos) {
@@ -133,6 +136,7 @@ int main(int argc, char** argv) {
                 ++failures;
                 continue;
             }
+            f.oai = oai;
             failures += check_blob(f, synthetic_blob(f, i), i, "synthetic", gpu());
         }
     } else if (mode == "--experts") {

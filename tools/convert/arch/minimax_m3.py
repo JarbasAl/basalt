@@ -8,7 +8,7 @@ routed experts go to `experts` as [gate | up | down] blobs.
 from __future__ import annotations
 
 from . import Arch, gguf_stem, register
-from .gqamoe import GLOBAL_TENSORS, GqaMoe
+from .gqamoe import GLOBAL_TENSORS, GqaMoe, check_widths
 
 P = "minimax-m3."
 SIGMOID = 2
@@ -31,6 +31,8 @@ class MiniMaxM3(Arch):
     side_sections = False     # vision is not ported
     sampling_kv = {}
     check_tensors = GqaMoe.check_tensors
+    attn_matrices = GqaMoe.attn_matrices
+    attn_shapes = GqaMoe.attn_shapes
 
     def split_source(self, model, kv):
         self.present = set(model.where)
@@ -58,6 +60,9 @@ class MiniMaxM3(Arch):
             raise ConvertError(f"{P}expert_gating_func is not sigmoid ({SIGMOID})")
         if not kv.get(P + "expert_weights_norm"):
             raise ConvertError(f"{P}expert_weights_norm is off; the engine's sigmoid router normalises the weights")
+        block = int(kv[P + "attention.indexer.block_size"])
+        if not 0 < block <= 1024 or block % 32:
+            raise ConvertError(f"{P}attention.indexer.block_size is {block}; the engine takes multiples of 32 up to 1024")
 
     def meta_extra(self, kv, tensors, own):
         from model_sections import ConvertError
@@ -84,6 +89,14 @@ class MiniMaxM3(Arch):
                                                          int(kv[P + "expert_shared_count"]))
         geometry["swiglu_oai"] = 1
         geometry["vocab_size"] = int(tensors["output.weight"].shape[1])
+        E, hd = int(geometry["embedding_length"]), int(geometry["attention.indexer.key_length"])
+        heads = int(geometry["attention.indexer.head_count"])
+        shapes = self.attn_shapes(dict(geometry, block_count=n), [])
+        for l in range(n):
+            p = f"blk.{l}.indexer."
+            shapes.update({p + "q_proj.weight": [E, heads * hd], p + "k_proj.weight": [E, hd],
+                           p + "q_norm.weight": [hd], p + "k_norm.weight": [hd]})
+        check_widths(tensors, shapes)
         return {"arch": self.name, "geometry": geometry}
 
 
