@@ -200,6 +200,7 @@ core::ExpertTierSpec ErnieModel::tier_spec(int card) const {
     }
     s.pool_affinity = flags_.pool_affinity;
     s.pool_affinity_given = flags_.pool_affinity_given;
+    s.bus_share = (float) flags_.bus_share;
     s.expert_profile = flags_.expert_profile;
     if (cards() > 1) {   // the profile ranks every MoE layer; a split card's tier holds a slice and takes its slice of it
         s.profile_layers = g.n_layers - g.n_dense;

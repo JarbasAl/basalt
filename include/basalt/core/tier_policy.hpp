@@ -462,6 +462,12 @@ inline int adaptive_bus_count(int pinned, int file, float share) {
     return n < 0 ? 0 : n > pinned ? pinned : n;
 }
 
+/// --bus-share: `share` of the `pinned + file` misses go over the bus, to the nearest one and never more than `pinned`;
+/// no clamp and no probe.
+inline int fixed_bus_count(int pinned, int file, float share) {
+    return std::min(pinned, (int) ((float) (pinned + file) * share + 0.5f));
+}
+
 struct BusSplit {
     int copies;
     bool observe;

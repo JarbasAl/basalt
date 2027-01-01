@@ -122,6 +122,8 @@ struct LoadRequest {
     int pool_workers = 0;             ///< CPU pool workers (0: the start-up pick, program::auto_pool_workers)
     kernels::cpu::PoolAffinity pool_affinity = kernels::cpu::PoolAffinity::All;
     bool pool_affinity_given = false;
+    double bus_share = -1;          ///< --bus-share: the bus's share of the expert misses (< 0: learned)
+    bool bus_share_given = false;   ///< honour an explicit `auto` over a model's own fixed share
     int peer_reserve_mib = 600;       ///< default reserve per peer
     bool peer_reserve_given = false;  // honour an explicit reserve even when it equals the default
     std::vector<int> peer_reserves_mib; ///< reserves in peer order

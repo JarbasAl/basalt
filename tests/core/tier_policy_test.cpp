@@ -217,6 +217,16 @@ int main() {
     CHECK(adaptive_bus_count(2, 0, kBusShareMin) == 1);
     CHECK(adaptive_bus_count(10, 0, kBusShareMin) >= 1);  // the floor share still keeps a pinned miss on the bus
 
+    // --bus-share: the given share of all the misses, past the learned one's clamps, never more than the pinned ones
+    CHECK(fixed_bus_count(6, 0, 1.0f) == 6);
+    CHECK(fixed_bus_count(20, 0, 1.0f) == 20);
+    CHECK(fixed_bus_count(1, 0, 1.0f) == 1);
+    CHECK(fixed_bus_count(4, 3, 1.0f) == 4);
+    CHECK(fixed_bus_count(9, 0, 0.0f) == 0);
+    CHECK(fixed_bus_count(10, 0, 0.05f) == 1);   // 0.5 of a miss, to the nearest
+    CHECK(fixed_bus_count(8, 0, 0.25f) == 2);
+    CHECK(fixed_bus_count(3, 9, 0.5f) == 3);
+
     // one fetch observation nudges one step toward the idle side and the share never leaves the band
     CHECK(update_bus_share(kBusShareInit, true) == kBusShareInit - kBusShareStep);
     CHECK(update_bus_share(kBusShareInit, false) == kBusShareInit + kBusShareStep);

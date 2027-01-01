@@ -211,6 +211,7 @@ core::ExpertTierSpec Hy4Model::tier_spec(int card) const {
     }
     s.pool_affinity = flags_.pool_affinity;
     s.pool_affinity_given = flags_.pool_affinity_given;
+    s.bus_share = (float) flags_.bus_share;
     // the profile ranks the 41 MoE layers; a split card's tier holds a slice of them and takes its slice of the ranking
     s.expert_profile = flags_.expert_profile;
     if (cards() > 1) {

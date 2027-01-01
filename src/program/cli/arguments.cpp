@@ -279,6 +279,18 @@ std::optional<int> store_flag(const model::FlagRow& row, const model::FlagValue&
     case Flag::expert_profile: o.expert_profile = text; break;
     case Flag::expert_profile_save: o.expert_profile_save = text; break;
     case Flag::expert_profile_save_every: o.expert_profile_save_min = v.real; break;
+    case Flag::bus_share: {
+        const char* raw = args.next(row.name);
+        char* end = nullptr;
+        const double share = std::strcmp(raw, "auto") == 0 ? -1.0 : std::strtod(raw, &end);
+        if (end && (end == raw || *end != '\0' || !(share >= 0.0 && share <= 1.0))) {
+            basalt::log::error("basalt generate", "--bus-share needs auto or a number from 0 to 1");
+            return 2;
+        }
+        o.bus_share = share;
+        o.bus_share_given = true;
+        break;
+    }
     case Flag::resident_budget_gib: {
         const char* raw = args.next(row.name);
         char* end = nullptr;

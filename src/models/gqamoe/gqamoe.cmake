@@ -29,7 +29,10 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME gqamoe_sparse_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/sparse_request.py
                             $<TARGET_FILE:gqamoe_logits>)
-    set_tests_properties(gqamoe_first_request gqamoe_penalty_request gqamoe_sparse_request
+    basalt_gpu_test(NAME gqamoe_bus_share_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/gqamoe/bus_share_request.py
+                            $<TARGET_FILE:gqamoe_logits>)
+    set_tests_properties(gqamoe_first_request gqamoe_penalty_request gqamoe_sparse_request gqamoe_bus_share_request
                          PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
 endif()
