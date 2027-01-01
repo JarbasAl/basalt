@@ -88,6 +88,16 @@ class Step35GgufTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "indexer.z_proj"):
             self.convert(drop=("blk.0.indexer.z_proj.weight",), **over)
 
+    def test_a_step5_file_that_lost_its_indexer_is_refused(self):
+        over = dict(head=192, heads_full=32, rope_dims=64, indexer=1, dense_last=1)
+        parts = ("q_proj.weight", "k_proj.weight", "z_proj.weight", "proj.weight", "q_norm.weight", "k_norm.weight",
+                 "k_norm.bias")
+        full = tuple(f"blk.{l}.indexer.{s}" for l in (0, 4) for s in parts)
+        with self.assertRaisesRegex(SystemExit, "lacks blk[.]0[.]indexer[.]q_proj"):
+            self.convert(drop=full, **over)
+        with self.assertRaisesRegex(SystemExit, "lacks blk[.]5[.]ffn_up[.]weight"):
+            self.convert(drop=("blk.5.ffn_up.weight",), **over)
+
     def test_dense_last_layer(self):
         """Step 5: the layer after the experts' is dense, and no key says so."""
         _, _, f = self.convert(dense_last=1)
