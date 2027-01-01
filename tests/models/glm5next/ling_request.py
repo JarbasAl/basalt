@@ -2,8 +2,7 @@
 tokens or more take) with 20 tokens decoded after it, and the same 720 tokens decoded one at a time.  Past 36 tokens the
 sparse MLA layers attend the 8 pools of 4 cells that their indexer picks, not the whole context.
 
-The reference is ling_reference.py, a numpy forward written from the authors' modeling file, over the same GGUF.  The
-engine's 8-bit products leave its rows about 0.05 from it.
+The reference is ling_reference.py, a numpy forward written from the authors' modeling file, over the same GGUF.
 
     python3 ling_request.py BUILD/glm5next_logits
 """
