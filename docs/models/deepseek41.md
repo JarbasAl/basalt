@@ -3,6 +3,29 @@
 Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and
 quality: [precision](../precision/deepseek41.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take 1214 UD-IQ1_M. On the 1017 weights this format stayed closer to BF16 than GSQ-RCO IQ2_XXS (KLD 0.278 against 0.431, [precision](../precision/deepseek41.md#against-the-bf16-reference)), at almost the same size. We did not compare the two 1214 files. We ran only the GSQ-RCO one: 46 tokens/s with 96 GB of RAM.
+
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) | IQ1_M (1.75) | 260.0 GB | not measured | not measured | The default 1214 file. |
+| [DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS.basalt](https://huggingface.co/dbirks/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Basalt) | IQ2_XXS (2.06) | 258.6 GB | 46 | 1,569 | 1214 weights in a 2-bit GSQ-RCO quantization: AtomicChat's IQ2_XXS GGUF, which starts from ISTA-DASLab's allocations for 1017, packed by dbirks. We ran it. |
+| [DeepSeek-V4.1-Flash-1214-01.basalt and -02](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) | MXFP4 (4.25) | 510.8 GB | not measured | not measured | You want the release's own values and have the disk and memory for two large parts. Other weights: MXFP8 (8.25). |
+| [DeepSeek-V4.1-Flash-1017-UD-IQ1_M.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | IQ1_M (1.75) | 260.0 GB | not measured | not measured | 1017 weights: faster than UD-IQ2_XXS, and more of the model fits in RAM (its maker). |
+| [DeepSeek-V4.1-Flash-1017-UD-IQ2_XXS.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | IQ2_XXS (2.06) | 285.5 GB | not measured | not measured | 1017 weights, closer to BF16; slower when experts spill to disk (its maker). |
+| [DeepSeek-V4.1-Flash-1017-NVFP4.basalt](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | NVFP4 (4.5) | 428.4 GB | not measured | not measured | You have about 320 GB of RAM or more (its maker). |
+| Unsloth 1017 UD-Q2_K_XL GGUF | MXFP4 (4.25) / IQ3_S down | 343 GB | not measured | not measured | You want the closest 1017 file to BF16 (its maker). Converts, not run by us. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+<!-- files:end -->
+
+**In simple words.** This model is very large, so the file size decides how much comes from the SSD. The 1214 and 1017 files are different versions of the model, not only different roundings. For 1214 the IQ2_XXS file is the smaller one: 258.6 GB against 260.0 GB for UD-IQ1_M. The MXFP4 file keeps the release's own experts. The 1017 NVFP4 file is from NVIDIA's requantized checkpoint. Both need far more room.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 The 1214 pack on [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) is `DeepSeek-V4.1-Flash-1214-UD-IQ1_M`
@@ -21,7 +44,7 @@ for the drafter. The directory needs only `config.json`, `model.safetensors.inde
 `--mmproj` for text only. A standalone drafter GGUF also works with [`--dspark`](../model-file/deepseek.md#deepseek-pack).
 
 1017 packs on [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt), built from Unsloth's GGUFs:
-`DeepSeek-V4.1-Flash-1017-UD-IQ1_M` (about 260 GB) and `-UD-IQ2_XXS` (about 285 GB, closer to BF16, slower when experts spill to disk). Its layout and the DSpark section: [model file](../model-file/deepseek.md#deepseek-pack).
+`DeepSeek-V4.1-Flash-1017-UD-IQ1_M`, `-UD-IQ2_XXS` and `-NVFP4` ([which file](#which-file-to-choose)). Its layout and the DSpark section: [model file](../model-file/deepseek.md#deepseek-pack).
 
 Unsloth's `-UD-Q2_K_XL` (about 343 GB, MXFP4 and IQ3_S down experts, a Q5_K Engram table) has no published pack; it converts
 from the GGUF and is the closest to BF16 ([precision](../precision/deepseek41.md#against-the-bf16-reference)):

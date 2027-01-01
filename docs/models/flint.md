@@ -15,6 +15,22 @@ python3 tools/convert/checkpoint_flint.py --gguf Flint-v1.1-NVFP4.gguf --embeddi
 bin/basalt serve flint-v1.1-nvfp4.basalt --max-context 32768
 ```
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take the one file.
+
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [flint-v1.1-nvfp4.basalt](https://huggingface.co/Dolerite-Models/Flint-v1.1-NVFP4-Basalt) | NVFP4 (4.5) | 22.9 GB | 392 | 17,257 | 78.8 | The only file. The model was trained for these 4-bit weights. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
+<!-- files:end -->
+
+**In simple words.** There is one file. Its maker trained it for 4-bit numbers, and this fork has no larger or smaller file. Text only.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
 `tools/convert/checkpoint_flint.py` builds the pack from the release's NVFP4 GGUF and the token embedding of its BF16

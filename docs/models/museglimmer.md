@@ -4,9 +4,30 @@ Meta's Muse Glimmer 1.5 30B (Apache-2.0): text, images and video, with Meta's DF
 as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and quality:
 [precision](../precision/museglimmer.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take NVFP4. Take an STQ file when your card has no room for it; its maker gives the card size for each.
+
+| File | Weights (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Quality | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Muse-Glimmer-1.5-30B-NVFP4.basalt](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) | NVFP4 (4.5) | 19.3 GB | 351 | 15,872 | 87.0 | The default: Meta's own 4-bit values. |
+| [Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 3.59 average | 16.4 GB | not measured | not measured | not measured | A 24 GB card, two 16 GB cards, or one 16 GB card with `--spec 0` (its maker). Untested in Dolerite. Text weights: 11.93 GiB. |
+| [Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 3.09 average | 14.9 GB | not measured | not measured | not measured | Everything on a 16 GB card (its maker). Untested in Dolerite. Text weights: 10.47 GiB. |
+| [Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 2.59 average | 13.3 GB | not measured | not measured | not measured | A 12 GB card for text, or 16 GB with everything and 256K or more of KV cache (its maker). Untested in Dolerite. Text weights: 9.00 GiB. |
+| [Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) | STQ, 2.09 average | 11.7 GB | not measured | not measured | not measured | Everything on a 12 GB card (its maker). Untested in Dolerite. Text weights: 7.54 GiB. |
+| MXFP8 pack, [built from BF16](#8-bit-packs) | MXFP8 (8.25) | 32.4 GB | not measured | not measured | not measured | You want values closer to BF16, with mean KLD 0.0084 and not 0.0493, at about half the speed (its maker). Built, not run by us. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Quality is our test of 448 questions in ten sets, 0 to 100; one or two points are within its noise.
+<!-- files:end -->
+
+**In simple words.** The model is dense: every number is used for every word, so every file sits on the card. NVFP4 is Meta's own 4-bit version. The STQ files shrink it with a trellis code, for smaller cards: the fewer the bits, the more detail you lose, and we did not run them. MXFP8 goes the other way: about twice the bits, closer to the original and about half the speed, by its maker's figures.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
-`Muse-Glimmer-1.5-30B-NVFP4.basalt` ([Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt), 17.98 GiB),
+`Muse-Glimmer-1.5-30B-NVFP4.basalt` ([Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt)),
 or build it from Meta's NVFP4 release and its `assistant` checkpoint (the drafter) with `tools/convert/convert.py
 --checkpoint DIR --drafter DIR` (16.24 GiB without `--drafter`). Every tensor in it is the release's bytes, the vision
 tower's included, and `convert.py --verify` checks that ([model file](../model-file/museglimmer.md)).
@@ -22,14 +43,7 @@ section) while keeping the token embedding, output head (`1.41 GiB`), norms, ViT
 DFlash 2 drafter (`1.74 GiB`) in their original formats ([model file](../model-file/museglimmer.md#stq-packs),
 [precision](../precision/museglimmer.md#stq-packs)). They run on a single card or across cards with `--gpu-mode split`,
 including `--spec 16`, `--max-running` continuous batching, and `--vision dynamic`. Published on
-[Hugging Face](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) (4-tier lineup):
-
-| Pack | Avg bpw *(MLP / Attn)* | Text weights | File size | Target GPU tier |
-|---|---:|---:|---:|---|
-| `Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt` | 3.59 *(3.50 / 4.00)* | 11.93 GiB | 15.32 GiB | 24 GB / 2× 16 GB split *(or 1× 16 GB `--spec 0`)* |
-| `Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt` | 3.09 *(3.00 / 3.50)* | 10.47 GiB | 13.86 GiB | 16 GB all-in *(+DFlash 2 + Vision + 128K KV)* |
-| `Muse-Glimmer-1.5-30B-STQ-2.50bpw-Attn3.00.basalt` | 2.59 *(2.50 / 3.00)* | 9.00 GiB | 12.39 GiB | 12 GB *(text + 128K KV)* / 16 GB *(all-in + 256K+ KV)* |
-| `Muse-Glimmer-1.5-30B-STQ-2.00bpw-Attn2.50.basalt` | 2.09 *(2.00 / 2.50)* | 7.54 GiB | 10.93 GiB | 12 GB all-in *(+DFlash 2 + Vision + 128K KV)* |
+[Hugging Face](https://huggingface.co/florian862-art/Muse-Glimmer-1.5-30B-STQ-Basalt) (4-tier lineup).
 
 Each `.basalt` file bundles both the `1.74 GiB` DFlash 2 drafter (loaded only when `--spec > 0`) and the `1.61 GiB`
 vision tower (staged in pinned host RAM with `--vision dynamic`, falling back to pageable RAM if pinning fails, `0 GiB` idle VRAM). Prefer `--kv int8` (`~0.31 GiB`

@@ -6,18 +6,28 @@ and tools work as on [Hy4-flash](hy4-flash.md). This page covers what differs: t
 - [Precision](../precision/hy41-flash.md): quality against BF16, KV cache formats and long-context checks.
 - [Speed](#speed): decode and prompt read on one and two cards.
 
-## Choosing a pack
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** With 96 GB of RAM we ran STQ 3.0 (86 tokens/s) and NVFP4 (37). STQ 3.0 is faster but less close to BF16: top-1 83.79% against 85.97% (their makers). STQ 3.5 (86.32%) is closer than NVFP4 and fits 96 GB (its maker; we did not run it). Take the standard pack when you need the closest values.
+
+| File | Experts (bits per weight) | Other weights | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Hy4.1-Flash-STQ-4.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 4.0 | Q8_0 (8.5) / BF16 (16) | 149.9 GB | not measured | not measured | 96 to 128 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 87.36% (its maker). Experts: 69.55 GiB. Loads about 78.2 GiB, or 137.2 GiB with `--ple-io ram`. |
+| [Hy4.1-Flash-STQ-3.500bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.5 | Q8_0 (8.5) / BF16 (16) | 140.6 GB | not measured | not measured | 96 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 86.32% (its maker). Experts: 60.90 GiB. Loads about 69.5 GiB, or 128.5 GiB with `--ple-io ram`. |
+| [Hy4.1-Flash-STQ-3.000bpw-exp.basalt](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | STQ, 3.0 | Q8_0 (8.5) / BF16 (16) | 131.3 GB | 86 | 4,338 | 64 to 96 GB of RAM, or one 96 GB card (its maker). Top-1 against BF16 83.79% (its maker). Experts: 52.25 GiB. Loads about 60.9 GiB, or 119.9 GiB with `--ple-io ram`. |
+| [Hy4.1-flash-NVFP4.basalt](https://huggingface.co/jesdga/Hy4.1-flash-Basalt) | NVFP4 (4.5) | Q8_0 (8.5) | 158.8 GB | 37 | 2,323 | NVFP4 fits a 96 GB card at an 8K context, so no expert runs from RAM there. Top-1 85.97% (its maker). Less close to BF16 than Q6_K / Q5_K. Loads about 85.4 GiB. |
+| Standard pack, [built from BF16](#convert-from-bf16) | Q6_K (6.56) / Q5_K (5.5) | not recorded | not recorded | not measured | not measured | The experts run from RAM and you want the closest values: top-1 89.32% (its maker). |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+<!-- files:end -->
+
+**In simple words.** All these files hold the same model with its numbers rounded in different ways. Q6_K and Q5_K keep the most detail and need the most room. NVFP4 is coarser, and it can stay whole on a 96 GB card, which makes it quick. The STQ files use a cleverer code: by their maker's figures 3.5 and 4.0 bits are closer to the original than NVFP4, and 3.0 bits is less close. We did not check those figures. If your experts run from RAM in any case, take the closest file that fits.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
 
 Experts that do not fit in GPU memory run from system RAM, which is slower. If NVFP4 fits on your card, it avoids that. If experts
 run from RAM with either pack, the standard one keeps more quality.
-
-| Your machine | Pack | Conversion option / source | Loaded weights | Top-1 against BF16 |
-| --- | --- | --- | ---: | ---: |
-| One 96 GB card (more context headroom) or 96–128 GB RAM + smaller cards | [STQ-Trellis 4.000 bpw](#community-stq-packs) | [Hugging Face](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | about 78.2 GiB | 87.36% |
-| One 96 GB card (more context headroom) or 96 GB RAM + smaller cards | [STQ-Trellis 3.500 bpw](#community-stq-packs) | [Hugging Face](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | about 69.5 GiB | 86.32% |
-| One 96 GB card (maximum context headroom) or 64–96 GB RAM + smaller cards | [STQ-Trellis 3.000 bpw](#community-stq-packs) | [Hugging Face](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt) | about 60.9 GiB | 83.79% |
-| One 96 GB card | NVFP4 | `--nvfp4` | about 85.4 GiB | 85.97% |
-| Smaller cards with the experts mostly in RAM | Q6_K and Q5_K (standard) | none | 110.3 GiB | 89.32% |
 
 The standard pack does not fit a 96 GB card, so part of its experts would run from RAM there. With NVFP4, an RTX PRO 6000
 [held every expert](https://github.com/jesdga95/basalt/pull/4492#issuecomment-8042188543) at an 8K context, using a pack of a
@@ -41,13 +51,7 @@ Hessian-calibrated trellis coding over Hadamard-rotated tiles — directly from
 The dense trunk (Q8_0 / BF16), the E4M3 Engram table (`59.01 GiB`, kept in the file and read by row by default via
 `--ple-io direct`), the SigLIP2 vision tower and the DFly2.1 drafter stay as published. Published on
 [Hugging Face](https://huggingface.co/florian862-art/Hy4.1-flash-STQ-Basalt)
-([precision](../precision/hy41-flash.md#stq-trellis-pair1-v8-packs)):
-
-| Pack | Routed experts avg bpw | Routed experts | Disk | Loaded (`--ple-io direct`) | System RAM |
-| --- | ---: | ---: | ---: | ---: | --- |
-| `Hy4.1-Flash-STQ-4.000bpw-exp.basalt` | 4.000 | 69.55 GiB | 139.57 GiB | ~78.2 GiB (`137.2 GiB` with `--ple-io ram`) | 96 to 128 GB (or 1× 96 GB VRAM) |
-| `Hy4.1-Flash-STQ-3.500bpw-exp.basalt` | 3.500 | 60.90 GiB | 130.92 GiB | ~69.5 GiB (`128.5 GiB` with `--ple-io ram`) | 96 GB (or 1× 96 GB VRAM) |
-| `Hy4.1-Flash-STQ-3.000bpw-exp.basalt` | 3.000 | 52.25 GiB | 122.27 GiB | ~60.9 GiB (`119.9 GiB` with `--ple-io ram`) | 64 to 96 GB (or 1× 96 GB VRAM) |
+([precision](../precision/hy41-flash.md#stq-trellis-pair1-v8-packs)).
 
 SHA-256 checksums:
 - `Hy4.1-Flash-STQ-4.000bpw-exp.basalt`: `fc8a68baeb5908e95226367b7f31e92d17c5c2efb420d5bcde4eefb9ac0f8178`
@@ -102,7 +106,7 @@ python3 tools/convert/convert.py --verify Hy4.1-flash-Q6_K-Q5_K.basalt --gguf Hy
 
 The converter recognizes a `Hy4.1-flash` prefix in the BF16 GGUF name or filename. For generic filenames
 pass `--name "Hy4.1-flash Q6_K-Q5_K"`. Omit `--dfly` for a target-only pack. For text only, skip the projector
-export and replace `--mmproj mmproj-Hy4.1-flash.gguf` with `--no-vision`. For the [NVFP4 pack](#choosing-a-pack),
+export and replace `--mmproj mmproj-Hy4.1-flash.gguf` with `--no-vision`. For the [NVFP4 pack](#which-file-to-choose),
 add `--nvfp4` and change both output and verification filenames. The separate `--dense-q6k` option
 changes dense projections on the NVFP4 path. For all Q6_K, add `--experts-q5k none`.
 `--experts-q5k LAYERS` names other Q5_K layers (`1-41` for all). Change the output filename with either. Rebuild from BF16 to change expert precision.

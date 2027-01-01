@@ -17,6 +17,24 @@ bin/basalt serve GLM-5.4-IQ2_M.basalt --max-context 32768
 
 The source is `glm-dsa.cpp` of llama.cpp and the metadata of `Xylolabs/GLM-5.4-GGUF` (`IQ2_M`).
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take the IQ2_M GGUF, the file that we ran. With 96 GB of RAM it wrote 2 tokens/s. The IQ1_M pack is for one DGX Spark (its maker).
+
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Xylolabs IQ2_M GGUF](https://huggingface.co/Xylolabs/GLM-5.4-GGUF) | IQ1_M (1.75) / IQ2_XXS (2.06) / IQ2_S (2.56) / IQ3_XXS (3.06) / IQ3_S (3.44) | 268.5 GB | 2 | 99 | You convert it yourself. We ran it. Other weights: Q6_K (6.56) / Q8_0 (8.5) / Q4_K (4.5). |
+| [GLM-5.4-IQ1_M.basalt](https://huggingface.co/Xylolabs/GLM-5.4-Basalt) | IQ1_M (1.75) / IQ2_XXS (2.06) | 183.8 GB | not measured | not measured | For one DGX Spark (its maker). Untested in Dolerite. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+<!-- files:end -->
+
+**In simple words.** IQ2_M is the larger file that we ran: it keeps more detail and is about 268 GB. The IQ1_M pack is much smaller because it rounds the experts harder, and its maker built it for a different computer. Its maker's page gives its error figures. This is a very large model: IQ2_M runs slowly on one 32 GB card, and we did not run IQ1_M.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Model
 
 | Property | Value |

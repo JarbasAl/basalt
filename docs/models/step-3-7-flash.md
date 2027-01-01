@@ -17,6 +17,23 @@ bin/basalt serve Step-3.7-Flash-UD-IQ3_XXS.basalt --max-context 32768
 
 Architecture id `gqamoe`, file architecture `step35`. What it supports next to the others: [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take the one ready file. We tested it with a 32 GB card and 96 GB of RAM.
+
+| File | Experts (bits per weight) | Size | Card memory | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Step-3.7-Flash-UD-IQ3_XXS.basalt](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt) | IQ3_XXS (3.06) | 73.8 GB | 28,787 MiB | 75 | 3,162 | We tested it on a 32 GB card with 96 GB of RAM. Text only, no drafter. You can also convert the GGUF yourself. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request. Card memory is at a context of 32K.
+<!-- files:end -->
+
+**In simple words.** There is one ready file, with 3-bit experts. The model is much larger than a 32 GB card, so the experts live in RAM and the busiest move to the card. A 2-bit file would need less RAM and, as a general rule, make more mistakes; nobody has run one here. We did not measure the quality of this file.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Layers
 
 45 layers, hidden 4,096, heads of 128 values. Each layer is `x + attention(rms_norm(x))` then `x + ffn(rms_norm(x))`.
@@ -34,7 +51,8 @@ The KV cache is FP16. A full layer keeps the whole context, a sliding layer keep
 
 ## Pack
 
-This fork publishes no pack. The first command above converts a GGUF, split or whole.
+Ready pack: [Step 3.7 Flash, 3-bit experts](https://huggingface.co/Dolerite-Models/Step-3.7-Flash-UD-IQ3_XXS-Basalt).
+To build one, the first command above converts a GGUF, split or whole.
 
 The converter keeps the file's tensors as they are and leaves out the next-n drafter layers. The router tensors must
 be F32. The projections must have an MMQ product for the prompt path (without it the engine reads prompts in windows

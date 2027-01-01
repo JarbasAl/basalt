@@ -18,6 +18,23 @@ bin/basalt serve MiniMax-M3.1-Flash-UD-IQ3_XXS.basalt --max-context 32768
 Architecture id `gqamoe`, file architecture `minimax-m3`. What it supports next to the others: [models](index.md).
 Text only: the vision encoder is not ported.
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take UD-IQ3_XXS, the only file that we ran.
+
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Unsloth UD-IQ3_XXS GGUF](https://huggingface.co/unsloth/MiniMax-M3.1-Flash-GGUF) | IQ3_XXS (3.06) | 160.0 GB | 8 | 416 | You convert it yourself. We ran it; writing is slow. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+<!-- files:end -->
+
+**In simple words.** One GGUF file is the one we ran: 3-bit experts, a common middle ground. It writes slowly on one 32 GB card. The converter accepts other rounding types, but nobody has run them here, so a smaller file is a test of your own.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Layers
 
 60 layers, hidden 6,144. Each layer is `x + attention(rms_norm(x))` then `x + ffn(rms_norm(x))`.

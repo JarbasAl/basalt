@@ -5,9 +5,30 @@ next-n drafter as the last one, KDA (linear attention) blocks with sparse-MLA bl
 experts a layer with one shared expert, and mHC hyper-connections over four streams. What it supports next to
 the others: [models](index.md).
 
+## Which file to choose
+
+<!-- files:begin -->
+**Short answer:** Take UD-IQ3_XXS: with 96 GB of RAM it wrote 21 tokens/s in our test, and the 4-bit NVFP4 pack wrote 7.
+
+| File | Experts (bits per weight) | Size | Write, tokens/s | Read, tokens/s | Use it when |
+| --- | --- | --- | --- | --- | --- |
+| [Unsloth UD-IQ3_XXS GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ2_S (2.56) / IQ3_S (3.44) / Q2_K gate and up, IQ3_S / IQ4_XS (4.25) / Q3_K down | 120.4 GB | 21 | 630 | You want 3-bit experts. We measured this one. |
+| [GLM-5.3-Flash-NVFP4.basalt](https://huggingface.co/jabbatheduck/GLM-5.3-Flash-NVFP4-Basalt) | NVFP4 (4.5) | 182.6 GB | 7 | 38 | You want 4-bit experts. With 96 GB of RAM most of them came from the SSD. |
+| [Unsloth UD-IQ1_S GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ1_S (1.56) | 93.1 GB | not measured | not measured | You have less RAM. Its numbers on this page come from Basalt's guide. |
+| [Unsloth UD-IQ2_XXS GGUF](https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF) | IQ2_XXS (2.06) | 101.8 GB | not measured | not measured | You want a step between the two above. Basalt's guide uses it. |
+| Other GGUF types | gate and up: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_0, Q5_K, Q6_K, Q8_0, MXFP4, NVFP4, MXFP8; down: these, IQ4_NL and Q5_1 | not recorded | not measured | not measured | The engine has expert kernels for these types, but not for every pair of them. This table has no measurement for the others. |
+
+Measured by us on an RTX 5090 with 96 GB of RAM, in Dolerite (or in Basalt, which it is forked from) unless the cell names another engine. Write and read speeds are for one request.
+<!-- files:end -->
+
+**In simple words.** These files differ in how roughly the experts are rounded. IQ1 is like a sketch, IQ2 like a drawing and IQ3 like a photo with few colours. Fewer bits mean less RAM and less SSD reading. As a general rule they also mean more mistakes; we did not test that for this model. We measured speed with IQ3 and NVFP4 only. Compare the answers on your own task before you keep the smaller one.
+
+What the file types and bits mean: [choosing a file](../choosing-a-file.md).
+
 ## Pack
 
-No published pack. Packs are converted from Unsloth's GGUFs with
+The GGUF files have no published pack; [the table above](#which-file-to-choose) has a community NVFP4 pack. To convert one of
+Unsloth's GGUFs:
 
 ```sh
 python3 tools/convert/convert.py --gguf GLM-5.3-Flash-UD-IQ1_S-00001-of-0000N.gguf --out GLM5.3-Flash-UD-IQ1_S.basalt
