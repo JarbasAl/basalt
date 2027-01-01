@@ -38,6 +38,7 @@ int main() {
         {"x.\x0a\x0ay", {1, 4, 5}},
         {"end  ", {3, 5}},
         {"a  b", {1, 2, 4}},
+        {"\xe4\xb8\xad\xe6\x96\x87 \xe4\xb8\xad", {6, 10}},
         {"", {}},
     };
     int failures = 0;

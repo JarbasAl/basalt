@@ -1,12 +1,16 @@
 """Dory 2.0 checkpoints (checkpoint_dory2.py) through convert.py: names, dtypes, shapes, bytes, metadata, refusals.
 The tensor table below is written out by hand; schema() is not used to build it."""
+import contextlib
+import io
 import json
 import os
 import struct
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +18,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import checkpoint_dory2 as D  # noqa: E402
+import convert  # noqa: E402
 from model_file import ModelFile  # noqa: E402
 from test_checkpoint import bf16, needs_regex, write_safetensors  # noqa: E402
 
@@ -141,6 +146,24 @@ def run_convert(ck: Path, out: Path):
                            "--workers", "2"], capture_output=True, text=True, env=env)
 
 
+def refused_convert(ck: Path, out: Path):
+    """run_convert in this process, for refusals: a new interpreter a case is most of a refusal table's time."""
+    text = io.StringIO()
+    argv = ["convert.py", "--checkpoint", str(ck), "--out", str(out), "--workers", "2"]
+    with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+        try:
+            convert.main()
+            code = 0
+        except SystemExit as e:
+            code = e.code
+            if isinstance(code, str):
+                text.write(code)
+        except Exception:
+            code = 1
+            text.write(traceback.format_exc())
+    return code, text.getvalue()
+
+
 class Dory2ConvertTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -215,9 +238,9 @@ class Dory2RefusalTest(unittest.TestCase):
             for f in d.iterdir():
                 f.unlink()
         write_ck(d, conf, tensors)
-        r = run_convert(d, Path(self.tmp.name) / "x.basalt")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn(want, r.stdout + r.stderr)
+        code, text = refused_convert(d, Path(self.tmp.name) / "x.basalt")
+        self.assertNotIn(code, (0, None), text)
+        self.assertIn(want, text)
 
     def test_refusals(self):
         L = CFG["layer_types"]
@@ -455,9 +478,9 @@ class Dory2MixedRefusalTest(unittest.TestCase):
         write_ck(d, dict(MCFG, per_tensor_quantization=pq or dict(PQ, allocation=name), **(cfg or {})), tensors)
         if name == PQ["allocation"]:
             (d / name).write_text(json.dumps({"formats": fm}))
-        r = run_convert(d, Path(self.tmp.name) / "x.basalt")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn(want, r.stdout + r.stderr)
+        code, text = refused_convert(d, Path(self.tmp.name) / "x.basalt")
+        self.assertNotIn(code, (0, None), text)
+        self.assertIn(want, text)
 
     def test_refusals(self):
         Q = "model.layers.0.mixer.q_proj.weight"
