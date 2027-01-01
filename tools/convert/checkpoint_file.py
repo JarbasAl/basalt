@@ -29,9 +29,10 @@ CSF_FIXED, CSF_EXC = ".nvfp4_csf_fixed", ".nvfp4_csf_exceptions"
 class Checkpoint:
     """The safetensors files of a checkpoint directory: name -> (path, absolute offset, dtype, shape, bytes)."""
 
-    def __init__(self, d, side: dict[str, str] | None = None, single: bool = False):
+    def __init__(self, d, side: dict[str, str] | None = None, single: bool = False, side_only: bool = False):
         """`side`: files beside the shards whose tensor names carry no prefix of their own, each mapped to the prefix
-        its names get here (Inkling's `mtp.safetensors` -> `mtp.`). `single`: the checkpoint is one model.safetensors."""
+        its names get here (Inkling's `mtp.safetensors` -> `mtp.`). `single`: the checkpoint is one model.safetensors.
+        `side_only`: the directory holds side files without the model's shards."""
         self.dir = pathlib.Path(d)
         cfg = self.dir / "config.json"
         if not cfg.is_file():
@@ -41,7 +42,7 @@ class Checkpoint:
         self.files = sorted(self.dir.glob("*.safetensors")) + sorted(self.dir.glob("tensors/*.safetensors"))
         shard = r"model\.safetensors" if single else r"model(?:-q-model)?-\d+-of-\d+\.safetensors"
         self.shards = [p for p in self.files if re.fullmatch(shard, p.name)]
-        if not self.shards:
+        if not self.shards and not side_only:
             raise S.ConvertError(f"{self.dir}: no model-NNNNN-of-NNNNN.safetensors shards")
         side = side or {}
         self.t, self.order = {}, []
