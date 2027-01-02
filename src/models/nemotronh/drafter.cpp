@@ -43,7 +43,7 @@ void positions(int32_t* dev, int n, int64_t pos, cudaStream_t s) {
 
 }  // namespace
 
-// spec/dflash2_block.hpp's products on the window gemm, the weights BF16 as released.
+// spec/dflash2_block.hpp's products on the window gemm, the weights as the pack holds them (BF16, Q8 or NVFP4 planes).
 struct Drafter::Ops {
     Drafter& d;
     cudaStream_t s;
@@ -64,33 +64,40 @@ struct Drafter::Ops {
         wg::pack(x, width, width, R, d.act_, s);
         return d.act_;
     }
-    void run(int width, const void* a, int R, std::initializer_list<wg::Matrix> m) {
+    // one product's matrix: its weight, rows and output
+    struct Out {
+        Weight w;
+        int64_t rows;
+        float* y;
+    };
+    static Out out(const Weight& w, int64_t rows, float* y) { return {w, rows, y}; }
+    static wg::Call call(int width, std::initializer_list<Out> m) {   // one format a call (Drafter::open checked it)
         wg::Call c;
-        c.fmt = wg::Format::Bf16;
+        c.fmt = m.begin()->w.fmt;
         c.K = width;
         c.n = 0;
-        for (const wg::Matrix& one : m) c.m[c.n++] = one;
-        wg::gemm(c, a, R, d.ws_, s);
+        for (const Out& o : m) c.m[c.n++] = {o.w.w, o.rows, o.w.scale, o.y, o.rows};
+        return c;
     }
-    static wg::Matrix out(const uint8_t* w, int64_t rows, float* y) { return {w, rows, nullptr, y, rows}; }
+    void run(int width, const void* a, int R, std::initializer_list<Out> m) { wg::gemm(call(width, m), a, R, d.ws_, s); }
     void prod(spec::dflash2::Kind k, int l, const void* a, float* y, int R) {
         using spec::dflash2::Kind;
         if (k == Kind::ConvA || k == Kind::ConvF)
-            run(E, a, R, {out(d.mat(l, k == Kind::ConvA ? "attn_conv.weight" : "ffn_conv.weight"), dyn, y)});
+            run(E, a, R, {out(d.mat(l, k == Kind::ConvA ? "attn_conv" : "ffn_conv"), dyn, y)});
         else if (k == Kind::O)
-            run(Q, a, R, {out(d.mat(l, "attn_output.weight"), E, y)});
+            run(Q, a, R, {out(d.mat(l, "attn_output"), E, y)});
         else
-            run(F, a, R, {out(d.mat(l, "ffn_down.weight"), E, y)});
+            run(F, a, R, {out(d.mat(l, "ffn_down"), E, y)});
     }
     void qkv(int l, const float*, const void* a, float* q, float* k, float* v, int R) {
-        run(E, a, R, {out(d.mat(l, "attn_q.weight"), Q, q), out(d.mat(l, "attn_k.weight"), K, k), out(d.mat(l, "attn_v.weight"), K, v)});
+        run(E, a, R, {out(d.mat(l, "attn_q"), Q, q), out(d.mat(l, "attn_k"), K, k), out(d.mat(l, "attn_v"), K, v)});
     }
     void swiglu(int l, const float*, const void* a, float*, int R) {
-        run(E, a, R, {out(d.mat(l, "ffn_gate.weight"), F, d.gate_), out(d.mat(l, "ffn_up.weight"), F, d.up_)});
+        run(E, a, R, {out(d.mat(l, "ffn_gate"), F, d.gate_), out(d.mat(l, "ffn_up"), F, d.up_)});
         kernels::swiglu_bf16(d.gate_, d.up_, d.hbuf_, R, F, F, s);
     }
     void kv(int l, const void* a, float* k, float* v, int n) {
-        run(E, a, n, {out(d.mat(l, "attn_k.weight"), K, k), out(d.mat(l, "attn_v.weight"), K, v)});
+        run(E, a, n, {out(d.mat(l, "attn_k"), K, k), out(d.mat(l, "attn_v"), K, v)});
     }
 };
 
@@ -103,8 +110,11 @@ const float* Drafter::vec(int l, const char* name) const {
     return static_cast<const float*>(model_->tensor("dflash2.blk." + std::to_string(l) + "." + name)->ptr);
 }
 
-const uint8_t* Drafter::mat(int l, const char* name) const {
-    return static_cast<const uint8_t*>(model_->tensor("dflash2.blk." + std::to_string(l) + "." + name)->ptr);
+Drafter::Weight Drafter::weight(const std::string& name) const {
+    const DevTensor* t = model_->tensor("dflash2." + name + ".weight");
+    const DevTensor* scale = t->type == kNvfp4Planes ? model_->tensor("dflash2." + name + ".scale") : nullptr;
+    return {static_cast<const uint8_t*>(t->ptr), scale ? static_cast<const float*>(scale->ptr) : nullptr,
+            t->type == kNvfp4Planes ? wg::Format::Nvfp4 : t->type == kQ8Planes ? wg::Format::Q8 : wg::Format::Bf16};
 }
 
 bool Drafter::open(const NemotronModel& model, std::string& err) {
@@ -167,25 +177,27 @@ bool Drafter::open(const NemotronModel& model, std::string& err) {
     pin(h_ids_, B * 4), pin(h_conf_, B * 4);
     // every product's scratch
     std::size_t floats = 1, tickets = 1;
-    const auto need = [&](int width, std::initializer_list<int64_t> rows) {
-        wg::Call c;
-        c.fmt = wg::Format::Bf16;
-        c.K = width;
-        c.n = 0;
-        for (int64_t r : rows) c.m[c.n++] = {nullptr, r, nullptr, nullptr, r};
+    const auto need = [&](int width, std::initializer_list<Ops::Out> m) {
+        for (const Ops::Out& o : m)
+            if (o.w.fmt != m.begin()->w.fmt) err = "nemotronh: a drafter product mixes matrix types";
+        if (!err.empty()) return;
         std::size_t f = 0, t = 0;
-        wg::workspace_need(c, f, t);
+        wg::workspace_need(Ops::call(width, m), f, t);
         floats = std::max(floats, f), tickets = std::max(tickets, t);
     };
     const int64_t dyn = 4 * (int64_t) E_ / d.conv_group;
-    need((int) (T * E), {E_});
-    need(E_, {(int64_t) K, (int64_t) K});
-    need(E_, {(int64_t) Q, (int64_t) K, (int64_t) K});
-    need(E_, {dyn});
-    need(E_, {(int64_t) F, (int64_t) F});
-    need((int) Q, {E_});
-    need((int) F, {E_});
-    need(E_, {d.rank});
+    need((int) (T * E), {Ops::out(weight("fc"), E_, nullptr)});
+    need(E_, {Ops::out(weight("selector.hidden"), d.rank, nullptr)});
+    for (int l = 0; l < d.n_layers; ++l) {
+        need(E_, {Ops::out(mat(l, "attn_k"), (int64_t) K, nullptr), Ops::out(mat(l, "attn_v"), (int64_t) K, nullptr)});
+        need(E_, {Ops::out(mat(l, "attn_q"), (int64_t) Q, nullptr), Ops::out(mat(l, "attn_k"), (int64_t) K, nullptr),
+                  Ops::out(mat(l, "attn_v"), (int64_t) K, nullptr)});
+        need(E_, {Ops::out(mat(l, "attn_conv"), dyn, nullptr)});
+        need(E_, {Ops::out(mat(l, "ffn_conv"), dyn, nullptr)});
+        need(E_, {Ops::out(mat(l, "ffn_gate"), (int64_t) F, nullptr), Ops::out(mat(l, "ffn_up"), (int64_t) F, nullptr)});
+        need((int) Q, {Ops::out(mat(l, "attn_output"), E_, nullptr)});
+        need((int) F, {Ops::out(mat(l, "ffn_down"), E_, nullptr)});
+    }
     dev(ws_.partial, floats * 4), dev(ws_.tickets, tickets * 4);
     ws_.partial_floats = floats, ws_.tickets_n = tickets;
     if (!err.empty()) return false;
@@ -213,7 +225,7 @@ void Drafter::commit(int64_t pos, int n, cudaStream_t s) {
     Ops ops{*this, s};
     const spec::dflash2::Shape sh = shape_of(*d_, E_);
     const float* norm = static_cast<const float*>(model_->tensor("dflash2.hidden_norm.weight")->ptr);
-    const uint8_t* fc = static_cast<const uint8_t*>(model_->tensor("dflash2.fc.weight")->ptr);
+    const Weight fc = weight("fc");
     for (int r = 0; r < n; r += kChunk) {
         const int m = std::min(kChunk, n - r);
         for (int j = 0; j < T; ++j)
@@ -250,7 +262,7 @@ void Drafter::pick(int32_t anchor, cudaStream_t s) {
     cudaMemcpyAsync(tok_, tokens, (size_t) d_->block * 4, cudaMemcpyHostToDevice, s);
     Ops ops{*this, s};
     wg::pack(bh_, E_, E_, n, act_, s);
-    ops.run(E_, act_, n, {Ops::out(static_cast<const uint8_t*>(model_->tensor("dflash2.selector.hidden.weight")->ptr), d_->rank, sel_)});
+    ops.run(E_, act_, n, {Ops::out(weight("selector.hidden"), d_->rank, sel_)});
     spec::dflash2::draft_path(logits_, vocab_, d_->block, tok_ + 1, d_->top_k, lp_, lp_scratch_, sel_,
                               static_cast<const uint16_t*>(model_->tensor("dflash2.selector.pred")->ptr),
                               static_cast<const uint16_t*>(model_->tensor("dflash2.selector.succ")->ptr), d_->rank, tok_, idsd_, confd_,

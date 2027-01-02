@@ -2,10 +2,12 @@
 
     python3 tools/convert/convert.py --dflash2 DRAFTER_DIR --into PACK.basalt --undo-dir DIR
 
-appends one section, `dflash2`, and a new meta; no other section moves or changes, and --roll-back undoes it. Every
-matrix is the release's BF16 bytes, and the vectors are widened to F32. meta.dflash2 records the drafter's shape, its
-source and licence, and each tensor's type, shape (fastest axis first) and place in the section. Needs nothing beyond the
-standard library.
+appends one section, `dflash2`, and a new meta; no other section moves or changes, and --roll-back undoes it. The
+matrices are the release's BF16 bytes, or with --drafter-type q8_0 its Q8_0 blocks (rounded once from the BF16) laid out
+as Q8 planes (int8 codes [rows][K], then fp16 scales [rows][K / 32]); with nvfp4, NVFP4 planes (nvfp4_planes.hpp, the
+matrix's FP32 scale as `<name>.scale`) rounded once from the BF16, and Q8 planes where a matrix has no whole 128-row
+tile.  The selector's codebooks stay BF16 and the vectors are widened to F32. meta.dflash2 records the drafter's shape, its source and licence, and each tensor's type, shape
+(fastest axis first) and place in the section. BF16 needs nothing beyond the standard library; the other types need numpy.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from model_file import ModelFile, append_section  # noqa: E402
 from checkpoint_inkling2 import DFLASH2_GLOBAL, DFLASH2_LAYER  # noqa: E402  the same drafter, the same names
 
 ALIGN = 256
+CODEBOOKS = ("selector.pred", "selector.succ")   # the engine reads them by row
 
 
 def die(msg: str):
@@ -34,7 +37,28 @@ def header(path: pathlib.Path):
         return json.loads(f.read(n)), 8 + n
 
 
-def plan(drafter: pathlib.Path, pack_meta: dict):
+def q8_planes(data: bytes, rows: int, cols: int) -> bytes:
+    """BF16 [rows][cols] as Q8_0 blocks, the codes first and the scales after them."""
+    import numpy as np
+    from quant_codecs import q8_0
+
+    x = (np.frombuffer(data, "<u2").astype(np.uint32) << 16).view(np.float32)
+    blocks = np.frombuffer(q8_0(x), np.uint8).reshape(rows, cols // 32, 34)
+    return blocks[..., 2:].tobytes() + blocks[..., :2].tobytes()
+
+
+def nvfp4_planes(data: bytes, rows: int, cols: int) -> tuple[bytes, bytes]:
+    """BF16 [rows][cols] as NVFP4 planes (codes, then the scale tiles) and the matrix's FP32 scale."""
+    import numpy as np
+    from checkpoint_experts import nvfp4_quantize
+    from checkpoint_museglimmer import scale_tiles
+
+    x = (np.frombuffer(data, "<u2").astype(np.uint32) << 16).view(np.float32).reshape(rows, cols)
+    codes, scales, s2 = nvfp4_quantize(x)
+    return np.ascontiguousarray(codes).tobytes() + scale_tiles(scales).tobytes(), np.float32(s2).tobytes()
+
+
+def plan(drafter: pathlib.Path, pack_meta: dict, matrices: str = "bf16"):
     """meta.dflash2 (without offsets' files) and the copies [(file, offset, bytes, section offset)] that fill the section."""
     cfg = json.loads((drafter / "config.json").read_text(encoding="utf-8"))
     dc = cfg.get("dflash_config") or {}
@@ -67,12 +91,29 @@ def plan(drafter: pathlib.Path, pack_meta: dict):
             found.add(name)
             begin, end = t["data_offsets"]
             at = (at + ALIGN - 1) // ALIGN * ALIGN
-            # the vectors the engine reads as fp32 are widened, which is exact; the matrices stay BF16
-            wide = rule[1] == "F32"
-            size = (end - begin) * (2 if wide else 1)
-            tensors[name] = {"type": "F32" if wide else "BF16", "shape": list(reversed(t["shape"])), "offset": at, "bytes": size}
-            copies.append((path, base + begin, end - begin, at, wide))
+            # the vectors the engine reads as fp32 are widened, which is exact
+            kind, size = "BF16", end - begin
+            if rule[1] == "F32":
+                kind, size = "F32", 2 * size
+            elif matrices == "nvfp4" and name not in CODEBOOKS and t["shape"][0] % 128 == 0:
+                rows, cols = t["shape"]
+                if cols % 64:
+                    die(f"{path.name}: {key} has rows of {cols}, not whole NVFP4 blocks")
+                kind, size = "NVFP4_PLANES", rows * cols // 64 * 36
+            elif matrices != "bf16" and name not in CODEBOOKS:
+                rows, cols = t["shape"]
+                if cols % 32:
+                    die(f"{path.name}: {key} has rows of {cols}, not whole Q8_0 blocks")
+                kind, size = "Q8_PLANES", rows * cols // 32 * 34
+            tensors[name] = {"type": kind, "shape": list(reversed(t["shape"])), "offset": at, "bytes": size}
+            copy = (path, base + begin, end - begin, at, kind, t["shape"])
             at += size
+            if kind == "NVFP4_PLANES":
+                at = (at + ALIGN - 1) // ALIGN * ALIGN
+                tensors[name.removesuffix(".weight") + ".scale"] = {"type": "F32", "shape": [1], "offset": at, "bytes": 4}
+                copy += (at,)
+                at += 4
+            copies.append(copy)
     layers = int(cfg["num_hidden_layers"])
     need = {r[0] for r in DFLASH2_GLOBAL.values()} | {f"blk.{i}.{r[0]}" for i in range(layers) for r in DFLASH2_LAYER.values()}
     if need != found:
@@ -97,23 +138,30 @@ def add_nemotronh_dflash2(a) -> None:
     pack = pathlib.Path(a.into)
     m = ModelFile(str(pack))
     meta = json.loads(m.read("meta"))
-    record, copies = plan(pathlib.Path(a.dflash2), meta)
+    record, copies = plan(pathlib.Path(a.dflash2), meta, a.drafter_type or "bf16")
     meta["dflash2"] = record
     blob = pack.with_name(pack.name + ".dflash2.partial")
     try:
         with open(blob, "xb") as out:
-            for path, offset, size, at, wide in copies:
+            for path, offset, size, at, kind, shape, *scale_at in copies:
                 out.write(b"\0" * (at - out.tell()))
                 with open(path, "rb") as f:
                     f.seek(offset)
                     data = f.read(size)
                 if len(data) != size:
                     die(f"{path.name}: a short read")
-                if wide:   # little endian: a bf16's bytes are the high half of its fp32
+                if kind == "F32":   # little endian: a bf16's bytes are the high half of its fp32
                     full = bytearray(2 * size)
                     full[2::4], full[3::4] = data[0::2], data[1::2]
                     data = full
+                elif kind == "Q8_PLANES":
+                    data = q8_planes(data, *shape)
+                elif kind == "NVFP4_PLANES":
+                    data, scale = nvfp4_planes(data, *shape)
                 out.write(data)
+                if scale_at:
+                    out.write(b"\0" * (scale_at[0] - out.tell()))
+                    out.write(scale)
         append_section(str(pack), "dflash2", str(blob), json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
                        a.undo_dir)
     except (ValueError, FileExistsError) as e:

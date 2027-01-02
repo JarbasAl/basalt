@@ -15,6 +15,10 @@
 namespace basalt::models::nemotronh {
 
 /// The pack's DFlash 2 drafter (meta.dflash2); n_layers 0 without one.
+/// A drafter matrix's type besides BF16: Q8_0 as window_gemm.hpp's Q8 planes (no ggml type has this layout), or
+/// NVFP4 in planes (nvfp4_planes.hpp) with its scale in the matrix's `.scale`.
+constexpr int kQ8Planes = 1000, kNvfp4Planes = 45;
+
 struct DraftGeometry {
     int n_layers = 0, block = 0, conv_group = 0, rank = 0, top_k = 0, n_head = 0, n_kv = 0, head_dim = 0, ff = 0;
     int32_t mask_id = 0;

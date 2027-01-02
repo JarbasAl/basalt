@@ -110,6 +110,16 @@ def main() -> int:
         oracle.write_text(",".join(map(str, wrong)))
         check("drafts from a list", ["--spec", "8", "--spec-oracle", str(oracle)], True)
         check("the drafter", [], False)
+        subprocess.run(convert + ["--roll-back", "--into", str(pack), "--undo-dir", str(Path(d, "undo"))], check=True,
+                       env=env, stdout=subprocess.DEVNULL)
+        subprocess.run(convert + ["--dflash2", str(drafter), "--into", str(pack), "--undo-dir", str(Path(d, "undo8")),
+                                  "--drafter-type", "q8_0"], check=True, env=env, stdout=subprocess.DEVNULL)
+        check("the drafter in Q8_0", [], False)
+        subprocess.run(convert + ["--roll-back", "--into", str(pack), "--undo-dir", str(Path(d, "undo8"))], check=True,
+                       env=env, stdout=subprocess.DEVNULL)
+        subprocess.run(convert + ["--dflash2", str(drafter), "--into", str(pack), "--undo-dir", str(Path(d, "undo4")),
+                                  "--drafter-type", "nvfp4"], check=True, env=env, stdout=subprocess.DEVNULL)
+        check("the drafter in NVFP4", [], False)
     print("FAILED: " + ", ".join(failed) if failed else "PASSED")
     return 1 if failed else 0
 

@@ -58,7 +58,14 @@ public:
 private:
     struct Ops;
     const float* vec(int l, const char* name) const;
-    const uint8_t* mat(int l, const char* name) const;
+    /// A product's matrix `dflash2.<name>.weight`: its bytes, type and (NVFP4) scale.
+    struct Weight {
+        const uint8_t* w;
+        const float* scale;
+        kernels::wgemm::Format fmt;
+    };
+    Weight weight(const std::string& name) const;
+    Weight mat(int l, const char* name) const { return weight("blk." + std::to_string(l) + "." + name); }
 
     const NemotronModel* model_ = nullptr;
     const DraftGeometry* d_ = nullptr;

@@ -91,11 +91,14 @@ bool read_drafter(const Json& dj, Pack& p, std::string& err) {
         r.name = "dflash2." + name;
         const Json* type = t.get("type");
         const bool vec = name.ends_with("norm.weight") || name.ends_with(".base");
-        if (!type || type->s != (vec ? "F32" : "BF16")) {
-            err = name + " is not " + (vec ? "F32" : "BF16");
+        const bool f32 = vec || name.ends_with(".scale");
+        const bool book = name == "selector.pred" || name == "selector.succ";   // read by row, not multiplied
+        const std::string kind = type ? type->s : "";
+        if (f32 ? kind != "F32" : kind != "BF16" && (book || (kind != "Q8_PLANES" && kind != "NVFP4_PLANES"))) {
+            err = name + " is " + kind + ", which the drafter does not read";
             return false;
         }
-        r.type = vec ? 0 : 30;
+        r.type = f32 ? 0 : kind == "BF16" ? 30 : kind == "Q8_PLANES" ? kQ8Planes : kNvfp4Planes;
         if (const Json* sh = t.get("shape"))
             for (const Json& x : sh->items) r.shape.push_back(x.u64());
         r.bytes = (uint64_t) num_or(t.get("bytes"), 0);
