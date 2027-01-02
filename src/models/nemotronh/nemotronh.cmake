@@ -25,7 +25,11 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME nemotronh_penalty_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/nemotronh/penalty_request.py
                             $<TARGET_FILE:penalty_window>)
-    set_tests_properties(nemotronh_first_request nemotronh_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+    basalt_gpu_test(NAME nemotronh_resident_parity
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/nemotronh/resident_parity.py
+                            $<TARGET_FILE:basalt> $<TARGET_FILE:penalty_window>)
+    set_tests_properties(nemotronh_first_request nemotronh_penalty_request nemotronh_resident_parity
+                         PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
   # the kernels' own cost at Super's geometry: us per call and GB/s over the bytes each moves (GPU)
   if(BASALT_BUILD_BENCH)

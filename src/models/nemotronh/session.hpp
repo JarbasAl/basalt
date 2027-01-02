@@ -8,6 +8,7 @@
 // over: the engine keeps one session across conversations. The session keeps no checkpoints of them.
 #pragma once
 
+#include "basalt/core/resident_experts.hpp"
 #include "basalt/core/head_draws.hpp"
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/model/adapter.hpp"
@@ -138,6 +139,9 @@ private:
     void* ex_scr_ = nullptr;         // native_expert_grouped's scratch
     float* ex_rows_ = nullptr;       // the rows the card's experts write, [kMaxSumRows][width]
     void* plan_dev_[2] = {nullptr, nullptr};
+    void begin_moe();                  // before a window's MoE layers
+    core::ResidentExperts resident_;   // the experts' path while every one of them is on the card
+    bool resident_on_ = false;         // this window takes it
     int32_t* h_ids_ = nullptr;       // pinned: the router's picks of a window
     float* h_x_ = nullptr;           // pinned: the experts' activations of a window
     void* h_join_ = nullptr;         // mapped: the word the sum waits on while the pool writes its rows
