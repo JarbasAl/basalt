@@ -353,4 +353,39 @@ bool ExpertTier::all_on_main() const {
     return true;
 }
 
+bool ExpertTier::resident_table(std::vector<unsigned long long>& blobs) const {
+    const size_t total = (size_t) n_layers_ * (size_t) n_expert_;
+    if (tier_failed_ || direct_vram_ssd_ || total == 0 || res_.size() < total || !pending_.empty() || !queue_.empty() ||
+        !bulk_pending_.empty() || ext_zero_pending_ || has_deferred_restore())
+        return false;
+    blobs.assign(total, 0ull);
+    for (int l = 0; l < n_layers_; ++l) {
+        if (s_.layers[(size_t) l].blob_bytes == 0) continue;
+        for (size_t i = (size_t) l * n_expert_, end = i + n_expert_; i < end; ++i) {
+            if (res_[i] < 0) return false;
+            blobs[i] = (unsigned long long) slot_ptr(res_[i]);
+        }
+    }
+    return true;
+}
+
+void ExpertTier::note_resident_lookups(const std::vector<uint32_t>& pairs) {
+    if (pairs.size() != stamp_.size()) return;
+    for (int l = 0; l < n_layers_; ++l) {
+        bool any = false;
+        for (size_t i = (size_t) l * n_expert_, end = i + n_expert_; i < end; ++i) {
+            const uint32_t n = pairs[i];
+            if (!n) continue;
+            if (!any) ++tick_;   // one tick a layer, as a lookup gives
+            any = true;
+            stamp_[i] = tick_;
+            hits_ += n;
+            if (!profile_looks_.empty()) profile_looks_[i] += n;
+            if (!looks_.empty())
+                for (uint32_t k = 0; k < n && looks_[i] < core::policy::kLookCap; ++k) core::policy::count_look(looks_[i]);
+        }
+    }
+    map_.add(pairs);
+}
+
 }  // namespace basalt::core

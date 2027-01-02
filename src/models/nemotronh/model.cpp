@@ -177,6 +177,17 @@ core::ExpertTierSpec NemotronModel::tier_spec() const {
     return s;
 }
 
+int NemotronModel::prompt_chunk(uint64_t large_scratch) const {
+    uint64_t experts = 0;
+    for (const ExpertLayer& e : pack_.experts) experts += e.blob_bytes * (uint64_t) geo().n_expert;
+    const program::VramReserve reserve = program::resolve_vram_reserve(req_.vram_reserve_given, req_.vram_reserve_mib,
+                                                                       models::kNemotronhReserve.mib, kScratchReserveMib);
+    size_t free = 0, total = 0;
+    if (cudaMemGetInfo(&free, &total) != cudaSuccess) return kPromptChunkSmall;
+    const uint64_t need = experts + large_scratch + kModuleRoom + ((uint64_t) reserve.mib << 20);
+    return free >= need ? kPromptChunk : kPromptChunkSmall;
+}
+
 bool NemotronModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
     if (tier_ || pack_.experts.empty()) return true;
     // the session (its caches, the window scratch, the prompt path and its MMQ tiles) is on the card already: the tier

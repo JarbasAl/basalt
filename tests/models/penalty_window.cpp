@@ -1,8 +1,9 @@
 // tests/models/penalty_window.cpp - the draws of a decode window that counts penalties, for tests/models/penalty_request.py,
 // which computes the same picks from the rows' logits.
 //
-//     penalty_window PACK.basalt OUT_DIR
+//     penalty_window PACK.basalt OUT_DIR [VRAM_EXPERTS]
 //
+// VRAM_EXPERTS: at most that many experts a layer on the card (--diag-tier-vram).
 // A prompt of 24 tokens, then a window of 6 rows whose tokens repeat the first row's likeliest one. Every pass starts over
 // from position 0. Writes OUT_DIR/rows.f32 (each window row's logits, decoded one at a time) and OUT_DIR/picks.txt.
 #include "basalt/artifact/gguf_reader.hpp"
@@ -36,7 +37,7 @@ void require(bool ok, const std::string& what) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    require(argc == 3, "usage: penalty_window PACK OUT_DIR");
+    require(argc == 3 || argc == 4, "usage: penalty_window PACK OUT_DIR [VRAM_EXPERTS]");
     const std::string pack_path = argv[1], out = argv[2];
     core::ModelFile pack;
     std::string err;
@@ -49,6 +50,7 @@ int main(int argc, char** argv) {
     request.paths = {pack_path};
     request.max_context = 512;
     request.sessions = 1;
+    if (argc == 4) request.diag_tier_vram = std::atoi(argv[3]);
     require(program::parse_gpu_mode("", request.gpus.mode, err), err);
     model::GpuCards::Card card;
     cudaDeviceProp props{};

@@ -18,6 +18,18 @@
 
 namespace basalt::models::nemotronh {
 
+// Whether this window's MoE layers run with every expert on the card, and the log's word of it.
+void NemotronSession::begin_moe() {
+    core::ExpertTier* tier = model_.tier();
+    std::string why;
+    if (tier && !resident_.collect(*tier, stream_, why)) basalt::log::warn("basalt nemotronh", "%s", why.c_str());
+    const bool on = tier && resident_.begin(*tier, stream_);
+    if (on != resident_on_)
+        basalt::log::info("basalt nemotronh", on ? "every expert is on the card: the card plans the experts' work"
+                                                 : "the host plans the experts' work");
+    resident_on_ = on;
+}
+
 model::Result NemotronSession::copy_logits(int row, float* out) {
     if (!ran_) return {model::Status::Error, "nemotronh: no window has run, so there are no logits to read"};
     if (row < 0 || row >= logit_rows_)
@@ -69,6 +81,20 @@ void NemotronSession::keep_hidden(const float* X, int T0, int T, int64_t pos) {
                                g.rms_eps, stream_);
 }
 
+bool NemotronSession::mtp_open(std::string& err) {
+    const Geometry& g = g_;
+    const size_t rows = (size_t) (ws_ ? chunk_ : std::max(kRing, kMaxWindow));   // a prompt chunk, or a window and what the block still has to read
+    if (!ck(cudaMalloc(reinterpret_cast<void**>(&hring_), (size_t) kRing * g.n_embd * sizeof(float)), "the MTP ring", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mh_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mx_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&me_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mcat_), rows * 2 * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mlogits_), (size_t) n_vocab_ * sizeof(float)), "the draft's logits", err))
+        return false;
+    h_mlogits_.resize((size_t) n_vocab_);
+    return true;
+}
+
 void NemotronSession::mtp_clear_to(int64_t cell) {
     if (cell <= mtp_next_) return;
     const size_t width = (size_t) g_.n_head_kv * g_.head_dim, at = ((size_t) mtp_attn_ * context_ + (size_t) mtp_next_) * width;
@@ -96,10 +122,12 @@ bool NemotronSession::mtp_rows(const float* hid, const int32_t* next, int Tm, in
     if (!attention(L0, mtp_attn_, s->normed, s->mix, Tm, cell0, err)) return false;
     kernels::add_scaled(mx_, s->mix, nullptr, (int64_t) Tm * E, stream_);
     kernels::rms_norm_rows(mx_, (const float*) n1->ptr, s->normed, Tm, E, g.rms_eps, stream_);
+    begin_moe();
     if (!moe(L1, s->normed, s->mix, Tm, err)) {
         finish_pending();
         return false;
     }
+    if (resident_on_ && !resident_.queue_counts(stream_, err)) return false;
     kernels::add_scaled(mx_, s->mix, nullptr, (int64_t) Tm * E, stream_);
     bool ok = true;
     if (logits) {

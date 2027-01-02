@@ -7,6 +7,7 @@
 // null (the call then synchronises).
 #pragma once
 
+#include "basalt/kernels/attn128.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/window_segs.hpp"
 #include "basalt/model/batch_rows.hpp"
@@ -42,20 +43,8 @@ void rope_tables(double base, int64_t positions, float* lo, float* hi);
 constexpr size_t kRopeLoFloats = (size_t) 256 * kHeadDim;
 inline size_t rope_hi_floats(int64_t positions) { return (size_t) ((positions + 255) / 256) * kHeadDim; }
 
-/// One conversation's fp16 caches of a layer, position p in cell p % cap (a window layer's ring; a full layer's cap is its
-/// context, so the cell is the position); `cs` bytes from one cell to the next in both (a conversation's caches lie in one
-/// range, a position's cells side by side: core::PooledKv::add_cells).
-struct SegKv {
-    void* k = nullptr;
-    void* v = nullptr;
-    int64_t cap = 0;
-    int64_t cs = 0;
-};
-/// The caches of the rows of one call: segment i's rows (at.row0[i]..) take c[i]'s; at.n = 0: every row takes c[0].
-struct KvSegs {
-    basalt::kernels::WindowSegs at;
-    SegKv c[basalt::kernels::kWindowSegsMax];
-};
+using SegKv = basalt::kernels::Attn128Kv;      ///< one conversation's fp16 caches of a layer
+using KvSegs = basalt::kernels::Attn128Segs;   ///< the caches of the rows of one call
 
 /// The attention's preparation: per row and head, q and k RMS-normed by their weights and (a rope layer) rotated at the
 /// row's position, v as it is; k and v written to the row's cache cell.

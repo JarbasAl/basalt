@@ -2,6 +2,8 @@
 // the Mamba-2 conv and its history, the selective scan (a window, and the same window one token at a time, which must give
 // the same state), the gated group norm, the 128-wide attention over an fp16 cache, relu^2 and the expert sum.
 #include "basalt/kernels/router.hpp"
+#include "basalt/kernels/attn128.hpp"
+#include "basalt/kernels/expert_plan.hpp"
 #include "models/nemotronh/kernels/ops.hpp"
 
 #include <cuda_fp16.h>
@@ -110,8 +112,9 @@ void scan_ref(const std::vector<float>& xbc, const std::vector<float>& dt, int l
         }
 }
 
-void check_scan() {
-    const int T = 6, H = 128, P = 64, G = 8, N = 128, HP = H * P, CD = HP + 2 * G * N, ld_dt = H + 3;
+// T above 16 crosses the stages of rows the kernel holds at once.
+void check_scan(int T, int H, int P, int N) {
+    const int G = 8, HP = H * P, CD = HP + 2 * G * N, ld_dt = H + 3;
     auto xbc = rnd((size_t) T * CD, 0.5f), dt = rnd((size_t) T * ld_dt, 0.5f), D = rnd(H, 0.5f), db = rnd(H, 0.3f);
     std::vector<float> A(H);
     for (int h = 0; h < H; ++h) A[h] = -std::exp(0.05f * (float) (h % 16));
@@ -120,7 +123,9 @@ void check_scan() {
     ssd_scan(dx, ddt, ld_dt, dA, dD, ddb, dS, dy, T, H, P, G, N, nullptr);
     std::vector<double> S(s0.begin(), s0.end()), y;
     scan_ref(xbc, dt, ld_dt, A, D, db, S, y, T, H, P, G, N);
-    report("ssd_scan 6 tokens, 128 heads x 64 x 128", host(dy, y.size()), y, 1e-4);
+    char what[96];
+    std::snprintf(what, sizeof what, "ssd_scan %d tokens, %d heads x %d x %d", T, H, P, N);
+    report(what, host(dy, y.size()), y, 1e-4);
     report("ssd_scan state after the window", host(dS, S.size()), S, 1e-4);
     // the same window token by token from the same start: the same state
     float* dS1 = dev(s0);
@@ -163,16 +168,20 @@ void check_norm() {
     for (float* p : {dy, dz, dw, dout}) cudaFree(p);
 }
 
-void check_attn() {
-    const int NH = 32, NKV = 2, HD = 128, T = 3;
-    const int64_t pos0 = 37, cells = pos0 + T;
+// `tensor`: the prompt chunk's kernel on the fp16 tensor cores (fp16 queries and probabilities) in place of the decode's.
+void check_attn(bool tensor, int T, int64_t pos0) {
+    const int NH = 32, NKV = 2, HD = 128;
+    const int64_t cells = pos0 + T;
     auto q = rnd((size_t) T * NH * HD), k = rnd((size_t) cells * NKV * HD), v = rnd((size_t) cells * NKV * HD);
     uint16_t *kc, *vc;
     cudaMalloc((void**) &kc, (size_t) cells * NKV * HD * 2);
     cudaMalloc((void**) &vc, (size_t) cells * NKV * HD * 2);
     float *dk = dev(k), *dv = dev(v), *dq = dev(q), *dout = dev(std::vector<float>((size_t) T * NH * HD));
     kv_write(dk, dv, kc, vc, 0, (int) cells, NKV, HD, nullptr);   // every cell, the window's own included
-    attn128(dq, kc, vc, dout, pos0, T, NH, NKV, nullptr);
+    if (tensor)
+        basalt::kernels::attn128_prompt({dq, pos0, nullptr, {NH, NKV}, {kc, vc, cells, NKV * HD * 2}, dout}, T, nullptr);
+    else
+        attn128(dq, kc, vc, dout, pos0, T, NH, NKV, nullptr);
     std::vector<double> ref((size_t) T * NH * HD);
     auto h16 = [](float x) { return (double) __half2float(__float2half(x)); };
     for (int t = 0; t < T; ++t)
@@ -195,7 +204,9 @@ void check_attn() {
                 ref[((size_t) t * NH + h) * HD + i] = o / l;
             }
         }
-    report("attn128 32 heads / 2 KV, 37..39 cells", host(dout, ref.size()), ref, 1e-4);
+    char what[96];
+    std::snprintf(what, sizeof what, "attn128%s 32 heads / 2 KV, %d rows from cell %d", tensor ? " prompt" : "", T, (int) pos0);
+    report(what, host(dout, ref.size()), ref, tensor ? 1e-3 : 1e-4);
     for (float* p : {dk, dv, dq, dout}) cudaFree(p);
     cudaFree(kc);
     cudaFree(vc);
@@ -336,16 +347,53 @@ void check_prompt_kernels() {
     for (float* q : {du, dt, dh, dr, dw, dout}) cudaFree(q);
     cudaFree(db);
 }
+
+// moe_plan's tally: the (row, slot) pairs of each expert, or 1 for each expert of the call (the host path's unit)
+void check_plan_tally() {
+    constexpr int NE = 8, rows = 4, k = 2;
+    const int32_t ids_h[rows * k] = {1, 2, 1, 2, 1, 3, 1, 3};
+    std::vector<unsigned long long> tab_h(NE, 64ull);   // on the card: any nonzero address, the plan only copies it
+    int32_t *ids = nullptr, *ints = nullptr;
+    unsigned long long *tab = nullptr, *ptr = nullptr;
+    uint32_t* tally = nullptr;
+    cudaMalloc((void**) &ids, sizeof ids_h);
+    cudaMalloc((void**) &ints, (4 * rows * k + 3) * sizeof(int32_t));
+    cudaMalloc((void**) &tab, NE * sizeof(unsigned long long));
+    cudaMalloc((void**) &ptr, rows * k * sizeof(unsigned long long));
+    cudaMalloc((void**) &tally, NE * sizeof(uint32_t));
+    cudaMemcpy(ids, ids_h, sizeof ids_h, cudaMemcpyHostToDevice);
+    cudaMemcpy(tab, tab_h.data(), NE * sizeof(unsigned long long), cudaMemcpyHostToDevice);
+    int32_t *start = ints, *ng = start + rows * k + 2, *dst = ng + 1, *tok = dst + rows * k;
+    for (const bool once : {false, true}) {
+        cudaMemset(tally, 0, NE * sizeof(uint32_t));
+        basalt::kernels::moe_plan(ids, rows, k, NE, tab, ptr, start, ng, dst, tok, nullptr, tally, nullptr, nullptr, once);
+        uint32_t got[NE] = {};
+        cudaDeviceSynchronize();
+        cudaMemcpy(got, tally, sizeof got, cudaMemcpyDeviceToHost);
+        const uint32_t want[NE] = {0, once ? 1u : 4u, once ? 1u : 2u, once ? 1u : 2u};
+        const bool ok = std::equal(got, got + NE, want);
+        std::printf("%-44s %s\n", once ? "moe_plan tally, once an expert" : "moe_plan tally, a pair each", ok ? "ok" : "FAIL");
+        failures += !ok;
+    }
+    for (void* p : {(void*) ids, (void*) ints, (void*) tab, (void*) ptr, (void*) tally}) cudaFree(p);
+}
 }  // namespace
 
 int main() {
     check_conv();
-    check_scan();
+    check_scan(6, 128, 64, 128);
+    check_scan(37, 128, 64, 128);
+    check_scan(37, 16, 40, 64);   // a head's last block holds fewer than 32 channels
+    check_scan(20, 16, 8, 256);
     check_norm();
-    check_attn();
+    check_attn(false, 3, 37);
+    check_attn(true, 16, 0);
+    check_attn(true, 67, 37);
+    check_attn(true, 512, 1500);
     check_relu2_and_sum();
     check_router();
     check_prompt_kernels();
+    check_plan_tally();
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         std::printf("cuda: %s  FAIL\n", cudaGetErrorString(e));

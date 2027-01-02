@@ -29,7 +29,7 @@ __global__ void __launch_bounds__(kPlanThreads) moe_plan_kernel(const int32_t* _
                                                                  int32_t* __restrict__ start, int32_t* __restrict__ n_groups,
                                                                  int32_t* __restrict__ dst, int32_t* __restrict__ tok, int k,
                                                                  uint32_t* __restrict__ tally, unsigned long long* __restrict__ rec_blobs,
-                                                                 int32_t* __restrict__ rec_n) {
+                                                                 int32_t* __restrict__ rec_n, bool tally_once) {
     extern __shared__ unsigned long long smb[];
     unsigned long long* blob = smb;                                // [n_expert]
     unsigned long long* gblob = smb + n_expert;                    // [n_expert]: group g's blob
@@ -89,7 +89,7 @@ __global__ void __launch_bounds__(kPlanThreads) moe_plan_kernel(const int32_t* _
         if (e == 0) *rec_n = ng < kPlanAhead ? ng : kPlanAhead;
     }
     if (tally && c)   // a reduction (its result unused), so no thread waits on the load a plain add would make
-        atomicAdd(&tally[e], (uint32_t) c);
+        atomicAdd(&tally[e], tally_once ? 1u : (uint32_t) c);
     plan_entries<kPlanThreads>(sid, n, k, n_expert, blob, first, wcnt, dst, tok);
 }
 
@@ -222,7 +222,7 @@ void moe_plan_warm(int n_expert) {
 
 void moe_plan(const int32_t* ids, int rows, int k, int n_expert, const unsigned long long* blobs, unsigned long long* ptr,
               int32_t* start, int32_t* n_groups, int32_t* dst, int32_t* tok, void* stream, uint32_t* tally,
-              unsigned long long* rec_blobs, int32_t* rec_n) {
+              unsigned long long* rec_blobs, int32_t* rec_n, bool tally_once) {
     const int n = rows * k;
     if (n <= 0) return;
     if (n > kPlanMaxPairs) basalt::throw_runtime("moe_plan: more pairs than kPlanMaxPairs");
@@ -232,11 +232,11 @@ void moe_plan(const int32_t* ids, int rows, int k, int n_expert, const unsigned 
     };
     if (n_expert <= 256)
         launch_pdl(moe_plan_kernel<256>, dim3(1), dim3(256), smem(256), (cudaStream_t) stream, ids, n, n_expert, blobs, ptr,
-                   start, n_groups, dst, tok, k, tally, rec_blobs, rec_n);
+                   start, n_groups, dst, tok, k, tally, rec_blobs, rec_n, tally_once);
     else {
         moe_plan_warm(n_expert);
         launch_pdl(moe_plan_kernel<512>, dim3(1), dim3(512), smem(512), (cudaStream_t) stream, ids, n, n_expert, blobs, ptr,
-                   start, n_groups, dst, tok, k, tally, rec_blobs, rec_n);
+                   start, n_groups, dst, tok, k, tally, rec_blobs, rec_n, tally_once);
     }
     check("moe_plan");
 }
