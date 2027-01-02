@@ -3,7 +3,8 @@
 // added in h order). The oracle sums straight through where the kernel reduces across a warp, so the gate is a 1e-4
 // tolerance on the score rather than bit-exactness: what is checked is the arithmetic, the visibility rule
 // (p < (pos+1)/pool, -INFINITY beyond it) and that a token's scores do not depend on its window. Model geometry
-// 32 heads x 128, pool 4; 5 heads x 64 pool 3 as an asymmetric canary.
+// 32 heads x 128, pool 4; 5 heads x 64 pool 3 as an asymmetric canary; 64 heads x 128 pool 1, which has a kernel of
+// its own (more pools than one of its tiles).
 #include "basalt/kernels/indexer.hpp"
 
 #include <cuda_runtime.h>
@@ -67,7 +68,7 @@ int main() {
     }
 
     struct Geom { int n_head, head_dim, pool; };
-    const Geom geoms[] = {{32, 128, 4}, {5, 64, 3}};
+    const Geom geoms[] = {{32, 128, 4}, {5, 64, 3}, {64, 128, 1}};
     const int n_tokens = 2;
     const int n_pool = 37;
     const int32_t pos[2] = {19, 41};
