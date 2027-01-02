@@ -634,7 +634,7 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
         ok = attention(v, T, pos, err);
         if (!ok) break;
         kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
-        if (g_pred.out && !predict(l + 1, 0, s.x, err)) return false;
+        if (g_pred.out && (!predict(l + 1, 0, s.x, err) || !predict(l, 5, s.x, err))) return false;
         kernels::rms_norm_rows(s.x, (const float*) fn->ptr, s.normed, T, E, g.rms_eps, stream_);
         ok = l < g.n_dense ? swiglu(l, ".weight", g.n_ff, s.mix, T, err) : moe(l, T, err);
         if (!ok) break;

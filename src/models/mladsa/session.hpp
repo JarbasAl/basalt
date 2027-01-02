@@ -47,7 +47,8 @@ constexpr int kPromptSpan = 8192, kPromptSpanLoop = 4096, kPromptChunk = 256, kA
 
 /// DIAGNOSTIC BRANCH ONLY, never merged: every router's logits, and what the next layer's router says of the rows before
 /// it. A record is int32 {token, layer, point, experts} and the floats. Points: 0 the next layer's router on this layer's
-/// rows after its attention, 1 on the rows entering this layer, 2 on the rows leaving it, 3 the router itself, 4 its bias.
+/// rows after its attention, 1 on the rows entering this layer, 2 on the rows leaving it, 3 the router itself, 4 its bias,
+/// 5 the router applied again to its own input (a check of the log: it must equal 3).
 struct PredLog {
     std::FILE* out = nullptr;
     int token = 0;
