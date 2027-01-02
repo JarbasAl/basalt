@@ -54,6 +54,11 @@ size_t attend_work_floats(int T, int H, int n_sel);
 void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
             float* work, cudaStream_t stream);
 
+/// attend() for a prompt's rows, on the fp16 tensor cores (the scaled query and the probabilities are rounded to fp16):
+/// the same arguments, no work buffer. A row's result does not depend on the other rows of the call.
+void attend_prompt(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
+                   cudaStream_t stream);
+
 /// The rows of a second cycle's attention: out[t] = ids[t][0 .. n_sel) then the `window` positions up to pos0 + t of the
 /// second cycle's cache, `offset` cells behind the first's (-1 before position 0).
 void window_ids(const int32_t* ids, int32_t* out, int n_sel, int window, int64_t offset, int64_t pos0, int T,
