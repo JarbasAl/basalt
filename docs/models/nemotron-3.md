@@ -74,6 +74,16 @@ under llama.cpp's next-n names, with `nextn_layer_kinds` in the geometry; `block
 up and IQ4_NL down experts, IQ4_XS projections, a Q6_K head). The projections must be a type the decode product
 takes (Q8_0, Q6_K, IQ4_NL, IQ4_XS); the load refuses another.
 
+A GGUF with Q4_0 or Q4_1 experts (llama.cpp's Q4_0 files) is rewritten first:
+
+```bash
+python3 tools/convert/nemotronh_q4_gguf.py model-Q4_0.gguf model-Q5.gguf
+python3 tools/convert/convert.py --gguf model-Q5.gguf --out model.basalt
+```
+
+The rewrite stores Q4_0 as Q5_0 and Q4_1 as Q5_1 with every value the same, so the engine reads 22 and 24 bytes a block
+of 32 values where llama.cpp reads 18 and 20. It also pads the experts to a width that is a multiple of 256.
+
 The tokenizer is tekken's split (o200k's case-aware expression, no contractions, one digit a piece), which llama.cpp
 names `pixtral`, with merges ignored for a piece that is a vocabulary entry.
 

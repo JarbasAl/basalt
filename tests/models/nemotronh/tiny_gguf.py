@@ -22,12 +22,24 @@ P = "nemotron_h_moe."
 
 
 def pack(x: np.ndarray, type_name: str) -> bytes:
-    """`x` float32 in F32, BF16 or Q8_0 blocks."""
+    """`x` float32 in F32, BF16, Q8_0, Q4_0 or Q4_1 blocks."""
     if type_name == "F32":
         return x.tobytes()
     if type_name == "BF16":
         return (x.reshape(-1).view(np.uint32) >> 16).astype("<u2").tobytes()
     b = x.reshape(-1, 32)
+    if type_name in ("Q4_0", "Q4_1"):
+        lo = b.min(axis=1) if type_name == "Q4_1" else None
+        scale = (b.max(axis=1) - lo) / 15.0 if type_name == "Q4_1" else np.abs(b).max(axis=1) / 7.0
+        scale[scale == 0] = 1.0
+        half = scale.astype("<f2")
+        if type_name == "Q4_1":
+            codes = np.clip(np.rint((b - lo[:, None]) / scale[:, None]), 0, 15).astype(np.uint8)
+            head = np.stack([half, lo.astype("<f2")], axis=1)
+        else:
+            codes = np.clip(np.rint(b / scale[:, None]) + 8, 0, 15).astype(np.uint8)
+            head = half[:, None]
+        return np.concatenate([np.ascontiguousarray(head).view(np.uint8), codes[:, :16] | (codes[:, 16:] << 4)], axis=1).tobytes()
     scale = np.abs(b).max(axis=1) / 127.0
     scale[scale == 0] = 1.0
     out = np.empty((len(b), 34), np.uint8)
@@ -56,8 +68,12 @@ def byte_vocab(g) -> None:
     g.add("tokenizer.chat_template", "{% for m in messages %}<|im_start|>{{m.role}}\n{{m.content}}<|im_end|>\n{% endfor %}")
 
 
-def build(out, experts_n: int = 96, seed: int = 13, heads: int = NH, attn_gain: float = 1.0) -> None:
+def build(out, experts_n: int = 96, seed: int = 13, heads: int = NH, attn_gain: float = 1.0, q4: bool = False) -> None:
+    """With `q4`, as a llama.cpp Q4_0 file has it: the Mamba-2 in-projection and the experts in Q4_0 (one layer's down rows
+    in Q4_1), no latent projection, and a width of 384, which is no multiple of the experts' 256."""
     NE = experts_n
+    E, W = (384, 384) if q4 else (globals()["E"], globals()["W"])
+    ssm_t = "Q4_0" if q4 else "Q8_0"
     rng = np.random.default_rng(seed)
     g = GGUFWriter()
 
@@ -78,7 +94,7 @@ def build(out, experts_n: int = 96, seed: int = 13, heads: int = NH, attn_gain: 
                  ("attention.head_count", heads), ("attention.key_length", HD), ("attention.value_length", HD),
                  ("ssm.conv_kernel", CONV), ("ssm.state_size", STATE), ("ssm.group_count", GROUPS), ("ssm.inner_size", INNER),
                  ("ssm.time_step_rank", RANK), ("expert_count", NE), ("expert_used_count", USED), ("expert_shared_count", 1),
-                 ("expert_feed_forward_length", FFE), ("expert_shared_feed_forward_length", FF), ("moe_latent_size", W), ("vocab_size", V)):
+                 ("expert_feed_forward_length", FFE), ("expert_shared_feed_forward_length", FF), *(() if q4 else (("moe_latent_size", W),)), ("vocab_size", V)):
         g.add(P + k, v, "u32")
     g.add(P + "feed_forward_length", [FF if k in "E-" else 0 for k in KINDS])
     g.add(P + "attention.head_count_kv", [NKV if k == "*" else 0 for k in KINDS])
@@ -94,7 +110,7 @@ def build(out, experts_n: int = 96, seed: int = 13, heads: int = NH, attn_gain: 
         b = f"blk.{l}."
         norm(b + "attn_norm.weight", E)
         if k == "M":
-            mat(b + "ssm_in.weight", 2 * INNER + 2 * GROUPS * STATE + RANK, E)
+            mat(b + "ssm_in.weight", 2 * INNER + 2 * GROUPS * STATE + RANK, E, t=ssm_t)
             put(b + "ssm_conv1d.weight", 0.3 * rng.standard_normal((INNER + 2 * GROUPS * STATE, CONV)))
             put(b + "ssm_conv1d.bias", 0.1 * rng.standard_normal(INNER + 2 * GROUPS * STATE))
             put(b + "ssm_dt.bias", -3.0 + 0.1 * rng.standard_normal(RANK))
@@ -113,12 +129,14 @@ def build(out, experts_n: int = 96, seed: int = 13, heads: int = NH, attn_gain: 
         else:
             mat(b + "ffn_gate_inp.weight", NE, E, std=4.0 / np.sqrt(E), t="F32")
             put(b + "exp_probs_b.bias", 0.2 * rng.standard_normal(NE))
-            mat(b + "ffn_latent_down.weight", W, E)
-            mat(b + "ffn_latent_up.weight", E, W)
+            if not q4:
+                mat(b + "ffn_latent_down.weight", W, E)
+                mat(b + "ffn_latent_up.weight", E, W)
             mat(b + "ffn_up_shexp.weight", FF, E)
             mat(b + "ffn_down_shexp.weight", E, FF)
-            put(b + "ffn_up_exps.weight", rng.standard_normal((NE, FFE, W)) / np.sqrt(W), "Q8_0")
-            put(b + "ffn_down_exps.weight", rng.standard_normal((NE, W, FFE)) / np.sqrt(FFE), "Q8_0")
+            put(b + "ffn_up_exps.weight", rng.standard_normal((NE, FFE, W)) / np.sqrt(W), "Q4_0" if q4 else "Q8_0")
+            put(b + "ffn_down_exps.weight", rng.standard_normal((NE, W, FFE)) / np.sqrt(FFE),
+                ("Q4_1" if l == len(KINDS) - 1 else "Q4_0") if q4 else "Q8_0")
     g.write(out)
 
 
