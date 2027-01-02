@@ -82,6 +82,7 @@ private:
     bool alloc_scratch(Scratch& s, int rows, std::string& err);
     bool alloc_window(std::string& err);
     bool open_prompt_path(std::string& err);
+    bool alloc_span(const prefill::ExpertPromptSpec& spec, size_t widest, std::string& err);
     bool run_span(const int32_t* tokens, int T, int64_t pos, std::string& err);
     bool span_moe(int layer, int T, std::string& err);
     const void* mmq_weight(const DevTensor& w, int K, std::string& err);

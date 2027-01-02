@@ -128,6 +128,9 @@ with llama.cpp (CPU, fp32 caches) on it. The differences of layer outputs are re
 | The first MoE layer with IQ1_M, IQ2_XXS, IQ2_S, IQ3_XXS or IQ3_S experts, on the card and in RAM | 1e-2 |
 | The tensor types of the `IQ2_M` file, each layer against llama.cpp on the same weights in F32 | median 1e-2 at layer 0 for both; at each layer the median of the engine is at most that of llama.cpp |
 
+The prompt path rows were taken with an FP32 attention in both paths. The [precision page](../precision/xing41.md) gives
+the effect of the FP16 attention.
+
 The activations are rounded differently in the quantized products, and the difference grows with the layers of a
 random model. A token also takes another selected cell or expert where two scores are almost equal. With the
 experts of the released file's types, the final log-probabilities of such a model do not agree, in the engine or in llama.cpp.

@@ -91,10 +91,34 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
         err = "the card refuses the prompt attention's shared memory";
         return false;
     }
-    span_ = g.loop_width() ? kPromptSpanLoop : kPromptSpan;
     if (!alloc_scratch(ws_, kPromptChunk, err)) return false;
-    mmq_ = std::make_unique<mmq::Context>();
-    pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
+    for (span_ = g.loop_width() ? kPromptSpanLoop : kPromptSpan;; span_ = kPromptSpanLoop) {
+        const size_t taken = ws_.blocks.size();
+        if (alloc_span(spec, widest, err)) break;
+        // free what this span took: a smaller one, or the decode path, needs it
+        (void) cudaGetLastError();
+        pmoe_.reset();
+        while (ws_.blocks.size() > taken) {
+            cudaFree(ws_.blocks.back());
+            ws_.blocks.pop_back();
+        }
+        if (h_sids_) cudaFreeHost(h_sids_);
+        h_sids_ = nullptr;
+        if (span_ == kPromptSpanLoop) return false;
+        basalt::log::warn("basalt mladsa session", "prompt spans of %d tokens: %s", kPromptSpanLoop, err.c_str());
+        err.clear();
+    }
+    mmq::iota(wids_, (int) kPromptChunk + 512, stream_);
+    // every tile a chunk's projections take, readied now: their modules then count before the expert tier is sized
+    for (int64_t tile : mmq_tiles_) mmq::load((int) (tile >> 32), (int64_t) (uint32_t) tile);
+    return ck(cudaDeviceSynchronize(), "the prompt path", err);
+}
+
+// The buffers whose size follows the span, and the experts' staging.
+bool MlaDsaSession::alloc_span(const prefill::ExpertPromptSpec& spec, size_t widest, std::string& err) {
+    const Geometry& g = g_;
+    const int E = g.n_embd, H = g.n_head;
+    pmoe_ = std::make_unique<prefill::ExpertPrompt>(spec, stream_);
     const size_t S = span_, K = (size_t) g.n_used, C = kPromptChunk;
     const size_t xq = std::max(mmq::q8_bytes(C, (int64_t) widest),
                                mmq::q8_bytes((int64_t) C * H, std::max(g.nope, kLatent)));
@@ -126,10 +150,7 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
     if (!ck(cudaHostAlloc(reinterpret_cast<void**>(&h_sids_), S * K * sizeof(int32_t), cudaHostAllocDefault), "the span's pinned picks", err) ||
         !pmoe_->init(span_, err))
         return false;
-    mmq::iota(wids_, (int) C + 512, stream_);
-    // every tile a chunk's projections take, readied now: their modules then count before the expert tier is sized
-    for (int64_t tile : mmq_tiles_) mmq::load((int) (tile >> 32), (int64_t) (uint32_t) tile);
-    return ck(cudaDeviceSynchronize(), "the prompt path", err);
+    return true;
 }
 
 const void* MlaDsaSession::mmq_weight(const DevTensor& w, int K, std::string& err) {

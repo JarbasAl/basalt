@@ -85,9 +85,10 @@ this path runs on the tensor cores, with the queries and the attention weights i
 ([precision](../precision/xing41.md)).
 
 The card buffers of a span take about 99 KiB per token of the span, 0.8 GiB for 8,192 tokens. A span of 4,096 tokens
-takes half of that. The engine allocates them at start, and the experts get the card memory that stays. If the buffers
-do not fit, the server says so and reads prompts in windows of 8 tokens. The prompt path needs the MMQ products for every matrix that is not F32 or BF16. If one is missing, the server says so and reads
-prompts in windows of 8 tokens.
+takes half of that, and the server uses it where the larger span does not fit. The engine allocates them at start, and
+the experts get the card memory that stays. If the buffers of the smaller span do not fit either, the server says so and
+reads prompts in windows of 8 tokens. The prompt path needs the MMQ products for every matrix that is not F32 or BF16.
+If one is missing, the server says so and reads prompts in windows of 8 tokens.
 
 The caches of the full context are allocated at start: 52 KiB per token for Xing4.1 Flash. The default context is
 32,768 tokens.

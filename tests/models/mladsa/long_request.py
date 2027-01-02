@@ -49,9 +49,12 @@ def main() -> int:
         (d / "ids").write_text(" ".join(map(str, ids)))
 
         def engine(mode, *more):
-            subprocess.run([a.logits, str(pack), str(d / "ids"), str(d / "o.f32"), mode, *more], check=True,
-                           timeout=a.seconds, capture_output=True)
+            done = subprocess.run([a.logits, str(pack), str(d / "ids"), str(d / "o.f32"), mode, *more], check=True,
+                                  timeout=a.seconds, capture_output=True, text=True)
+            pieces[:] = [int(x.split()[-1]) for x in done.stdout.splitlines() if x.startswith("read to ")]
             return np.fromfile(d / "o.f32", np.float32).reshape(-1, tiny.VOCAB)
+
+        pieces: list[int] = []
 
         decoded = engine("tokens")
         # `chunks` writes the row after each read
@@ -78,6 +81,10 @@ def main() -> int:
             wide = ("--context", str(span + 512))
             decoded = engine("tokens", *wide)
             row, want, other = engine("whole", *wide)[0], decoded[-1], decoded[-2]
+            # one piece a span: the short tail of a long read is not cut into windows
+            if pieces != [span, len(long)]:
+                failed += 1
+                print(f"{name}: the read's pieces end at {pieces[:8]}, not at {[span, len(long)]}  FAIL", flush=True)
             near = np.linalg.norm(row - want) / np.linalg.norm(want)
             far = np.linalg.norm(other - want) / np.linalg.norm(want)
             ok = near < NEAR_SPAN and far > 2 * near
