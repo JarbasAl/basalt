@@ -10,6 +10,8 @@
 
 #include <cuda_runtime.h>
 
+#include <vector>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -53,6 +55,24 @@ void heads_gemv(const float* x, int ldx, const uint16_t* w, float* y, int ldy, i
 size_t attend_work_floats(int T, int H, int n_sel);
 void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
             float* work, cudaStream_t stream);
+
+// DIAGNOSTIC BRANCH ONLY, never merged: which kernels the prompt path runs, and the indexer's picks it makes.
+struct ProbeRow {
+    int layer;
+    long long pos;
+    std::vector<int> picks;
+    std::vector<float> scores;
+};
+struct Probe {
+    bool fp32_att = false;   ///< the window's attention on the prompt path
+    bool round_q = false;    ///< with fp32_att: the scaled query rounded to fp16 first
+    bool split_q = false;    ///< the fp16 attention with the query as two fp16 halves in the scores
+    bool old_idx = false;    ///< the indexer kernel for any head count
+    long long last = -1;     ///< record the indexer's rows at this position and every 61st; -1: none
+    std::vector<ProbeRow> rows;
+};
+extern Probe g_probe;
+void probe_round_q(float* q, float scale, size_t n, cudaStream_t stream);
 
 /// Whether the current card takes attend_prompt's shared memory: asked when the prompt path opens.
 bool attend_prompt_ready();

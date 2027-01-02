@@ -155,13 +155,15 @@ idx_score64_kernel(const float* __restrict__ iq, const float* __restrict__ w, co
 
 }  // namespace
 
+bool g_idx_generic = false;   // DIAGNOSTIC BRANCH ONLY
+
 void idx_score(const float* iq, const float* w, const float* pooled, const int32_t* pos, float* scores, int n_tokens,
                int n_pool, int n_head, int head_dim, int pool, float w_scale, cudaStream_t stream) {
     if (n_tokens <= 0 || n_pool <= 0 || n_head <= 0 || head_dim <= 0 || pool <= 0) return;
     // A block fills its token's query once and then scores pools a warp at a time, so a window's blocks each take a run
     // of pools: about kBlocks over the window keep the card full without refilling the query for every four pools.
     constexpr int kBlocks = 2048;
-    const bool wide = head_dim == 128 && n_head == kGemmHeads;
+    const bool wide = !g_idx_generic && head_dim == 128 && n_head == kGemmHeads;
     const int per_block = wide ? kTile : kWarps;
     const int row_groups = (n_pool + per_block - 1) / per_block;
     const int want = (kBlocks + n_tokens - 1) / n_tokens;

@@ -176,7 +176,7 @@ bool MlaDsaSession::alloc_scratch(Scratch& s, int rows, std::string& err) {
     f(s.scores, A * context_);
     f(s.ids, T == kMaxWindow ? (size_t) n_sel_bufs_ * T * n_sel : 0);
     f(s.out_n, T);
-    f(s.work, chunk ? 0 : attend_work_floats(T, g.n_head, n_sel + window));
+    f(s.work, attend_work_floats(chunk ? kAttendRows : T, g.n_head, n_sel + window));
     f(s.wids, window ? T * (n_sel + window) : 0);
     f(s.cin, window ? T * E : 0);
     f(s.beta, window ? T : 0);
@@ -374,7 +374,23 @@ bool MlaDsaSession::indexer(int layer, int T, int64_t pos, std::string& err) {
         const int n = std::min(kAttendRows, T - t0);
         kernels::idx_score(s.iq + (size_t) t0 * IH * D, s.iw + (size_t) t0 * IH, keys, iota_ + pos + t0, s.scores, n, n_cells, IH, D,
                            1, idx_scale_, stream_);
+        std::vector<std::pair<int, size_t>> kept;   // (row of the call, record)
+        if (cur_ == &ws_ && g_probe.last >= 0)
+            for (int r = 0; r < n; ++r)
+                if (const long long p = pos + t0 + r; p % 61 == 0 || p == g_probe.last) {
+                    g_probe.rows.push_back({layer, p, {}, std::vector<float>((size_t) p + 1)});
+                    cudaMemcpyAsync(g_probe.rows.back().scores.data(), s.scores + (size_t) r * n_cells, ((size_t) p + 1) * 4,
+                                    cudaMemcpyDefault, stream_);
+                    cudaStreamSynchronize(stream_);
+                    kept.push_back({r, g_probe.rows.size() - 1});
+                }
         kernels::idx_select(s.scores, sel_ + (size_t) t0 * n_sel_, s.out_n, n, n_cells, n_sel_, stream_);
+        for (const auto& [r, i] : kept) {
+            std::vector<int>& picks = g_probe.rows[i].picks;
+            picks.resize((size_t) n_sel_);
+            cudaMemcpyAsync(picks.data(), sel_ + (size_t) (t0 + r) * n_sel_, (size_t) n_sel_ * 4, cudaMemcpyDefault, stream_);
+            cudaStreamSynchronize(stream_);
+        }
     }
     return true;
 }
@@ -412,7 +428,12 @@ bool MlaDsaSession::attention(const Visit& v, int T, int64_t pos, std::string& e
         ids = s.wids;
         width += g.window;
     }
-    if (cur_ == &ws_) attend_prompt(s.qabs, cells, ids, s.ao, kq_scale_, T, H, width, stream_);
+    if (cur_ == &ws_ && g_probe.fp32_att) {
+        if (g_probe.round_q) probe_round_q(s.qabs, kq_scale_, (size_t) T * H * kRowValues, stream_);
+        for (int t0 = 0; t0 < T; t0 += kAttendRows)
+            attend(s.qabs + (size_t) t0 * H * kRowValues, cells, ids + (size_t) t0 * width, s.ao + (size_t) t0 * H * kLatent,
+                   kq_scale_, std::min(kAttendRows, T - t0), H, width, s.work, stream_);
+    } else if (cur_ == &ws_) attend_prompt(s.qabs, cells, ids, s.ao, kq_scale_, T, H, width, stream_);
     else attend(s.qabs, cells, ids, s.ao, kq_scale_, T, H, width, s.work, stream_);
     if (!heads_proj(vb, s.ao, kLatent, s.vo, g.v_dim, T, g.v_dim, kLatent, err)) return false;
     return proj(wo, s.vo, s.mix, T, E, H * g.v_dim, err);
