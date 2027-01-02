@@ -34,6 +34,7 @@ constexpr int kClaimsPerRow = 128;
 // the headroom it keeps there, so the arena's plan leaves both.
 constexpr int kFetchScratch = 24;
 constexpr uint64_t kFetchScratchHeadroom = 192ull << 20;
+constexpr int kAdmitUses = 2;
 constexpr int kVictimHalfLife = 256;
 constexpr int kAdmitMargin = 2;
 }  // namespace
@@ -284,6 +285,7 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
     s.claims_per_row = kClaimsPerRow;
     s.victim_half_life = kVictimHalfLife;
     s.admit_margin = kAdmitMargin;
+    s.admit_uses = kAdmitUses;   // a cold miss goes through the scratch and keeps a hot expert's slot
     s.fetch_scratch = kFetchScratch;   // a miss that takes no slot still crosses the bus
     s.fetch_spill_hits = req_.gpus.cards.size() <= 1;   // and so does a RAM hit while other experts are in the file
     return s;
