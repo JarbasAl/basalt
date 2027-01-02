@@ -544,6 +544,7 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
                 return false;
             }
             if (ngf) gpu_share(fetched, ngf, nef, plan_dev_[1]);
+            tier->release_fetch(stream_);   // the scratch bank is free again behind those kernels
         }
         core::JoinWord jw;
         if (cpu || reading) {

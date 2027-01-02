@@ -26,6 +26,10 @@ if(BUILD_TESTING)
     basalt_gpu_test(NAME mladsa_penalty_request
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/mladsa/penalty_request.py
                             $<TARGET_FILE:penalty_window> $<TARGET_FILE:basalt>)
-    set_tests_properties(mladsa_long_request mladsa_penalty_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
+    # a miss that takes no slot goes through the fetch scratch (GPU; needs numpy, else skipped)
+    basalt_gpu_test(NAME mladsa_fetch_request
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/models/mladsa/fetch_request.py
+                            $<TARGET_FILE:mladsa_logits>)
+    set_tests_properties(mladsa_long_request mladsa_penalty_request mladsa_fetch_request PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
   endif()
 endif()
