@@ -26,12 +26,6 @@ constexpr uint64_t kExpertLendSegment = 256ull << 20;
 constexpr int kArenaRetries = 8;          // reopenings of an expert arena that did not map
 constexpr int kArenaRetryStepMib = 512;   // the reserve each reopening adds
 constexpr int kClaimsPerRow = 128;
-// A miss earns a card slot on this many uses; before that it crosses the bus into scratch and evicts nothing.
-constexpr int kAdmitUses = 2;
-// Each of the tier's two fetch scratch banks holds this many experts (one token's routed set); the tier opens them only
-// above its free floor and the headroom it keeps there, so the arena's plan leaves both.
-constexpr int kFetchScratch = 8;
-constexpr uint64_t kFetchScratchHeadroom = 192ull << 20;
 constexpr int kVictimHalfLife = 256;
 constexpr int kAdmitMargin = 2;
 constexpr int64_t kDefaultContext = 32768;
@@ -174,8 +168,6 @@ core::ExpertTierSpec MlaDsaModel::tier_spec() const {
     s.claims_per_row = kClaimsPerRow;
     s.victim_half_life = kVictimHalfLife;
     s.admit_margin = kAdmitMargin;
-    s.admit_uses = kAdmitUses;
-    s.fetch_scratch = kFetchScratch;   // a miss that takes no slot still crosses the bus
     return s;
 }
 
@@ -196,13 +188,10 @@ bool MlaDsaModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
         err = "cannot allocate the pinned expert rows";
         return false;
     }
-    uint64_t largest = 0;
-    for (const ExpertLayer& e : pack_.experts) largest = std::max<uint64_t>(largest, (e.blob_bytes + 255) & ~uint64_t(255));
-    const uint64_t scratch_room = 2 * kFetchScratch * largest + kFetchScratchHeadroom;
     core::ExpertTier::Reserve r;
-    r.copies = kModuleRoom + scratch_room;
-    r.homes = kModuleRoom + scratch_room;
-    r.beside_homes = scratch_room;
+    r.copies = kModuleRoom;
+    r.homes = kModuleRoom;
+    r.beside_homes = 0;
     r.modules = kModuleRoom;
     // The free VRAM the driver reports can exceed what the arena's segments then map: an arena that does not map
     // opens again with a larger reserve.
