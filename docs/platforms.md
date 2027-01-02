@@ -8,6 +8,8 @@ The main card is this build's Blackwell (sm_120 on x86-64, sm_121 on Arm64), wit
 computes experts (`gpu-mode peer`, [GPUs](configuration/gpus.md#an-older-peer-card)); every other path and every other
 architecture is Blackwell-only.
 
+For an older NVIDIA card or an AMD card, see [the projects for other cards](../README.md#other-graphics-cards).
+
 | | Linux | Windows | Linux Arm64 | Windows Arm64 |
 | --- | --- | --- | --- | --- |
 | OS | x86-64, AVX2 (AVX-512 used when present) | Windows 10 1903+ x64 | Armv8.2 with the dot product, an integrated sm_121 GPU | Windows 11 Arm64, the same integrated sm_121 GPU |
