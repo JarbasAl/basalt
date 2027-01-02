@@ -1,7 +1,7 @@
 // Written by tools/flags/gen.py from data/flags.toml: edit the table and run it again.
 // table preamble 3557 sha256 ae4442590b8ed6369c176ddb799da725c1dfa5fc0ecec55536da84e8ec6db305
 //
-// table engine 76131 sha256 3e92bab36b7e1ed9450fb5811860c56ffa2e0b1a73f11c78d4e49870d0eab49a
+// table engine 76144 sha256 611ba3819d1a338c97aedc4a81228e9e3e54cb6ab4e413555b85e3507e1f0620
 //
 // table server 33838 sha256 aa1f56b38690eb04adf07b6ee81b3eb15a64aea5209ff89fb319c64223d102f5
 //
@@ -147,7 +147,7 @@ BASALT_FLAG(shared_expert_arena, "--shared-expert-arena", String, false, false, 
 BASALT_FLAG(short_read, "--short-read", I64, false, false, 0x1, 0xffff, 0, "", "", "basalt")
 BASALT_FLAG(spec, "--spec", Int, false, false, 0x1fff, 0x0, 0, "", "", "basalt")
 BASALT_FLAG(spec_corrupt, "--spec-corrupt", Int, false, false, 0x1, 0x0, 0, "", "", "basalt")
-BASALT_FLAG(spec_oracle, "--spec-oracle", String, false, false, 0x113, 0x0, 0, "", "", "basalt")
+BASALT_FLAG(spec_oracle, "--spec-oracle", String, false, false, 0x513, 0x0, 0, "", "", "basalt")
 BASALT_FLAG(stage_timing, "--stage-timing", Switch, false, false, 0x1, 0x0, 0, "", "", "basalt")
 BASALT_FLAG(stall_seconds, "--stall-seconds", Int, true, false, 0x0, 0x0, 0, "", "", "basalt")
 BASALT_FLAG(stats, "--stats", Switch, false, false, 0x1, 0x0, 0, "", "", "basalt")

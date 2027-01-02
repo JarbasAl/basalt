@@ -157,8 +157,82 @@ bool NemotronSession::mtp_prompt(const int32_t* tokens, int T, int64_t pos, std:
     return true;
 }
 
+bool NemotronSession::open_rewind(std::string& err) {
+    const Geometry& g = g_;
+    const size_t nm = (size_t) g.count('M');
+    if (!nm) return true;
+    const size_t state = nm * g.ssm_heads * g.ssm_head_dim() * g.ssm_state, row = nm * g.conv_dim();
+    const size_t hist = row * std::max(g.ssm_conv - 1, 1);
+    return ck(cudaMalloc(reinterpret_cast<void**>(&ssm_next_), state * sizeof(float)), "the drafted window's states", err) &&
+           ck(cudaMalloc(reinterpret_cast<void**>(&hist_old_), hist * sizeof(float)), "the drafted window's histories", err) &&
+           ck(cudaMalloc(reinterpret_cast<void**>(&kept_in_), row * kMaxWindow * sizeof(float)), "the drafted window's rows", err) &&
+           ck(cudaMalloc(reinterpret_cast<void**>(&kept_xbc_), row * kMaxWindow * sizeof(float)), "the drafted window's rows", err) &&
+           ck(cudaMalloc(reinterpret_cast<void**>(&kept_dt_), nm * kMaxWindow * g.ssm_heads * sizeof(float)),
+              "the drafted window's time steps", err);
+}
+
+void NemotronSession::rewind(int keep) {
+    if (!rewindable_ || keep < 0 || keep >= last_T_) return;
+    rewindable_ = false;
+    const Geometry& g = g_;
+    const int C = g.conv_dim(), K = g.ssm_conv, H = g.ssm_heads, P = g.ssm_head_dim(), G = g.ssm_groups, N = g.ssm_state;
+    const size_t state = (size_t) H * P * N, hist = (size_t) std::max(K - 1, 0) * C;
+    std::string err;
+    for (int l = 0; l < g.n_layers; ++l) {
+        const int mi = mamba_index_[(size_t) l];
+        if (mi < 0) continue;
+        float* now = ssm_state_ + (size_t) mi * state;
+        float* before = ssm_next_ + (size_t) mi * state;
+        const size_t at = (size_t) mi * kMaxWindow;
+        float* h = conv_hist_ + (size_t) mi * hist;
+        cudaMemcpyAsync(h, hist_old_ + (size_t) mi * hist, hist * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+        if (!keep) {
+            cudaMemcpyAsync(now, before, state * sizeof(float), cudaMemcpyDeviceToDevice, stream_);
+            continue;
+        }
+        conv_hist_update(h, kept_in_ + at * C, C, keep, C, K, stream_);
+        // the window's own scan over the kept rows, from the states before it: the bits a window of `keep` rows leaves
+        const DevTensor *a = need(l, "ssm_a", err), *d = need(l, "ssm_d", err), *dtb = need(l, "ssm_dt.bias", err);
+        ssd_scan(kept_xbc_ + at * C, kept_dt_ + at * H, H, (const float*) a->ptr, (const float*) d->ptr, (const float*) dtb->ptr,
+                 before, s_->y, keep, H, P, G, N, stream_, now);
+    }
+}
+
+void NemotronSession::rewind_to(int64_t pos) {
+    if (rewindable_ && pos >= last_pos0_ && pos < last_pos0_ + last_T_) rewind((int) (pos - last_pos0_));
+    rewindable_ = false;
+}
+
+model::Result NemotronSession::decode_kept(model::ModelSession* const* sessions, const int* kept, int n) {
+    for (int i = 0; i < n; ++i) {
+        auto* s = dynamic_cast<NemotronSession*>(sessions[i]);
+        if (!s || &s->model_ != &model_) return {model::Status::Error, "nemotronh: the rows of a session of another model"};
+        s->rewind(kept[i]);
+    }
+    return {};
+}
+
 model::Result NemotronSession::draft_begin(int32_t anchor, int64_t pos, int n) {
     draft_ready_ = false;
+    drafts_pending_ = 0;
+    if (drafter_) {
+        const int B = drafter_->block();
+        if (n < 1 || !drafter_->ready(pos) || (uint64_t) pos + (uint64_t) B > context_) return {};
+        std::string err;
+        const DevTensor* head = need(-1, "output.weight", err);
+        int32_t tokens[kMaxWindow];
+        std::fill(tokens, tokens + B, model_.geo().draft.mask_id);
+        tokens[0] = anchor;
+        cur_ = s_.get();
+        wide_ = false;
+        if (!head || !embed(tokens, B, drafter_->input(), err) ||
+            !proj(head, drafter_->rows(pos, stream_), drafter_->logits(), B - 1, g_.n_vocab, g_.n_embd, err))
+            return {model::Status::Error, err};
+        drafter_->pick(anchor, stream_);
+        if (!ck(cudaGetLastError(), "the drafter", err)) return {model::Status::Error, err};
+        drafts_pending_ = B - 1;
+        return {};
+    }
     if (!mtp_ || n < 1 || pos < 1) return {};
     const Geometry& g = g_;
     const int E = g.n_embd;
@@ -194,6 +268,16 @@ model::Result NemotronSession::draft_begin(int32_t anchor, int64_t pos, int n) {
 
 model::Result NemotronSession::draft_end(int32_t* ids, float* conf, int max_n, int& n, const DraftNeed&) {
     n = 0;
+    if (drafts_pending_) {
+        if (cudaStreamSynchronize(stream_) != cudaSuccess) return {model::Status::Error, "nemotronh: the drafter failed"};
+        n = std::min(drafts_pending_, max_n);
+        for (int i = 0; i < n; ++i) {
+            ids[i] = drafter_->ids()[i];
+            if (conf) conf[i] = drafter_->conf()[i];
+        }
+        drafts_pending_ = 0;
+        return {};
+    }
     if (!draft_ready_) return {};
     n = std::min(max_n, 1);   // one MTP block, one draft
     if (n > 0) {

@@ -3,7 +3,7 @@
     python3 tools/convert/convert.py --dflash2 DRAFTER_DIR --into PACK.basalt --undo-dir DIR
 
 appends one section, `dflash2`, and a new meta; no other section moves or changes, and --roll-back undoes it. Every
-tensor is the release's BF16 bytes; the engine rounds them when it loads. meta.dflash2 records the drafter's shape, its
+matrix is the release's BF16 bytes, and the vectors are widened to F32. meta.dflash2 records the drafter's shape, its
 source and licence, and each tensor's type, shape (fastest axis first) and place in the section. Needs nothing beyond the
 standard library.
 """
@@ -40,11 +40,11 @@ def plan(drafter: pathlib.Path, pack_meta: dict):
     dc = cfg.get("dflash_config") or {}
     if cfg.get("architectures") != ["DFlash2DraftModel"]:
         die(f"{drafter}: not a DFlash2DraftModel")
-    target = pack_meta["hf_config"]
-    if int(cfg["hidden_size"]) != int(target["hidden_size"]) or int(cfg["vocab_size"]) != int(target["vocab_size"]):
+    target = pack_meta["geometry"]
+    if int(cfg["hidden_size"]) != int(target["embedding_length"]) or int(cfg["vocab_size"]) != int(target["vocab_size"]):
         die(f"{drafter}: the drafter's width or vocabulary differs from the model's")
     targets = [int(x) for x in dc["target_layer_ids"]]
-    if targets != sorted(set(targets)) or targets[0] < 0 or targets[-1] >= int(target["num_hidden_layers"]):
+    if targets != sorted(set(targets)) or targets[0] < 0 or targets[-1] >= int(target["block_count"]):
         die(f"{drafter}: target_layer_ids {targets} are not ascending layers of the model")
     rope = cfg.get("rope_parameters") or {}
     if (cfg.get("is_causal") is not True or cfg.get("attention_bias") or cfg.get("hidden_act", "silu") != "silu"
@@ -67,9 +67,12 @@ def plan(drafter: pathlib.Path, pack_meta: dict):
             found.add(name)
             begin, end = t["data_offsets"]
             at = (at + ALIGN - 1) // ALIGN * ALIGN
-            tensors[name] = {"type": "BF16", "shape": list(reversed(t["shape"])), "offset": at, "bytes": end - begin}
-            copies.append((path, base + begin, end - begin, at))
-            at += end - begin
+            # the vectors the engine reads as fp32 are widened, which is exact; the matrices stay BF16
+            wide = rule[1] == "F32"
+            size = (end - begin) * (2 if wide else 1)
+            tensors[name] = {"type": "F32" if wide else "BF16", "shape": list(reversed(t["shape"])), "offset": at, "bytes": size}
+            copies.append((path, base + begin, end - begin, at, wide))
+            at += size
     layers = int(cfg["num_hidden_layers"])
     need = {r[0] for r in DFLASH2_GLOBAL.values()} | {f"blk.{i}.{r[0]}" for i in range(layers) for r in DFLASH2_LAYER.values()}
     if need != found:
@@ -99,13 +102,17 @@ def add_nemotronh_dflash2(a) -> None:
     blob = pack.with_name(pack.name + ".dflash2.partial")
     try:
         with open(blob, "xb") as out:
-            for path, offset, size, at in copies:
+            for path, offset, size, at, wide in copies:
                 out.write(b"\0" * (at - out.tell()))
                 with open(path, "rb") as f:
                     f.seek(offset)
                     data = f.read(size)
                 if len(data) != size:
                     die(f"{path.name}: a short read")
+                if wide:   # little endian: a bf16's bytes are the high half of its fp32
+                    full = bytearray(2 * size)
+                    full[2::4], full[3::4] = data[0::2], data[1::2]
+                    data = full
                 out.write(data)
         append_section(str(pack), "dflash2", str(blob), json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
                        a.undo_dir)
