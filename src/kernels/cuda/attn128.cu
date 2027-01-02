@@ -254,11 +254,14 @@ void launch(const Args& a, int rows, dim3 grid, cudaStream_t st) {
 
 namespace {
 void check_heads(const Attn128Shape& sh) {
-    const int G = sh.n_kv > 0 ? sh.n_head / sh.n_kv : 0;
-    if (G < 1 || sh.n_head % sh.n_kv || sh.n_head > kAttn128MaxHeads || G > kAttn128MaxGroup || (G & (G - 1)))
-        throw_invalid("attn128: unsupported shape");
+    if (!attn128_heads_ok(sh.n_head, sh.n_kv)) throw_invalid("attn128: unsupported shape");
 }
 }  // namespace
+
+bool attn128_heads_ok(int n_head, int n_kv) {
+    const int G = n_kv > 0 ? n_head / n_kv : 0;
+    return G >= 1 && n_head % n_kv == 0 && n_head <= kAttn128MaxHeads && G <= kAttn128MaxGroup && (G & (G - 1)) == 0;
+}
 
 void attn128_prompt(const Attn128Prompt& p, int rows, void* stream) {
     if (rows <= 0) return;

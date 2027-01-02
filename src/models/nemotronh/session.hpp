@@ -2,7 +2,7 @@
 // layers' fp16 KV cache, the window scratch, and the forward pass a request runs through.
 //
 // A window is at most kMaxWindow tokens: the decode products (native_mmvq) take that many columns. A prompt is read a
-// layer at a time over spans of up to kPromptSpan tokens: the dense parts in chunks of kPromptChunk rows through the MMQ
+// layer at a time over spans of up to kPromptSpan tokens: the dense parts in chunks of kPromptChunk (or kPromptChunkSmall) rows through the MMQ
 // products, the experts of a layer staged once for the span (prompt_moe.hpp). Its last tokens, or the whole prompt where
 // the pack's formats have no MMQ product, are read in windows of kMaxWindow. The Mamba-2 state and the conv history only move forward, so a read at position 0 starts them
 // over: the engine keeps one session across conversations. The session keeps no checkpoints of them.
@@ -32,6 +32,7 @@ struct DevTensor;
 /// The widest window the pass runs, and the widest prompt chunk.
 constexpr int kMaxWindow = 8;
 constexpr int kPromptChunk = 1024;
+constexpr int kPromptChunkSmall = 512;   ///< where the experts do not all fit beside the larger one
 constexpr int kPromptSpan = 16384;
 /// The fewest tokens a prompt chunk takes: below it the chunk's staging of nearly every expert costs more than windows.
 constexpr int kPromptMin = 64;
@@ -115,6 +116,8 @@ private:
     std::unique_ptr<Scratch> s_;
     Scratch* cur_ = nullptr;         // the pass's buffers: s_, or the prompt chunk's
     bool wide_ = false;              // the pass is a prompt chunk: its products are MMQ
+    bool prompt_attn_ = false;       // the pack's head counts suit the prompt's attention kernel
+    int chunk_ = kPromptChunk;       // the rows of one prompt chunk
     // the prompt path (open when the pack's formats have MMQ products)
     std::unique_ptr<Scratch> ws_;
     std::unique_ptr<prefill::ExpertPrompt> pmoe_;

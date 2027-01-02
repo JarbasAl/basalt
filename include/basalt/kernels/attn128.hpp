@@ -14,6 +14,9 @@ constexpr int kAttn128Head = 128;
 constexpr int kAttn128MaxHeads = 32;   ///< query heads a layer may have
 constexpr int kAttn128MaxGroup = 16;   ///< query heads per key/value head (a power of 2)
 
+/// Whether these kernels take `n_head` query heads over `n_kv` key/value heads.
+bool attn128_heads_ok(int n_head, int n_kv);
+
 /// One conversation's fp16 caches of a layer, position p in cell p % cap (a window layer's ring; a full layer's cap is its
 /// context, so the cell is the position); `cs` bytes from one cell to the next in both (a conversation's caches lie in one
 /// range, a position's cells side by side: core::PooledKv::add_cells).

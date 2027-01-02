@@ -3,6 +3,7 @@
 // the same state), the gated group norm, the 128-wide attention over an fp16 cache, relu^2 and the expert sum.
 #include "basalt/kernels/router.hpp"
 #include "basalt/kernels/attn128.hpp"
+#include "basalt/kernels/expert_plan.hpp"
 #include "models/nemotronh/kernels/ops.hpp"
 
 #include <cuda_fp16.h>
@@ -346,6 +347,36 @@ void check_prompt_kernels() {
     for (float* q : {du, dt, dh, dr, dw, dout}) cudaFree(q);
     cudaFree(db);
 }
+
+// moe_plan's tally: the (row, slot) pairs of each expert, or 1 for each expert of the call (the host path's unit)
+void check_plan_tally() {
+    constexpr int NE = 8, rows = 4, k = 2;
+    const int32_t ids_h[rows * k] = {1, 2, 1, 2, 1, 3, 1, 3};
+    std::vector<unsigned long long> tab_h(NE, 64ull);   // on the card: any nonzero address, the plan only copies it
+    int32_t *ids = nullptr, *ints = nullptr;
+    unsigned long long *tab = nullptr, *ptr = nullptr;
+    uint32_t* tally = nullptr;
+    cudaMalloc((void**) &ids, sizeof ids_h);
+    cudaMalloc((void**) &ints, (4 * rows * k + 3) * sizeof(int32_t));
+    cudaMalloc((void**) &tab, NE * sizeof(unsigned long long));
+    cudaMalloc((void**) &ptr, rows * k * sizeof(unsigned long long));
+    cudaMalloc((void**) &tally, NE * sizeof(uint32_t));
+    cudaMemcpy(ids, ids_h, sizeof ids_h, cudaMemcpyHostToDevice);
+    cudaMemcpy(tab, tab_h.data(), NE * sizeof(unsigned long long), cudaMemcpyHostToDevice);
+    int32_t *start = ints, *ng = start + rows * k + 2, *dst = ng + 1, *tok = dst + rows * k;
+    for (const bool once : {false, true}) {
+        cudaMemset(tally, 0, NE * sizeof(uint32_t));
+        basalt::kernels::moe_plan(ids, rows, k, NE, tab, ptr, start, ng, dst, tok, nullptr, tally, nullptr, nullptr, once);
+        uint32_t got[NE] = {};
+        cudaDeviceSynchronize();
+        cudaMemcpy(got, tally, sizeof got, cudaMemcpyDeviceToHost);
+        const uint32_t want[NE] = {0, once ? 1u : 4u, once ? 1u : 2u, once ? 1u : 2u};
+        const bool ok = std::equal(got, got + NE, want);
+        std::printf("%-44s %s\n", once ? "moe_plan tally, once an expert" : "moe_plan tally, a pair each", ok ? "ok" : "FAIL");
+        failures += !ok;
+    }
+    for (void* p : {(void*) ids, (void*) ints, (void*) tab, (void*) ptr, (void*) tally}) cudaFree(p);
+}
 }  // namespace
 
 int main() {
@@ -362,6 +393,7 @@ int main() {
     check_relu2_and_sum();
     check_router();
     check_prompt_kernels();
+    check_plan_tally();
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         std::printf("cuda: %s  FAIL\n", cudaGetErrorString(e));

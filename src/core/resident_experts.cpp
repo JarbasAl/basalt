@@ -69,7 +69,8 @@ void ResidentExperts::run(int layer, const kernels::NativeExpertLayout& L, const
                           void* scratch, float* out, void* stream) {
     const int pairs = rows * k;
     const size_t at = (size_t) layer * n_expert_;
-    kernels::moe_plan(ids, rows, k, n_expert_, d_table_ + at, ptr_, start_, n_groups_, dst_, tok_, stream, d_tally_ + at);
+    kernels::moe_plan(ids, rows, k, n_expert_, d_table_ + at, ptr_, start_, n_groups_, dst_, tok_, stream, d_tally_ + at, nullptr, nullptr,
+                      /*tally_once=*/true);   // an expert counts once a call, as the host path's lookup counts it
     kernels::native_expert_grouped(L, ptr_, start_, n_groups_, dst_, tok_, std::min(pairs, n_expert_), pairs, x_q8, scratch,
                                    out, stream);
 }

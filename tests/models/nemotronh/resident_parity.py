@@ -1,5 +1,6 @@
 """With every expert on the card the card plans the experts' work (core::ResidentExperts). Its logits and greedy tokens
-equal, bit for bit, those of the host-planned path (NEMOTRON_HOST_PLAN=1), over a tiny pack.
+equal, bit for bit, those of the host-planned path, which runs when one expert a layer is left off the card
+(--diag-tier-vram), over a tiny pack.
 
     python3 resident_parity.py BUILD/bin/basalt BUILD/penalty_window
 """
@@ -19,14 +20,11 @@ except ImportError as e:
 
 ROOT = Path(__file__).resolve().parents[3]
 TAKEN = "the card plans the experts' work"
+HOST_VRAM = "95"   # of tiny_gguf's 96 experts a layer
 
 
 def run(cmd: list, host: bool) -> subprocess.CompletedProcess:
-    env = dict(os.environ)
-    env.pop("NEMOTRON_HOST_PLAN", None)
-    if host:
-        env["NEMOTRON_HOST_PLAN"] = "1"
-    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=300, env=env)
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=300)
     if r.returncode:
         sys.exit(f"FAILED: exit {r.returncode} (host plan: {host})\n{(r.stdout + r.stderr)[-1500:]}")
     if (TAKEN in r.stdout + r.stderr) == host:
@@ -47,7 +45,7 @@ def main() -> int:
         for host in (True, False):
             out[host] = Path(d, "host" if host else "card")
             out[host].mkdir()
-            run([window, pack, out[host]], host)
+            run([window, pack, out[host]] + ([HOST_VRAM] if host else []), host)
         differ = [f for f in ("rows.f32", "picks.txt") if (out[True] / f).read_bytes() != (out[False] / f).read_bytes()]
         if differ:
             print(f"FAILED: {', '.join(differ)} differ")
@@ -56,7 +54,7 @@ def main() -> int:
         # one token a window
         ids = ",".join(str(t * 7 % 97) for t in range(9))
         cmd = [basalt, "--model", pack, "--tokens", ids, "--max-new", "64", "--greedy"]
-        said = {host: run(cmd, host).stdout for host in (True, False)}
+        said = {host: run(cmd + (["--diag-tier-vram", HOST_VRAM] if host else []), host).stdout for host in (True, False)}
         if said[True] != said[False]:
             print(f"FAILED: 64 greedy tokens differ\nhost: {said[True][-600:]}\ncard: {said[False][-600:]}")
             return 1
