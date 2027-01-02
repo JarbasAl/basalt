@@ -25,9 +25,9 @@ Where Nemotron 3 rounds. Guide: [Nemotron 3](../models/nemotron-3.md). Method: t
   (the decode product); the experts the same, the CPU pool's rows included.
 - The Mamba-2 conv, scan and gated norm run in F32; the scan state is F32 and accumulates over the conversation.
 - The attention cache is FP16. A decode window computes the scores and the softmax in F32. A prompt read (64 tokens or
-  more) computes the scores on the FP16 tensor cores, with FP16 queries, and the softmax in F32. The relative error of
-  its attention output against an FP64 reference is 1.7e-4 to 2.9e-4, so a long prompt's answer can differ in wording
-  from the answer after the same prompt read token by token.
+  more) computes the scores on the FP16 tensor cores, with FP16 queries, takes the softmax in F32 and rounds the
+  probabilities to FP16. The relative error of its attention output against an FP64 reference is 1.7e-4 to 2.9e-4, so a
+  long prompt's answer can differ in wording from the answer after the same prompt read token by token.
 - The expert sum adds the experts' rows in F32 in a fixed order.
 - Experts stored past their width (to whole 256-value tiles) hold zeros there and read zero inputs: no value moves.
 - A prompt span's products (the projections and the experts) run on MMQ: the activations are rounded to q8_1 and

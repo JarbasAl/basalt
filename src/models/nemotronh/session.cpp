@@ -93,7 +93,6 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
     }
     mtp_ = model.mtp_on();
     prompt_attn_ = kernels::attn128_heads_ok(g.n_head, g.n_head_kv);
-    chunk_ = model.prompt_chunk(window_scratch_bytes(g, kPromptChunk));
     if (mtp_) mtp_attn_ = na++;   // the MTP block's attention keeps a cache of its own after the stack's
     const size_t ssm = (size_t) nm * g.ssm_heads * g.ssm_head_dim() * g.ssm_state;
     const size_t conv = (size_t) nm * std::max(g.ssm_conv - 1, 0) * g.conv_dim();
@@ -132,6 +131,16 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
     pend_ = std::make_unique<PendingCpu>();
     if (!model_.pack().experts.empty() && !resident_.open(model_.mtp_on() ? g.n_all() : g.n_layers, g.n_expert, kMaxSumRows, err))
         return;
+    std::memset(h_join_, 0, 64);
+    load_weighted_sum_block();   // moe() queues it behind the join word
+    std::string why;
+    if (!open_prompt_path(why)) {
+        basalt::log::warn("basalt nemotronh session", "prompt path off (%s): prompts are read %d tokens a window", why.c_str(), kMaxWindow);
+        pmoe_.reset();
+        if (ws_)
+            for (void* q : ws_->blocks) cudaFree(q);
+        ws_.reset();
+    }
     if (mtp_) {
         const size_t rows = (size_t) std::max(chunk_, kMaxWindow);
         if (!ck(cudaMalloc(reinterpret_cast<void**>(&hring_), (size_t) kRing * g.n_embd * sizeof(float)), "the MTP ring", err) ||
@@ -142,16 +151,6 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
             !ck(cudaMalloc(reinterpret_cast<void**>(&mlogits_), (size_t) n_vocab_ * sizeof(float)), "the draft's logits", err))
             return;
         h_mlogits_.resize((size_t) n_vocab_);
-    }
-    std::memset(h_join_, 0, 64);
-    load_weighted_sum_block();   // moe() queues it behind the join word
-    std::string why;
-    if (!open_prompt_path(why)) {
-        basalt::log::warn("basalt nemotronh session", "prompt path off (%s): prompts are read %d tokens a window", why.c_str(), kMaxWindow);
-        pmoe_.reset();
-        if (ws_)
-            for (void* q : ws_->blocks) cudaFree(q);
-        ws_.reset();
     }
     basalt::log::info("basalt nemotronh session", "context=%llu caches=%.1f MiB window scratch=%.1f MiB prompt chunk=%d", (unsigned long long) context_,
                       state_bytes(g, context_) / 1048576.0, window_scratch_bytes(g, kMaxWindow) / 1048576.0, ws_ ? chunk_ : 0);
@@ -262,13 +261,9 @@ bool NemotronSession::open_prompt_path(std::string& err) {
             if (std::find(mmq_tiles_.begin(), mmq_tiles_.end(), tile) == mmq_tiles_.end()) mmq_tiles_.push_back(tile);
         }
     }
-    ws_ = std::make_unique<Scratch>();
-    if (!alloc_scratch(*ws_, chunk_, err)) return false;
     mmq_ = std::make_unique<mmq::Context>();
     pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
-    if (!ck(cudaMalloc(&wxq_, mmq::q8_bytes(chunk_, max_input(g))), "the prompt chunk's activations", err) ||
-        !ck(cudaMalloc(reinterpret_cast<void**>(&wbounds_), 2 * sizeof(int32_t)), "the prompt chunk's bounds", err) ||
-        !ck(cudaMalloc(reinterpret_cast<void**>(&wids_), (chunk_ + 512) * sizeof(int32_t)), "the prompt chunk's rows", err) ||
+    if (!ck(cudaMalloc(reinterpret_cast<void**>(&wbounds_), 2 * sizeof(int32_t)), "the prompt chunk's bounds", err) ||
         !ck(cudaHostAlloc(reinterpret_cast<void**>(&h_wids_), (size_t) kPromptSpan * std::max(g.n_used, 1) * sizeof(int32_t),
                           cudaHostAllocDefault), "the prompt span's pinned picks", err) ||
         !pmoe_->init(kPromptSpan, err))
@@ -282,9 +277,17 @@ bool NemotronSession::open_prompt_path(std::string& err) {
         !ck(cudaMalloc(reinterpret_cast<void**>(&sids_), S * K * sizeof(int32_t)), "the prompt span", err) ||
         !ck(cudaMalloc(reinterpret_cast<void**>(&sw_), S * K * sizeof(float)), "the prompt span", err))
         return false;
-    mmq::iota(wids_, chunk_ + 512, stream_);
     // every tile a chunk's projections take, readied now: their modules then count before the expert tier is sized
     for (int64_t tile : mmq_tiles_) mmq::load((int) (tile >> 32), (int64_t) (uint32_t) tile);
+    // the chunk last: what the card has free is then what the experts and the chunk's own buffers share
+    const uint64_t draft_rows = mtp_ ? 5ull * kPromptChunk * E * sizeof(float) : 0;
+    chunk_ = model_.prompt_chunk(window_scratch_bytes(g, kPromptChunk) + mmq::q8_bytes(kPromptChunk, max_input(g)) + draft_rows);
+    ws_ = std::make_unique<Scratch>();
+    if (!alloc_scratch(*ws_, chunk_, err) ||
+        !ck(cudaMalloc(&wxq_, mmq::q8_bytes(chunk_, max_input(g))), "the prompt chunk's activations", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&wids_), (chunk_ + 512) * sizeof(int32_t)), "the prompt chunk's rows", err))
+        return false;
+    mmq::iota(wids_, chunk_ + 512, stream_);
     return ck(cudaDeviceSynchronize(), "the prompt path", err);
 }
 

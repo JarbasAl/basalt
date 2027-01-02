@@ -52,7 +52,8 @@ public:
     float* host_act() const { return h_act_; }
     const kernels::NativeExpertLayout& expert_layout(int layer) const { return elayouts_[(size_t) layer]; }
     /// The rows of one prompt chunk: kPromptChunk where every routed expert still fits on the card beside its scratch
-    /// (`large_scratch` bytes), else kPromptChunkSmall, which leaves the expert tier more slots.
+    /// (`large_scratch` bytes), else kPromptChunkSmall, which leaves the expert tier more slots. Called when everything else
+    /// of the session is on the card.
     int prompt_chunk(uint64_t large_scratch) const;
     bool has_experts(int layer) const {
         return layer >= 0 && layer < (int) pack_.experts.size() && pack_.experts[(size_t) layer].blob_bytes != 0;
