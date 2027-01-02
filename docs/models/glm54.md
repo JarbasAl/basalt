@@ -110,7 +110,8 @@ The caches of the full context are allocated at start: 106 latent caches and 21 
 The default context is 32,768 tokens (4 GiB).
 
 The limits are those of [Xing4.1 Flash](xing41.md#limits). The prompt path is necessary: the card multiplies the Q6_K
-per-head matrices (`attn_v_b`) with the same products.
+per-head matrices (`attn_v_b`) with the same products. Its attention is on the tensor cores in FP16
+([precision](../precision/xing41.md)); GLM-5.4 has a loop, so its spans are 4,096 tokens.
 
 ## Parity
 

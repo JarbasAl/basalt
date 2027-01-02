@@ -1,5 +1,8 @@
 """The prompt path, which only a prompt of 64 tokens or more takes, against the same tokens decoded one at a time, over
-a tiny pack: a prompt of 600 (two prompt chunks) and one read in pieces of 17 and 300.
+a tiny pack: a prompt of 600 (two prompt chunks), one read in pieces of 17 and 300, and, over a plain pack and a
+looping one, a prompt 40 tokens longer than a span, whose short last piece stays on the prompt path. The span packs'
+experts write zeros, and their rows have a wider tolerance: the indexer takes 12 of thousands of cells, so a difference
+of the size of a rounding changes which cells a later layer reads.
 
     python3 long_request.py BUILD/mladsa_logits
 """
@@ -23,6 +26,9 @@ except ImportError as e:
     sys.exit(77)
 
 TOKENS = 600
+SPANS = (("span border", "deepseek32", 8192), ("span border, loop", "glm-loop", 4096))   # the model's span
+TAIL = 40   # fewer than the prompt path's shortest read
+NEAR_SPAN = 0.5   # a read at a wrong position is over 1
 NEAR = 0.1   # a row's distance from the decoded row: the two paths round apart
 
 
@@ -42,9 +48,9 @@ def main() -> int:
                        check=True, env=env, stdout=subprocess.DEVNULL)
         (d / "ids").write_text(" ".join(map(str, ids)))
 
-        def engine(mode):
-            subprocess.run([a.logits, str(pack), str(d / "ids"), str(d / "o.f32"), mode], check=True, timeout=a.seconds,
-                           capture_output=True)
+        def engine(mode, *more):
+            subprocess.run([a.logits, str(pack), str(d / "ids"), str(d / "o.f32"), mode, *more], check=True,
+                           timeout=a.seconds, capture_output=True)
             return np.fromfile(d / "o.f32", np.float32).reshape(-1, tiny.VOCAB)
 
         decoded = engine("tokens")
@@ -62,6 +68,22 @@ def main() -> int:
             failed += not ok
             print(f"{name}: {len(where)} rows, farthest from decode {near.max():.4f}, nearest other row {other.min():.4f}  "
                   f"{'ok' if ok else 'FAIL'}", flush=True)
+        for name, arch, span in SPANS:
+            pack = d / f"{arch}-span.basalt"
+            tiny.build(gguf, arch=arch, expert_outputs=False)
+            subprocess.run([sys.executable, str(ROOT / "tools/convert/convert.py"), "--gguf", str(gguf), "--out",
+                            str(pack)], check=True, env=env, stdout=subprocess.DEVNULL)
+            long = np.random.default_rng(6).integers(3, 900, span + TAIL)
+            (d / "ids").write_text(" ".join(map(str, long)))
+            wide = ("--context", str(span + 512))
+            decoded = engine("tokens", *wide)
+            row, want, other = engine("whole", *wide)[0], decoded[-1], decoded[-2]
+            near = np.linalg.norm(row - want) / np.linalg.norm(want)
+            far = np.linalg.norm(other - want) / np.linalg.norm(want)
+            ok = near < NEAR_SPAN and far > 2 * near
+            failed += not ok
+            print(f"{name}: {len(long)} tokens, from decode {near:.4f}, the row before {far:.4f}  {'ok' if ok else 'FAIL'}",
+                  flush=True)
     print("FAILED" if failed else "PASSED")
     return 1 if failed else 0
 
