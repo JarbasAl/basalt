@@ -19,6 +19,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -43,6 +44,15 @@ constexpr int kMaxWindow = 8;
 /// The prompt path: a span's tokens, its chunk of dense rows, the rows one attention launch takes, the shortest span.
 /// A loop model keeps a selection buffer for each indexer layer of the loop, so its span is half as long.
 constexpr int kPromptSpan = 8192, kPromptSpanLoop = 4096, kPromptChunk = 256, kAttendRows = 32, kPromptMin = 64;
+
+/// DIAGNOSTIC BRANCH ONLY, never merged: every router's logits, and what the next layer's router says of the rows before
+/// it. A record is int32 {token, layer, point, experts} and the floats. Points: 0 the next layer's router on this layer's
+/// rows after its attention, 1 on the rows entering this layer, 2 on the rows leaving it, 3 the router itself, 4 its bias.
+struct PredLog {
+    std::FILE* out = nullptr;
+    int token = 0;
+};
+extern PredLog g_pred;
 
 class MlaDsaSession final : public model::ModelSession {
 public:
@@ -103,6 +113,9 @@ private:
     bool indexer(int layer, int T, int64_t pos, std::string& err);
     bool swiglu(int layer, const char* suffix, int ff, float* out, int T, std::string& err);
     bool moe(int layer, int T, std::string& err);
+    bool predict(int layer, int point, const float* x, std::string& err);
+    void record(int layer, int point, const float* values);
+    float* pred_dev_ = nullptr;   // [n_embd + n_expert]
     const DevTensor* need(int layer, const char* suffix, std::string& err) const;
 
     MlaDsaModel& model_;

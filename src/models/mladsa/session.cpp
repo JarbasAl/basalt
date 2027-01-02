@@ -456,6 +456,10 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
     const kernels::RouterArgs ra = router_args();
     kernels::router(s.normed, (const float*) gate->ptr, bias ? (const float*) bias->ptr : nullptr, T, ra, s.rlogits, s.rids,
                     s.rweights, stream_);
+    if (g_pred.out && cur_ == &s_) {
+        record(layer, 3, s.rlogits);
+        if (bias) record(layer, 4, (const float*) bias->ptr);
+    }
     if (!ck(cudaMemcpyAsync(h_ids_, s.rids, (size_t) T * K * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_), "expert ids", err) ||
         !ck(cudaMemcpyAsync(h_x_, s.normed, (size_t) T * E * sizeof(float), cudaMemcpyDeviceToHost, stream_), "expert activation", err) ||
         !ck(cudaEventRecord(ids_ready_, stream_), "expert ids", err))
@@ -578,6 +582,30 @@ bool MlaDsaSession::moe(int layer, int T, std::string& err) {
     return true;
 }
 
+PredLog g_pred;
+
+void MlaDsaSession::record(int layer, int point, const float* values) {
+    std::vector<float> host((size_t) g_.n_expert);
+    finish_pending();   // the stream may be waiting on the CPU's join word
+    cudaMemcpyAsync(host.data(), values, host.size() * sizeof(float), cudaMemcpyDefault, stream_);
+    cudaStreamSynchronize(stream_);
+    const int32_t h[4] = {g_pred.token, layer, point, g_.n_expert};
+    std::fwrite(h, 4, 4, g_pred.out);
+    std::fwrite(host.data(), 4, host.size(), g_pred.out);
+}
+
+bool MlaDsaSession::predict(int layer, int point, const float* x, std::string& err) {
+    const Geometry& g = g_;
+    if (layer < g.n_dense || layer >= g.n_layers) return true;
+    const DevTensor *fn = need(layer, "ffn_norm.weight", err), *gate = need(layer, "ffn_gate_inp.weight", err);
+    if (!err.empty()) return false;
+    if (!pred_dev_ && cudaMalloc(&pred_dev_, (size_t) (g.n_embd + g.n_expert) * sizeof(float)) != cudaSuccess) return false;
+    kernels::rms_norm_rows(x, (const float*) fn->ptr, pred_dev_, 1, g.n_embd, g.rms_eps, stream_);
+    kernels::router_logits(pred_dev_, (const float*) gate->ptr, 1, router_args(), pred_dev_ + g.n_embd, stream_);
+    record(layer, point, pred_dev_ + g.n_embd);
+    return true;
+}
+
 bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_rows, std::string& err) {
     const Geometry& g = g_;
     Scratch& s = s_;
@@ -601,16 +629,20 @@ bool MlaDsaSession::run(const int32_t* tokens, int T, int64_t pos, int logit_row
         ok = an && fn && (v.cycle < 0 || gate_start(v.cycle, s.x, s.cin, s.beta, T, err));
         if (!ok) break;
         sel_ = s.ids + (size_t) v.sel * kMaxWindow * sel_cap_;
+        if (g_pred.out && !predict(l + 1, 1, s.x, err)) return false;
         kernels::rms_norm_rows(s.x, (const float*) an->ptr, s.normed, T, E, g.rms_eps, stream_);
         ok = attention(v, T, pos, err);
         if (!ok) break;
         kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
+        if (g_pred.out && !predict(l + 1, 0, s.x, err)) return false;
         kernels::rms_norm_rows(s.x, (const float*) fn->ptr, s.normed, T, E, g.rms_eps, stream_);
         ok = l < g.n_dense ? swiglu(l, ".weight", g.n_ff, s.mix, T, err) : moe(l, T, err);
         if (!ok) break;
         kernels::add_scaled(s.x, s.mix, nullptr, (int64_t) T * E, stream_);
         if (v.cycle_end) loop_mix(s.x, s.cin, s.beta, T, E, stream_);
+        if (g_pred.out && !predict(l + 1, 2, s.x, err)) return false;
     }
+    if (g_pred.out) ++g_pred.token;
     const DevTensor* on = ok ? need(-1, "output_norm.weight", err) : nullptr;
     const DevTensor* head = model_.tensor("output.weight") ? model_.tensor("output.weight") : model_.tensor("token_embd.weight");
     if (!on || !head) {
