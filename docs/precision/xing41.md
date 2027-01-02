@@ -38,8 +38,9 @@ indexer of that model takes 12 cells, so a small difference changes which cells 
 
 With quantized matrices on the random test model, the decode path and the prompt path take different integer products,
 and their last rows differ by 0.15 to 0.8 (prompts of 64 to 600 tokens). With the same products and the FP32 attention in
-both paths, the rows were equal for the plain model and within 1e-2 for the looping one. That comparison is not a test:
-it needs a changed build.
+both paths, the rows were equal for the plain model and within 1.3e-2 for the looping one. That comparison is not a test:
+it needs a changed build. With an indexer that takes every cell, the two paths as built differ by 0.03 to 0.05 at 600
+tokens.
 
 ## Real weights
 

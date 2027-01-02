@@ -1,12 +1,12 @@
 """The prompt path, which only a prompt of 64 tokens or more takes, against the same tokens decoded one at a time, over
 a tiny pack: a prompt of 600 (two prompt chunks), one read in pieces of 17 and 300, and, over a plain pack and a
-looping one, a prompt 40 tokens longer than a span, whose short last piece stays on the prompt path. The span packs'
-experts write zeros, and their rows have a wider tolerance: the indexer takes 12 of thousands of cells, so a difference
-of the size of a rounding changes which cells a later layer reads. A prompt of 600 over quantized matrices runs the
-prompt path's integer products: Q8_0 for the plain pack, and the mixed types for the looping one, which need llama.cpp's
-libggml-base to pack them (without it that pack has Q8_0 matrices too). Decoding takes other integer products, and the
-random model amplifies their rounding, so that case asks only that the row is much nearer the decoded row of its own
-position than the row before is.
+looping one, a prompt 40 tokens longer than a span, whose short last piece stays on the prompt path. A prompt of 600
+over quantized matrices runs the prompt path's integer products: Q8_0 for the plain pack, and the mixed types for the
+looping one, which need llama.cpp's libggml-base to pack them (without it that pack has Q8_0 matrices too).
+
+The span packs' experts write zeros, as do the quantized ones, and their indexers select as many cells as they can: the
+quantized packs every cell. With the default 12 cells, a difference of the size of a rounding changes which cells a later
+layer reads, and the random model amplifies it.
 
     python3 long_request.py BUILD/mladsa_logits [--ggml-lib libggml-base.so]
 """
@@ -32,9 +32,9 @@ except ImportError as e:
 TOKENS = 600
 SPANS = (("span border", "deepseek32", 8192), ("span border, loop", "glm-loop", 4096))   # the model's span
 TAIL = 40   # fewer than the prompt path's shortest read
-NEAR_SPAN = 0.5   # a read at a wrong position is over 1
+NEAR_SPAN = 0.15   # a read at a wrong position is near 1
 NEAR = 0.1   # a row's distance from the decoded row: the two paths round apart
-NEAR_QUANTIZED = 0.7   # of the distance of the row before: a prompt path that multiplies the wrong values is near 1
+NEAR_QUANTIZED = 0.2   # a prompt path that multiplies the wrong rows is over 0.7
 QUANTIZED = (("Q8_0 matrices", "deepseek32", "Q8_0"), ("mixed matrices, loop", "glm-loop", "mixed"))
 
 
@@ -82,6 +82,7 @@ def main() -> int:
             print(f"{name}: {len(where)} rows, farthest from decode {near.max():.4f}, nearest other row {other.min():.4f}  "
                   f"{'ok' if ok else 'FAIL'}", flush=True)
         for name, arch, weights in QUANTIZED:
+            tiny.TOPK_IDX = 1024   # every cell: a rounding cannot change which cells a later layer reads
             if weights == "mixed" and not a.ggml_lib:
                 weights, name = "Q8_0", "Q8_0 matrices, loop (no --ggml-lib for the mixed types)"
             pack = d / f"{arch}-quantized.basalt"
@@ -93,11 +94,12 @@ def main() -> int:
             row, want, other = engine("whole")[0], decoded[-1], decoded[-2]
             near = np.linalg.norm(row - want) / np.linalg.norm(want)
             far = np.linalg.norm(other - want) / np.linalg.norm(want)
-            ok = near < NEAR_QUANTIZED * far and "prompt path off" not in log[0]
+            ok = near < NEAR_QUANTIZED and far > 2 * near and "prompt path off" not in log[0]
             failed += not ok
             print(f"{name}: from decode {near:.4f}, the row before {far:.4f}  {'ok' if ok else 'FAIL'}", flush=True)
         for name, arch, span in SPANS:
             pack = d / f"{arch}-span.basalt"
+            tiny.TOPK_IDX = 2048   # the most the kernels select
             tiny.build(gguf, arch=arch, expert_outputs=False)
             subprocess.run([sys.executable, str(ROOT / "tools/convert/convert.py"), "--gguf", str(gguf), "--out",
                             str(pack)], check=True, env=env, stdout=subprocess.DEVNULL)
