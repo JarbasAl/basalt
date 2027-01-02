@@ -87,6 +87,7 @@ private:
     bool mlp(int layer, const float* normed, float* out, int T, std::string& err);
     bool moe(int layer, const float* normed, float* out, int T, std::string& err);
     // ---- the MTP block (blk.n_layers: attention behind eh_proj, blk.n_layers + 1: a MoE, then the shared head)
+    bool mtp_open(std::string& err);   // the drafter's buffers
     /// MTP rows for cells cell0 .. cell0 + Tm - 1: row r reads `hid` row r (the main model's normed hidden state at that
     /// position) and the embedding of `next[r]` (the token after it); with `logits`, the last row's head into mlogits_.
     bool mtp_rows(const float* hid, const int32_t* next, int Tm, int64_t cell0, bool logits, std::string& err);

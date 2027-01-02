@@ -81,6 +81,20 @@ void NemotronSession::keep_hidden(const float* X, int T0, int T, int64_t pos) {
                                g.rms_eps, stream_);
 }
 
+bool NemotronSession::mtp_open(std::string& err) {
+    const Geometry& g = g_;
+    const size_t rows = (size_t) std::max(chunk_, kMaxWindow);
+    if (!ck(cudaMalloc(reinterpret_cast<void**>(&hring_), (size_t) kRing * g.n_embd * sizeof(float)), "the MTP ring", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mh_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mx_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&me_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mcat_), rows * 2 * g.n_embd * sizeof(float)), "the MTP rows", err) ||
+        !ck(cudaMalloc(reinterpret_cast<void**>(&mlogits_), (size_t) n_vocab_ * sizeof(float)), "the draft's logits", err))
+        return false;
+    h_mlogits_.resize((size_t) n_vocab_);
+    return true;
+}
+
 void NemotronSession::mtp_clear_to(int64_t cell) {
     if (cell <= mtp_next_) return;
     const size_t width = (size_t) g_.n_head_kv * g_.head_dim, at = ((size_t) mtp_attn_ * context_ + (size_t) mtp_next_) * width;

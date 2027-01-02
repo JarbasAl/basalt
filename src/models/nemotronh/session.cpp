@@ -141,17 +141,7 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
             for (void* q : ws_->blocks) cudaFree(q);
         ws_.reset();
     }
-    if (mtp_) {
-        const size_t rows = (size_t) std::max(chunk_, kMaxWindow);
-        if (!ck(cudaMalloc(reinterpret_cast<void**>(&hring_), (size_t) kRing * g.n_embd * sizeof(float)), "the MTP ring", err) ||
-            !ck(cudaMalloc(reinterpret_cast<void**>(&mh_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
-            !ck(cudaMalloc(reinterpret_cast<void**>(&mx_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
-            !ck(cudaMalloc(reinterpret_cast<void**>(&me_), rows * g.n_embd * sizeof(float)), "the MTP rows", err) ||
-            !ck(cudaMalloc(reinterpret_cast<void**>(&mcat_), rows * 2 * g.n_embd * sizeof(float)), "the MTP rows", err) ||
-            !ck(cudaMalloc(reinterpret_cast<void**>(&mlogits_), (size_t) n_vocab_ * sizeof(float)), "the draft's logits", err))
-            return;
-        h_mlogits_.resize((size_t) n_vocab_);
-    }
+    if (mtp_ && !mtp_open(err)) return;
     basalt::log::info("basalt nemotronh session", "context=%llu caches=%.1f MiB window scratch=%.1f MiB prompt chunk=%d", (unsigned long long) context_,
                       state_bytes(g, context_) / 1048576.0, window_scratch_bytes(g, kMaxWindow) / 1048576.0, ws_ ? chunk_ : 0);
 }
