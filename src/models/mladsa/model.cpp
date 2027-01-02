@@ -26,7 +26,7 @@ constexpr uint64_t kExpertLendSegment = 256ull << 20;
 constexpr int kArenaRetries = 8;          // reopenings of an expert arena that did not map
 constexpr int kArenaRetryStepMib = 512;   // the reserve each reopening adds
 constexpr int kClaimsPerRow = 128;
-constexpr int kVictimHalfLife = 64;
+constexpr int kVictimHalfLife = 32;
 constexpr int kAdmitMargin = 2;
 constexpr int64_t kDefaultContext = 32768;
 }  // namespace
