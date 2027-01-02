@@ -360,7 +360,7 @@ add_library(flint_experts STATIC src/models/flint/kernels/experts.cu)
 set_target_properties(flint_experts PROPERTIES CUDA_ARCHITECTURES ${BASALT_CUDA_ARCH_A})
 target_include_directories(flint_experts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(flint_experts PUBLIC ${_gpu_runtime_target})
-target_link_libraries(flint_kernels PUBLIC flint_experts ${_gpu_runtime_target})
+target_link_libraries(flint_kernels PUBLIC flint_experts attn128 ${_gpu_runtime_target})
 add_library(model_flint STATIC src/models/flint/adapter.cpp src/models/flint/pack.cpp src/models/flint/model.cpp
   src/models/flint/prompt.cpp src/models/flint/session.cpp src/models/flint/session_decode.cpp src/models/flint/session_forward.cpp
   src/models/flint/session_prompt.cpp src/models/flint/session_state.cpp src/models/flint/experts.cpp)

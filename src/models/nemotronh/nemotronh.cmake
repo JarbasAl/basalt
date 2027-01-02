@@ -2,14 +2,15 @@
 # Included from cmake/model_libs.cmake under `if(BASALT_MODEL_NEMOTRONH)`.
 
 # Nemotron-H (nemotronh): Mamba-2, attention and latent-MoE layers. The experts are not gated (relu^2) and live in the shared
-# expert tier; the Mamba-2 scan, its conv and gated norm, and the 128-wide attention are the model's own kernels.
+# expert tier; the Mamba-2 scan, its conv and gated norm, and the decode's 128-wide attention are the model's own kernels;
+# a prompt chunk's attention is the shared one (basalt/kernels/attn128.hpp).
 add_library(model_nemotronh STATIC src/models/nemotronh/adapter.cpp src/models/nemotronh/pack.cpp
                                    src/models/nemotronh/model.cpp src/models/nemotronh/session.cpp
                                    src/models/nemotronh/session_head.cpp
                                    src/models/nemotronh/kernels/ops.cu)
 target_include_directories(model_nemotronh PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
   PRIVATE ${_gpu_include_directories} ${CMAKE_CURRENT_SOURCE_DIR}/src/program/tokenizer)
-target_link_libraries(model_nemotronh PUBLIC model tokenizer core kernels session_core expert_tier expert_prompt mmq ${_gpu_runtime_target} warnings)
+target_link_libraries(model_nemotronh PUBLIC model tokenizer core kernels session_core expert_tier expert_prompt mmq attn128 ${_gpu_runtime_target} warnings)
 if(BUILD_TESTING)
   # the Mamba-2 conv, scan and gated norm, the attention and the expert sum against double CPU references (GPU)
   add_executable(nemotronh_ops_parity tests/models/nemotronh/ops_parity.cpp)

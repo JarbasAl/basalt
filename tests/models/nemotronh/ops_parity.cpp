@@ -2,6 +2,7 @@
 // the Mamba-2 conv and its history, the selective scan (a window, and the same window one token at a time, which must give
 // the same state), the gated group norm, the 128-wide attention over an fp16 cache, relu^2 and the expert sum.
 #include "basalt/kernels/router.hpp"
+#include "basalt/kernels/attn128.hpp"
 #include "models/nemotronh/kernels/ops.hpp"
 
 #include <cuda_fp16.h>
@@ -163,16 +164,20 @@ void check_norm() {
     for (float* p : {dy, dz, dw, dout}) cudaFree(p);
 }
 
-void check_attn() {
-    const int NH = 32, NKV = 2, HD = 128, T = 3;
-    const int64_t pos0 = 37, cells = pos0 + T;
+// `tensor`: the prompt chunk's kernel on the fp16 tensor cores (fp16 queries and probabilities) in place of the decode's.
+void check_attn(bool tensor, int T, int64_t pos0) {
+    const int NH = 32, NKV = 2, HD = 128;
+    const int64_t cells = pos0 + T;
     auto q = rnd((size_t) T * NH * HD), k = rnd((size_t) cells * NKV * HD), v = rnd((size_t) cells * NKV * HD);
     uint16_t *kc, *vc;
     cudaMalloc((void**) &kc, (size_t) cells * NKV * HD * 2);
     cudaMalloc((void**) &vc, (size_t) cells * NKV * HD * 2);
     float *dk = dev(k), *dv = dev(v), *dq = dev(q), *dout = dev(std::vector<float>((size_t) T * NH * HD));
     kv_write(dk, dv, kc, vc, 0, (int) cells, NKV, HD, nullptr);   // every cell, the window's own included
-    attn128(dq, kc, vc, dout, pos0, T, NH, NKV, nullptr);
+    if (tensor)
+        basalt::kernels::attn128_prompt({dq, pos0, nullptr, {NH, NKV}, {kc, vc, cells, NKV * HD * 2}, dout}, T, nullptr);
+    else
+        attn128(dq, kc, vc, dout, pos0, T, NH, NKV, nullptr);
     std::vector<double> ref((size_t) T * NH * HD);
     auto h16 = [](float x) { return (double) __half2float(__float2half(x)); };
     for (int t = 0; t < T; ++t)
@@ -195,7 +200,9 @@ void check_attn() {
                 ref[((size_t) t * NH + h) * HD + i] = o / l;
             }
         }
-    report("attn128 32 heads / 2 KV, 37..39 cells", host(dout, ref.size()), ref, 1e-4);
+    char what[96];
+    std::snprintf(what, sizeof what, "attn128%s 32 heads / 2 KV, %d rows from cell %d", tensor ? " prompt" : "", T, (int) pos0);
+    report(what, host(dout, ref.size()), ref, tensor ? 1e-3 : 1e-4);
     for (float* p : {dk, dv, dq, dout}) cudaFree(p);
     cudaFree(kc);
     cudaFree(vc);
@@ -342,7 +349,10 @@ int main() {
     check_conv();
     check_scan();
     check_norm();
-    check_attn();
+    check_attn(false, 3, 37);
+    check_attn(true, 16, 0);
+    check_attn(true, 67, 37);
+    check_attn(true, 512, 1500);
     check_relu2_and_sum();
     check_router();
     check_prompt_kernels();
