@@ -5,6 +5,8 @@
 // kernel's time per call.
 #include "models/mladsa/kernels/mla.hpp"
 
+#include "basalt/kernels/native_mmvq.hpp"
+
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -490,6 +492,18 @@ void benches() {
         bench("attend_prompt 256 tokens x 2048 cells", [&] { attend_prompt(qs, cache, dm, os, 0.13f, 256, H, n_sel, nullptr); });
         for (float* p : {qs, os, ws}) cudaFree(p);
         cudaFree(dm);
+    }
+    for (auto [n_in, n_out] : {std::pair<int, int>{128, 512}, {512, 128}}) {
+        const size_t bytes = bk::native_mmvq_weight_bytes(8, n_in, (size_t) n_out * H);
+        uint8_t *wq = dev(std::vector<uint8_t>(bytes, 1)), *xq = dev(std::vector<uint8_t>(bk::native_q8_1_bytes(n_in, H), 1));
+        char what[64];
+        std::snprintf(what, sizeof what, "q8_0 heads %d x %d", n_in, n_out);
+        cudaStream_t stream = nullptr;
+        cudaStreamCreate(&stream);
+        bench(what, [&] { bk::native_q8_0_mmvq_heads(wq, xq, out, n_in, n_out, H, stream); });
+        cudaStreamDestroy(stream);
+        cudaFree(wq);
+        cudaFree(xq);
     }
     bench("heads_gemv 512 x 128, fp32", [&] { heads_gemv(x, nope, wk, rows, kRowValues, kLatent, nope, H, 1, nullptr); });
     bench("query_split 8 tokens", [&] { query_split(x, out, rows, nope, H, 100, 8, rope(), nullptr); });
