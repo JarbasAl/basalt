@@ -9,6 +9,8 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
+
 #include <cmath>
 
 namespace basalt::models::nemotronh {
@@ -40,53 +42,63 @@ __global__ void k_conv_hist_update(float* __restrict__ hist, const float* __rest
     }
 }
 
-template<int TPP>
+// A block is a head: a warp carries a (p, 32 states) part of it. A step's inputs (x, B, C, dt) are global reads of the
+// window's rows, so `stage` steps of them are read into shared memory at once: one wait for the memory serves them all.
+template <int TPP>
 __global__ void k_ssd_scan(const float* __restrict__ xbc, const float* __restrict__ dt_raw, int ld_dt, const float* __restrict__ A,
                            const float* __restrict__ D, const float* __restrict__ dt_bias, float* __restrict__ state,
-                           float* __restrict__ y, int T, int H, int P, int G, int N, float* __restrict__ snap, int snap_row) {
+                           float* __restrict__ y, int T, int H, int P, int G, int N, float* __restrict__ snap, int snap_row,
+                           int stage) {
     extern __shared__ float sh[];
-    float* xs = sh;          // [P]
-    float* bs = xs + P;      // [N]
-    float* cs = bs + N;      // [N]
-    __shared__ float dt_s;
+    const int row_floats = P + 2 * N + 1;   // x [P], B [N], C [N], dt
     const int h = blockIdx.x, tid = threadIdx.x;
     const int p = tid / TPP, part = tid % TPP;
     const int g = h / (H / G);
     const int HP = H * P, CD = HP + 2 * G * N;
-    float s[32];
-    float* st = state + ((size_t) h * P + p) * N + part * 32;
+    union {
+        float4 v[8];
+        float f[32];
+    } s;
+    const size_t at = ((size_t) h * P + p) * N + part * 32;
 #pragma unroll
-    for (int j = 0; j < 32; ++j) s[j] = st[j];
+    for (int j = 0; j < 8; ++j) s.v[j] = reinterpret_cast<const float4*>(state + at)[j];
     const float a = A[h], d = D[h], db = dt_bias[h];
-    for (int t = 0; t < T; ++t) {
-        const float* row = xbc + (size_t) t * CD;
-        for (int i = tid; i < P; i += blockDim.x) xs[i] = row[h * P + i];
-        for (int i = tid; i < N; i += blockDim.x) {
-            bs[i] = row[HP + g * N + i];
-            cs[i] = row[HP + G * N + g * N + i];
-        }
-        if (tid == 0) dt_s = softplus(dt_raw[(size_t) t * ld_dt + h] + db);
-        __syncthreads();
-        const float dt = dt_s, dA = __expf(dt * a), xp = xs[p], dx = dt * xp;
-        float acc = 0.0f;
-#pragma unroll
-        for (int j = 0; j < 32; ++j) {
-            const int n = part * 32 + j;
-            s[j] = fmaf(s[j], dA, dx * bs[n]);
-            acc = fmaf(s[j], cs[n], acc);
-        }
-#pragma unroll
-        for (int o = TPP / 2; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
-        if (part == 0) y[(size_t) t * HP + h * P + p] = fmaf(d, xp, acc);
-        if (snap && t == snap_row) {
-            float* sn = snap + ((size_t) h * P + p) * N + part * 32;
-#pragma unroll
-            for (int j = 0; j < 32; ++j) sn[j] = s[j];
+    for (int t0 = 0; t0 < T; t0 += stage) {
+        const int n_t = min(stage, T - t0);
+        __syncthreads();   // every thread is done with the stage before
+        for (int k = 0; k < n_t; ++k) {
+            const float* row = xbc + (size_t) (t0 + k) * CD;
+            float* to = sh + k * row_floats;
+            for (int i = tid; i < P; i += blockDim.x) to[i] = row[h * P + i];
+            for (int i = tid; i < N; i += blockDim.x) {
+                to[P + i] = row[HP + g * N + i];
+                to[P + N + i] = row[HP + G * N + g * N + i];
+            }
+            if (tid == k % (int) blockDim.x) to[P + 2 * N] = softplus(dt_raw[(size_t) (t0 + k) * ld_dt + h] + db);
         }
         __syncthreads();
+        for (int k = 0; k < n_t; ++k) {
+            const int t = t0 + k;
+            const float* in = sh + k * row_floats;
+            const float dt = in[P + 2 * N], dA = __expf(dt * a), xp = in[p], dx = dt * xp;
+            float acc = 0.0f;
+#pragma unroll
+            for (int j = 0; j < 32; ++j) {
+                const int n = part * 32 + j;
+                s.f[j] = fmaf(s.f[j], dA, dx * in[P + n]);
+                acc = fmaf(s.f[j], in[P + N + n], acc);
+            }
+#pragma unroll
+            for (int o = TPP / 2; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
+            if (part == 0) y[(size_t) t * HP + h * P + p] = fmaf(d, xp, acc);
+            if (snap && t == snap_row) {
+#pragma unroll
+                for (int j = 0; j < 8; ++j) reinterpret_cast<float4*>(snap + at)[j] = s.v[j];
+            }
+        }
     }
 #pragma unroll
-    for (int j = 0; j < 32; ++j) st[j] = s[j];
+    for (int j = 0; j < 8; ++j) reinterpret_cast<float4*>(state + at)[j] = s.v[j];
 }
 
 __global__ void k_gated_group_norm(const float* __restrict__ y, const float* __restrict__ z, int ld_z, const float* __restrict__ w,
@@ -199,9 +211,12 @@ void ssd_scan(const float* xbc, const float* dt_raw, int ld_dt, const float* A, 
     if (T <= 0) return;
     const int tpp = N / 32;
     const unsigned threads = (unsigned) (P * tpp);
-    const size_t smem = (size_t) (P + 2 * N) * sizeof(float);
+    // the steps a block holds in shared memory: 16, fewer when the head's rows would pass the 48 KB a launch may take
+    const size_t row_bytes = (size_t) (P + 2 * N + 1) * sizeof(float);
+    const int stage = (int) std::max<size_t>(1, std::min<size_t>(16, 48 * 1024 / row_bytes));
+    const size_t smem = stage * row_bytes;
     switch (tpp) {
-#define SSD_CASE(K) case K: k_ssd_scan<K><<<(unsigned) H, threads, smem, stream>>>(xbc, dt_raw, ld_dt, A, D, dt_bias, state, y, T, H, P, G, N, snap, snap_row); break;
+#define SSD_CASE(K) case K: k_ssd_scan<K><<<(unsigned) H, threads, smem, stream>>>(xbc, dt_raw, ld_dt, A, D, dt_bias, state, y, T, H, P, G, N, snap, snap_row, stage); break;
         SSD_CASE(1) SSD_CASE(2) SSD_CASE(4) SSD_CASE(8) SSD_CASE(16) SSD_CASE(32)
 #undef SSD_CASE
         default: break;   // the session checked N at the open
