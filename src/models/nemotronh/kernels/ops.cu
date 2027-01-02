@@ -42,63 +42,81 @@ __global__ void k_conv_hist_update(float* __restrict__ hist, const float* __rest
     }
 }
 
-// A block is a head: a warp carries a (p, 32 states) part of it. A step's inputs (x, B, C, dt) are global reads of the
-// window's rows, so `stage` steps of them are read into shared memory at once: one wait for the memory serves them all.
+// An asynchronous copy of one float into shared memory; cp_commit closes the group and cp_wait waits for every group.
+__device__ __forceinline__ void cp4(float* dst, const float* src) {
+    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst)), "l"(src));
+}
+__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+__device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group 0;\n" ::); }
+
+// A block is `pp` of a head's channels: a thread carries 32 states of one channel, TPP threads a channel. A step's inputs
+// (x, B, C, dt) are global reads of the window's rows; `stage` steps of them are copied into shared memory while the stage
+// before computes. There B and C of state n = part * 32 + j lie at j * TPP + part, so the TPP threads of a channel read
+// neighbouring words (state order would put them all in one bank).
 template <int TPP>
 __global__ void k_ssd_scan(const float* __restrict__ xbc, const float* __restrict__ dt_raw, int ld_dt, const float* __restrict__ A,
                            const float* __restrict__ D, const float* __restrict__ dt_bias, float* __restrict__ state,
                            float* __restrict__ y, int T, int H, int P, int G, int N, float* __restrict__ snap, int snap_row,
-                           int stage) {
+                           int stage, int pp) {
     extern __shared__ float sh[];
     const int row_floats = P + 2 * N + 1;   // x [P], B [N], C [N], dt
     const int h = blockIdx.x, tid = threadIdx.x;
-    const int p = tid / TPP, part = tid % TPP;
+    const int p = blockIdx.y * pp + tid / TPP, part = tid % TPP;
     const int g = h / (H / G);
     const int HP = H * P, CD = HP + 2 * G * N;
+    const auto load = [&](int t0, float* to) {
+        for (int t = t0; t < min(t0 + stage, T); ++t, to += row_floats) {
+            const float* row = xbc + (size_t) t * CD;
+            for (int i = tid; i < P; i += blockDim.x) cp4(to + i, row + h * P + i);
+            for (int i = tid; i < N; i += blockDim.x) {
+                const int at = (i % 32) * TPP + i / 32;
+                cp4(to + P + at, row + HP + g * N + i);
+                cp4(to + P + N + at, row + HP + G * N + g * N + i);
+            }
+            if (tid == t % (int) blockDim.x) cp4(to + P + 2 * N, dt_raw + (size_t) t * ld_dt + h);
+        }
+        cp_commit();
+    };
+    const size_t at = ((size_t) h * P + p) * N + part * 32;
     union {
         float4 v[8];
         float f[32];
-    } s;
-    const size_t at = ((size_t) h * P + p) * N + part * 32;
+    } s = {};
+    // The last block of a head may hold fewer channels. Its other threads run the steps too, since a warp's shuffles take
+    // every lane, but read no state and write nothing.
+    const bool live = p < P;
+    if (live) {
 #pragma unroll
-    for (int j = 0; j < 8; ++j) s.v[j] = reinterpret_cast<const float4*>(state + at)[j];
+        for (int j = 0; j < 8; ++j) s.v[j] = reinterpret_cast<const float4*>(state + at)[j];
+    }
     const float a = A[h], d = D[h], db = dt_bias[h];
-    for (int t0 = 0; t0 < T; t0 += stage) {
-        const int n_t = min(stage, T - t0);
-        __syncthreads();   // every thread is done with the stage before
-        for (int k = 0; k < n_t; ++k) {
-            const float* row = xbc + (size_t) (t0 + k) * CD;
-            float* to = sh + k * row_floats;
-            for (int i = tid; i < P; i += blockDim.x) to[i] = row[h * P + i];
-            for (int i = tid; i < N; i += blockDim.x) {
-                to[P + i] = row[HP + g * N + i];
-                to[P + N + i] = row[HP + G * N + g * N + i];
-            }
-            if (tid == k % (int) blockDim.x) to[P + 2 * N] = softplus(dt_raw[(size_t) (t0 + k) * ld_dt + h] + db);
-        }
-        __syncthreads();
-        for (int k = 0; k < n_t; ++k) {
-            const int t = t0 + k;
-            const float* in = sh + k * row_floats;
-            const float dt = in[P + 2 * N], dA = __expf(dt * a), xp = in[p], dx = dt * xp;
+    load(0, sh);
+    for (int t0 = 0, turn = 0; t0 < T; t0 += stage, turn ^= 1) {
+        cp_wait();
+        __syncthreads();   // the stage is in, and no thread still reads the buffer the next copy takes
+        if (t0 + stage < T) load(t0 + stage, sh + (turn ^ 1) * stage * row_floats);
+        for (int t = t0; t < min(t0 + stage, T); ++t) {
+            const float* in = sh + (turn * stage + t - t0) * row_floats;
+            const float dt = softplus(in[P + 2 * N] + db), dA = __expf(dt * a), xp = in[min(p, P - 1)], dx = dt * xp;
             float acc = 0.0f;
 #pragma unroll
             for (int j = 0; j < 32; ++j) {
-                const int n = part * 32 + j;
-                s.f[j] = fmaf(s.f[j], dA, dx * in[P + n]);
-                acc = fmaf(s.f[j], in[P + N + n], acc);
+                s.f[j] = fmaf(s.f[j], dA, dx * in[P + j * TPP + part]);
+                acc = fmaf(s.f[j], in[P + N + j * TPP + part], acc);
             }
 #pragma unroll
             for (int o = TPP / 2; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
-            if (part == 0) y[(size_t) t * HP + h * P + p] = fmaf(d, xp, acc);
-            if (snap && t == snap_row) {
+            if (live && part == 0) y[(size_t) t * HP + h * P + p] = fmaf(d, xp, acc);
+            if (live && snap && t == snap_row) {
 #pragma unroll
                 for (int j = 0; j < 8; ++j) reinterpret_cast<float4*>(snap + at)[j] = s.v[j];
             }
         }
     }
+    if (live) {
 #pragma unroll
-    for (int j = 0; j < 8; ++j) reinterpret_cast<float4*>(state + at)[j] = s.v[j];
+        for (int j = 0; j < 8; ++j) reinterpret_cast<float4*>(state + at)[j] = s.v[j];
+    }
 }
 
 __global__ void k_gated_group_norm(const float* __restrict__ y, const float* __restrict__ z, int ld_z, const float* __restrict__ w,
@@ -210,13 +228,16 @@ void ssd_scan(const float* xbc, const float* dt_raw, int ld_dt, const float* A, 
               float* y, int T, int H, int P, int G, int N, cudaStream_t stream, float* snap, int snap_row) {
     if (T <= 0) return;
     const int tpp = N / 32;
-    const unsigned threads = (unsigned) (P * tpp);
-    // the steps a block holds in shared memory: 16, fewer when the head's rows would pass the 48 KB a launch may take
+    // 32 channels a block: with a whole head a block, the card's SMs outnumber the blocks
+    const int pp = std::min(P, 32);
+    const unsigned threads = (unsigned) (pp * tpp);
+    const dim3 grid((unsigned) H, (unsigned) ((P + pp - 1) / pp));
+    // two stages of rows in shared memory: 16 steps each, fewer when the rows would pass the 48 KB a launch may take
     const size_t row_bytes = (size_t) (P + 2 * N + 1) * sizeof(float);
-    const int stage = (int) std::max<size_t>(1, std::min<size_t>(16, 48 * 1024 / row_bytes));
-    const size_t smem = stage * row_bytes;
+    const int stage = (int) std::max<size_t>(1, std::min<size_t>(16, 48 * 1024 / (2 * row_bytes)));
+    const size_t smem = 2 * stage * row_bytes;
     switch (tpp) {
-#define SSD_CASE(K) case K: k_ssd_scan<K><<<(unsigned) H, threads, smem, stream>>>(xbc, dt_raw, ld_dt, A, D, dt_bias, state, y, T, H, P, G, N, snap, snap_row, stage); break;
+#define SSD_CASE(K) case K: k_ssd_scan<K><<<grid, threads, smem, stream>>>(xbc, dt_raw, ld_dt, A, D, dt_bias, state, y, T, H, P, G, N, snap, snap_row, stage, pp); break;
         SSD_CASE(1) SSD_CASE(2) SSD_CASE(4) SSD_CASE(8) SSD_CASE(16) SSD_CASE(32)
 #undef SSD_CASE
         default: break;   // the session checked N at the open
