@@ -30,6 +30,10 @@ constexpr uint64_t kExpertLendSegment = 256ull << 20;
 constexpr int kArenaRetries = 8;          // reopenings of an expert arena that did not map
 constexpr int kArenaRetryStepMib = 512;   // the reserve each reopening adds
 constexpr int kClaimsPerRow = 128;
+// Each of the tier's two fetch scratch banks holds this many experts; the tier opens them only above its free floor and
+// the headroom it keeps there, so the arena's plan leaves both.
+constexpr int kFetchScratch = 24;
+constexpr uint64_t kFetchScratchHeadroom = 192ull << 20;
 constexpr int kVictimHalfLife = 256;
 constexpr int kAdmitMargin = 2;
 }  // namespace
@@ -280,6 +284,8 @@ core::ExpertTierSpec GqaMoeModel::tier_spec() const {
     s.claims_per_row = kClaimsPerRow;
     s.victim_half_life = kVictimHalfLife;
     s.admit_margin = kAdmitMargin;
+    s.fetch_scratch = kFetchScratch;   // a miss that takes no slot still crosses the bus
+    s.fetch_spill_hits = req_.gpus.cards.size() <= 1;   // and so does a RAM hit while other experts are in the file
     return s;
 }
 
@@ -302,10 +308,13 @@ bool GqaMoeModel::ensure_tier(core::LoadPlan& reads, std::string& err) {
         err = "cannot map the pinned expert rows for the card";
         return false;
     }
+    uint64_t largest = 0;
+    for (const ExpertLayer& e : pack_.experts) largest = std::max<uint64_t>(largest, (e.blob_bytes + 255) & ~uint64_t(255));
+    const uint64_t scratch_room = 2 * kFetchScratch * largest + kFetchScratchHeadroom;
     core::ExpertTier::Reserve r;
-    r.copies = kModuleRoom;
-    r.homes = kModuleRoom;
-    r.beside_homes = 0;
+    r.copies = kModuleRoom + scratch_room;
+    r.homes = kModuleRoom + scratch_room;
+    r.beside_homes = scratch_room;
     r.modules = kModuleRoom;
     // The free VRAM the driver reports can exceed what the arena's segments then map: an arena that does not map
     // opens again with a larger reserve.

@@ -572,6 +572,7 @@ bool GqaMoeSession::moe(int layer, const float* normed, float* out, int T, std::
                 return false;
             }
             if (ngf) gpu_share(fetched, ngf, nef, plan_dev_[1]);
+            tier->release_fetch(stream_);   // the scratch bank is free again behind those kernels
         }
         core::JoinWord jw;
         if (cpu || reading) {
