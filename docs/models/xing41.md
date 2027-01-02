@@ -73,7 +73,9 @@ To set an alias and a port, save this as `basalt_config.json` in the repository 
 bin/basalt serve --config basalt_config.json
 ```
 
-The card holds the dense tensors and as many experts as fit. The CPU computes the other experts from RAM.
+The card holds the dense tensors and as many experts as fit. When RAM has room for
+every expert, it holds them all in locked memory, the card holds copies of the most used ones, and the PCIe bus brings the
+others when a token needs them. With less free RAM at the start, the card holds the only copy of some experts.
 The CPU rounds an expert's input differently from the card. Thus a run with experts in RAM can pick another token
 where two tokens are close, and it can differ from the run before.
 
