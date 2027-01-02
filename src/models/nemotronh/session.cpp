@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -127,6 +128,11 @@ NemotronSession::NemotronSession(NemotronModel& model, std::string& err) : model
         !ck(cudaEventCreateWithFlags(&ids_ready_, cudaEventDisableTiming), "the picks' event", err))
         return;
     pend_ = std::make_unique<PendingCpu>();
+    // NEMOTRON_HOST_PLAN=1 keeps the host-planned experts, for the parity test
+    const char* host_plan = std::getenv("NEMOTRON_HOST_PLAN");
+    if (!model_.pack().experts.empty() && !(host_plan && *host_plan == '1') &&
+        !resident_.open(model_.mtp_on() ? g.n_all() : g.n_layers, g.n_expert, kMaxSumRows, err))
+        return;
     if (mtp_) {
         const size_t rows = (size_t) std::max(kPromptChunk, kMaxWindow);
         if (!ck(cudaMalloc(reinterpret_cast<void**>(&hring_), (size_t) kRing * g.n_embd * sizeof(float)), "the MTP ring", err) ||
@@ -490,17 +496,43 @@ bool NemotronSession::moe(int layer, const float* normed, float* out, int T, std
                                      cudaMemcpyDeviceToDevice, stream_), "the experts' rows", err)) {
         return false;
     }
+    // the shared expert on the normed row, on the card while the host and the CPU work on the routed experts
+    const auto shared_expert = [&] {
+        if (!sh_up || !sh_down) return true;
+        const int SF = g.n_ff_shexp * g.n_shared;
+        if (!proj(sh_up, normed, s->up, T, SF, E, err)) return false;
+        relu2(s->up, (int64_t) T * SF, stream_);
+        return proj(sh_down, s->up, s->aux, T, E, SF, err);
+    };
+    // the experts' sum back to the model's width, and the shared expert beside it
+    const auto join = [&] {
+        if (lat_up) {
+            if (!proj(lat_up, s->esum, out, T, E, W, err)) return false;
+        } else if (!ck(cudaMemcpy2DAsync(out, (size_t) E * sizeof(float), s->esum, (size_t) W * sizeof(float), (size_t) E * sizeof(float),
+                                         T, cudaMemcpyDeviceToDevice, stream_), "the expert sum", err)) {
+            return false;
+        }
+        if (sh_up && sh_down) kernels::add_scaled(out, s->aux, nullptr, (int64_t) T * E, stream_);
+        return true;
+    };
+    if (resident_on_) {
+        if (!shared_expert()) return false;
+        finish_pending();
+        for (int t0 = 0; t0 < T; t0 += kBlockTokens) {
+            const int nt = std::min(kBlockTokens, T - t0);
+            kernels::native_quantize_q8_1(lat + (size_t) t0 * W, x_q8_, W, nt, stream_);
+            resident_.run(layer, L, s->rids + (size_t) t0 * K, nt, K, x_q8_, ex_scr_, ex_rows_, stream_);
+            RowPtrs rp{};
+            for (int r = 0; r < nt * K; ++r) rp.p[r] = ex_rows_ + (size_t) r * W;
+            weighted_sum_block(rp, s->rweights + (size_t) t0 * K, nt, K, W, s->esum + (size_t) t0 * W, stream_);
+        }
+        return join();
+    }
     if (!ck(cudaMemcpyAsync(h_ids_, s->rids, (size_t) T * K * sizeof(int32_t), cudaMemcpyDeviceToHost, stream_), "expert ids", err) ||
         !ck(cudaMemcpyAsync(h_x_, lat, (size_t) T * W * sizeof(float), cudaMemcpyDeviceToHost, stream_), "expert activation", err) ||
         !ck(cudaEventRecord(ids_ready_, stream_), "expert ids", err))
         return false;
-    // the shared expert on the normed row, on the card while the host and the CPU work on the routed experts
-    if (sh_up && sh_down) {
-        const int SF = g.n_ff_shexp * g.n_shared;
-        if (!proj(sh_up, normed, s->up, T, SF, E, err)) return false;
-        relu2(s->up, (int64_t) T * SF, stream_);
-        if (!proj(sh_down, s->up, s->aux, T, E, SF, err)) return false;
-    }
+    if (!shared_expert()) return false;
     // the layer before's CPU share ends here: the copies above are queued behind its word
     finish_pending();
     if (!ck(cudaEventSynchronize(ids_ready_), "expert ids", err)) return false;
@@ -608,15 +640,7 @@ bool NemotronSession::moe(int layer, const float* normed, float* out, int T, std
         if (cpu || reading) tier->promote(layer, lk);
         tier->mark_gap(stream_);
     }
-    // the experts' sum back to the model's width, and the shared expert beside it
-    if (lat_up) {
-        if (!proj(lat_up, s->esum, out, T, E, W, err)) return false;
-    } else if (!ck(cudaMemcpy2DAsync(out, (size_t) E * sizeof(float), s->esum, (size_t) W * sizeof(float), (size_t) E * sizeof(float), T,
-                                     cudaMemcpyDeviceToDevice, stream_), "the expert sum", err)) {
-        return false;
-    }
-    if (sh_up && sh_down) kernels::add_scaled(out, s->aux, nullptr, (int64_t) T * E, stream_);
-    return true;
+    return join();
 }
 
 bool NemotronSession::run(const int32_t* tokens, int T, int64_t pos, int logit_rows, std::string& err) {
@@ -633,7 +657,8 @@ bool NemotronSession::run(const int32_t* tokens, int T, int64_t pos, int logit_r
     cur_ = s_.get();
     wide_ = false;
     if (!embed(tokens, T, cur_->x, err)) return false;
-    return layers(T, pos, logit_rows, err);
+    begin_moe();
+    return layers(T, pos, logit_rows, err) && (!resident_on_ || resident_.queue_counts(stream_, err));
 }
 
 bool NemotronSession::run_span(const int32_t* tokens, int T, int64_t pos, std::string& err) {
@@ -650,7 +675,10 @@ bool NemotronSession::run_span(const int32_t* tokens, int T, int64_t pos, std::s
     }
     // a promotion under way leaves the expert it replaces without a copy until it lands, and the span reads the copies
     finish_pending();
-    if (core::ExpertTier* tier = model_.tier()) tier->settle();
+    if (core::ExpertTier* tier = model_.tier()) {
+        if (!resident_.collect(*tier, stream_, err)) return false;
+        tier->settle();
+    }
     cur_ = ws_.get();
     wide_ = true;
     bool ok = embed(tokens, T, sx_, err);
@@ -871,6 +899,8 @@ model::Result NemotronSession::decode_window(const model::DecodeRequest& r) {
         snap_valid_ = r.n_tokens >= 2;
     }
     if (!head_.draw({rows_, stream_}, r, rows, kMaxWindow, sampling_, pick_, err)) return {model::Status::Error, "nemotronh: " + err};
+    // the draw waited for the stream: the window's lookup counts are here
+    if (core::ExpertTier* t = model_.tier(); t && !resident_.collect(*t, stream_, err)) return {model::Status::Error, "nemotronh: " + err};
     return {};
 }
 
@@ -878,7 +908,11 @@ model::Result NemotronSession::prefill_chunk(const model::PrefillRequest& r) {
     if (r.n_tokens <= 0) return {model::Status::Refused, "nemotronh: an empty prompt chunk"};
     if (r.pos == 0) {
         reset_states();
-        if (core::ExpertTier* t = model_.tier()) t->forget_use();
+        if (core::ExpertTier* t = model_.tier()) {
+            std::string why;
+            if (!resident_.collect(*t, stream_, why)) return {model::Status::Error, "nemotronh: " + why};
+            t->forget_use();
+        }
         mtp_next_ = 0;
         last_pos0_ = -1;
     }

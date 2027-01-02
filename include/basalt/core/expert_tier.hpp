@@ -390,6 +390,13 @@ public:
     int64_t file_lookups() const { return file_hits_; }
     /// True when every expert of every layer in this tier currently resides on the main card.
     bool all_on_main() const;
+    /// True when every expert of every layer that has experts is on the main card and no move is under way. `blobs`
+    /// [n_layers][n_expert] gets their device addresses (0 in a layer without experts). The next lookup, lend or restore
+    /// can move them.
+    bool resident_table(std::vector<unsigned long long>& blobs) const;
+    /// Lookups of resident experts that no lookup() saw, per pair (layer-major): the counts and the recency that a lend
+    /// reads, the expert map and the hit count.
+    void note_resident_lookups(const std::vector<uint32_t>& pairs);
     /// The experts only the file holds.
     program::ExpertSpill spill() const;
     /// The tier's pairs (layer-major) with each one's home (core::ExpertHome) and its lookups since the last call (the first
