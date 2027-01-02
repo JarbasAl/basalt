@@ -12,6 +12,7 @@
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/window_sync.hpp"
+#include "basalt/kernels/attn128.hpp"
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
@@ -448,7 +449,10 @@ bool NemotronSession::attention(int layer, int ai, const float* normed, float* o
     uint16_t* kc = kv_k_ + (size_t) ai * layer_cells;
     uint16_t* vc = kv_v_ + (size_t) ai * layer_cells;
     kv_write(s->k, s->v, kc, vc, pos, T, NKV, HD, stream_);
-    attn128(s->q, kc, vc, s->ao, pos, T, NH, NKV, stream_);
+    if (T < kTensorAttnRows)
+        attn128(s->q, kc, vc, s->ao, pos, T, NH, NKV, stream_);
+    else
+        kernels::attn128_prompt({s->q, pos, nullptr, {NH, NKV}, {kc, vc, (int64_t) context_, NKV * HD * 2}, s->ao}, T, stream_);
     return proj(wo, s->ao, out, T, E, NH * HD, err);
 }
 

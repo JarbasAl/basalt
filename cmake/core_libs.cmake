@@ -282,6 +282,11 @@ add_library(expert_tier STATIC src/core/expert_tier.cpp src/core/expert_tier_dir
 target_include_directories(expert_tier PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${_gpu_include_directories})
 target_link_libraries(expert_tier PUBLIC model tiers peer_share mmq core kernels kernels_cpu platform ${_gpu_runtime_target})
 
+# attention over 128-wide heads on the fp16 tensor cores (flint, nemotronh)
+add_library(attn128 STATIC src/kernels/cuda/attn128.cu)
+target_include_directories(attn128 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(attn128 PUBLIC ${_gpu_runtime_target})
+
 # a prompt span's routed experts, one staged batch per expert through the MMQ products (nemotronh, gqamoe)
 add_library(expert_prompt STATIC src/prefill/expert_prompt.cpp)
 target_include_directories(expert_prompt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${_gpu_include_directories})
