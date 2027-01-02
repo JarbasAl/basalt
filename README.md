@@ -47,11 +47,11 @@ made from Basalt:
 | RTX 40 series | [Basalt-Ada](https://github.com/KurrynDev13/Basalt-Ada), or [Basalt-RTX40](https://github.com/FahadAlAlawi/Basalt-RTX40), which also lists the laptop cards |
 | RTX 4090 | [Basalt-4090](https://github.com/antoinewakim/Basalt-4090), tuned for this card |
 | RTX 30 series | [Basalt-Ampere-Next](https://github.com/Nevern1y/Basalt-Ampere-Next) |
-| RTX 30, 40 and 50 series with one program | [Basalt LumaByte](https://github.com/amurgola/basalt) |
+| RTX 30, 40 and 50 series with one program | [Basalt LumaByte](https://github.com/amurgola/basalt). Its page says that its current version has not been run on an RTX 40 card |
 | GTX 10, GTX 16, RTX 20 and RTX 30 series, also with little memory | [Tegel](https://github.com/inferometer/tegel) |
 | Quadro RTX 8000 (Turing) | [Basalt-Turing](https://github.com/Wixely/Basalt-Turing) |
 | Tesla V100 | [Lapilli](https://github.com/chris83-dev/lapilli-v100) |
-| AMD Radeon RX 6000 to RX 9000, and Ryzen integrated graphics | [Caldera](https://github.com/yassinsolim/caldera) |
+| AMD Radeon RX 7000 and RX 9000, RX 6800 and RX 6900 (two models only), and the integrated Radeon 780M, 890M and Strix Halo | [Caldera](https://github.com/yassinsolim/caldera) |
 | AMD Radeon RX 9000 | [basalt-rocm](https://github.com/dardeaw/basalt-rocm) |
 
 Each project has its own list of models, and its own authors support it. The cards come from the projects' own pages: this
