@@ -41,7 +41,7 @@ struct Visit {
 /// The widest window the pass runs: the packed products take that many columns.
 constexpr int kMaxWindow = 8;
 /// The prompt path: a span's tokens, its chunk of dense rows, the rows one attention launch takes, the shortest span.
-constexpr int kPromptSpan = 4096, kPromptChunk = 256, kAttendRows = 32, kPromptMin = 64;
+constexpr int kPromptSpan = 8192, kPromptChunk = 256, kAttendRows = 32, kPromptMin = 64;
 
 class MlaDsaSession final : public model::ModelSession {
 public:

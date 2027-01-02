@@ -77,9 +77,9 @@ The card holds the dense tensors and as many experts as fit. The CPU computes th
 The CPU rounds an expert's input differently from the card. Thus a run with experts in RAM can pick another token
 where two tokens are close, and it can differ from the run before.
 
-A prompt of 64 tokens or more goes through the prompt path: spans of up to 4,096 tokens, one layer at a time, in
-chunks of 256. The card computes all routed experts of a span, also the experts that are in RAM. The prompt path
-needs the MMQ products for every matrix that is not F32 or BF16. If one is missing, the server says so and reads
+A prompt of 64 tokens or more goes through the prompt path: spans of up to 8,192 tokens, one layer at a time, in
+chunks of 256. The card computes all routed experts of a span, also the experts that are in RAM. The attention of
+this path runs on the tensor cores, with the queries and the attention weights in FP16. The prompt path needs the MMQ products for every matrix that is not F32 or BF16. If one is missing, the server says so and reads
 prompts in windows of 8 tokens.
 
 The caches of the full context are allocated at start: 52 KiB per token for Xing4.1 Flash. The default context is
