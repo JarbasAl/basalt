@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -255,6 +257,17 @@ bool ExpertTier::lookup(int layer, const int32_t* ids, int k, Lookup& lk, std::s
             last_miss_[idx] = token_ + 1;
             ++cpu_;
         }
+    }
+    // Diagnostic, never merged: BASALT_XTRACE=FILE records "token layer expert:on-card ..." for every lookup.
+    static std::FILE* const trace = [] {
+        const char* path = std::getenv("BASALT_XTRACE");
+        return path ? std::fopen(path, "w") : nullptr;
+    }();
+    if (trace) {
+        std::fprintf(trace, "%llu %d", (unsigned long long) token_, layer);
+        for (int i = 0; i < k; ++i) std::fprintf(trace, " %d:%d", ids[i], lk.dev[i] ? 1 : 0);
+        std::fputc('\n', trace);
+        if (layer == n_layers_ - 1) std::fflush(trace);
     }
     if (!ema_main_.empty()) {
         const uint32_t obs = ++ema_obs_[(size_t) layer];
