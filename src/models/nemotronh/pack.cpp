@@ -90,7 +90,12 @@ bool read_drafter(const Json& dj, Pack& p, std::string& err) {
         TensorRef r;
         r.name = "dflash2." + name;
         const Json* type = t.get("type");
-        r.type = type && type->s == "F32" ? 0 : 30;   // F32 vectors, BF16 matrices
+        const bool vec = name.ends_with("norm.weight") || name.ends_with(".base");
+        if (!type || type->s != (vec ? "F32" : "BF16")) {
+            err = name + " is not " + (vec ? "F32" : "BF16");
+            return false;
+        }
+        r.type = vec ? 0 : 30;
         if (const Json* sh = t.get("shape"))
             for (const Json& x : sh->items) r.shape.push_back(x.u64());
         r.bytes = (uint64_t) num_or(t.get("bytes"), 0);
