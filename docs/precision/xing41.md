@@ -24,7 +24,7 @@ The parity tests compare each kernel with a double-precision CPU reference on ra
 | Kernel | Test | Largest error |
 | --- | --- | --- |
 | Prompt attention, 128 and 72 heads | `mladsa_parity` | 5.2e-5 relative, 1.5e-4 absolute |
-| Indexer scores, 64 heads of 128 (Xing4.1 Flash) | `idx_score_parity` | 3.3e-6 relative, 6.0e-8 absolute |
+| Indexer scores, 64 heads of 128 (Xing4.1 Flash) | `idx_score_parity` | 6.8e-5 relative, 2.1e-7 absolute |
 
 The prompt attention was also run beside the decode kernel on the engine's own rows (a 2,000-token read of the random
 test model). The largest relative difference of a row was 2.5e-3.
@@ -36,12 +36,18 @@ On the random test model, the prompt path with the FP32 attention gives the logi
 FP16 attention, the relative distance of the last row is from 0.02 to 0.33 for prompts of 600 to 8,232 tokens. The
 indexer of that model takes 12 cells, so a small difference changes which cells a later layer reads.
 
+With quantized matrices on the random test model, the decode path and the prompt path take different integer products,
+and their last rows differ by 0.15 to 0.8 (prompts of 64 to 600 tokens). With the same products and the FP32 attention in
+both paths, the rows were equal for the plain model and within 1e-2 for the looping one. That comparison is not a test:
+it needs a changed build.
+
 ## Real weights
 
 The `IQ2_XS` file of Xing4.1 Flash was read on the prompt path over six real texts. The baseline is the prompt path with
-the FP32 attention and the indexer kernels of token-by-token decoding. Each figure is the KL divergence of the next-token
-distribution from the baseline. At 30 positions, token-by-token decoding was compared with the same baseline. It was not
-run at the 17 longer positions.
+the FP32 attention and with the indexer kernel for other head counts, which takes one head at a time. Token-by-token
+decoding does not use that kernel for this model. Each figure is the KL divergence of the next-token distribution from
+the baseline. At 30 positions, token-by-token decoding was compared with the same baseline. It was not run at the 17
+longer positions.
 
 | Path | Positions | Mean | Median | Largest | Same top token |
 | --- | --- | --- | --- | --- | --- |

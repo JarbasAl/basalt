@@ -92,6 +92,7 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
         return false;
     }
     if (!alloc_scratch(ws_, kPromptChunk, err)) return false;
+    mmq_ = std::make_unique<mmq::Context>();
     for (span_ = g.loop_width() ? kPromptSpanLoop : kPromptSpan;; span_ = kPromptSpanLoop) {
         const size_t taken = ws_.blocks.size();
         if (alloc_span(spec, widest, err)) break;
