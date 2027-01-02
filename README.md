@@ -51,7 +51,7 @@ made from Basalt:
 | GTX 10, GTX 16, RTX 20 and RTX 30 series, also with little memory | [Tegel](https://github.com/inferometer/tegel) |
 | Quadro RTX 8000 (Turing) | [Basalt-Turing](https://github.com/Wixely/Basalt-Turing) |
 | Tesla V100 | [Lapilli](https://github.com/chris83-dev/lapilli-v100) |
-| AMD Radeon RX 7000 and RX 9000, RX 6800 and RX 6900 (two models only), and the integrated Radeon 780M, 890M and Strix Halo | [Caldera](https://github.com/yassinsolim/caldera) |
+| AMD Radeon RX 7000 and RX 9000, RX 6800 and RX 6900 (for Gemma 4 and Inkling 2 only), and the integrated Radeon 780M, 890M and Strix Halo | [Caldera](https://github.com/yassinsolim/caldera) |
 | AMD Radeon RX 9000 | [basalt-rocm](https://github.com/dardeaw/basalt-rocm) |
 
 Each project has its own list of models, and its own authors support it. The cards come from the projects' own pages: this
