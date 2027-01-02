@@ -66,7 +66,6 @@ struct ProbeRow {
 struct Probe {
     bool fp32_att = false;   ///< the window's attention on the prompt path
     bool round_q = false;    ///< with fp32_att: the scaled query rounded to fp16 first
-    bool split_q = false;    ///< the fp16 attention with the query as two fp16 halves in the scores
     bool old_idx = false;    ///< the indexer kernel for any head count
     long long last = -1;     ///< record the indexer's rows at this position and every 61st; -1: none
     std::vector<ProbeRow> rows;

@@ -120,9 +120,8 @@ int main(int argc, char** argv) {
         run.row();
         std::fclose(f);
     };
-    struct Mode { const char* name; bool fp32, round, split, old_idx; };
-    const Mode modes[] = {{"a", true, false, false, true}, {"b", false, false, false, false},
-                          {"h", false, false, true, false}, {"q", true, true, false, true}};
+    struct Mode { const char* name; bool fp32, round, old_idx; };
+    const Mode modes[] = {{"a", true, false, true}, {"b", false, false, false}, {"q", true, true, true}};
     for (int t = 4; t < argc; ++t) {
         const std::string arg = argv[t];
         const std::string name = arg.substr(0, arg.find('='));
@@ -135,7 +134,6 @@ int main(int argc, char** argv) {
                 mla::g_probe = {};
                 mla::g_probe.fp32_att = m.fp32;
                 mla::g_probe.round_q = m.round;
-                mla::g_probe.split_q = m.split;
                 basalt::kernels::g_idx_generic = m.old_idx;
                 mla::g_probe.last = len - 1;
                 run.read(ids, 0, len);
