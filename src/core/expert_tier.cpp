@@ -416,6 +416,11 @@ bool ExpertTier::open(const Reserve& reserve, float* h_rows, core::LoadPlan& rea
     if (!use_compact_est) est_ram_bytes += peerless_ram_bytes();   // a layer no second card takes holds its share in RAM
     p.avail_ram_room = core::ram_tier_room(ram_avail_for(usable, p.main_homes), plan_extra + tier_extra, true);
     p.swap_ram_room = s_.resident_budget > 0 ? std::min(p.avail_ram_room, s_.resident_budget) : p.avail_ram_room;
+    if (s_.copies_once && !s_.keep_homes && !p.unified && homes.main > 0) {
+        const uint64_t need = (uint64_t) (n_expert_ - homes.peer + 1) * p.one_each_ram;
+        basalt::log::info(s_.area.c_str(), "the card keeps homes: holding every expert once takes %.1f GiB of RAM, %.1f GiB is free for experts",
+                          (double) need / 1073741824.0, (double) p.avail_ram_room / 1073741824.0);
+    }
     const uint64_t planned_before = reads.planned_ram_bytes;
     reads.planned_ram_bytes += est_ram_bytes;
     if (reads.planned_ram_bytes > free_raw)
