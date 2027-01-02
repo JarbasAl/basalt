@@ -87,10 +87,15 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
             if (std::find(mmq_tiles_.begin(), mmq_tiles_.end(), tile) == mmq_tiles_.end()) mmq_tiles_.push_back(tile);
         }
     }
+    if (!attend_prompt_ready()) {
+        err = "the card refuses the prompt attention's shared memory";
+        return false;
+    }
+    span_ = g.loop_width() ? kPromptSpanLoop : kPromptSpan;
     if (!alloc_scratch(ws_, kPromptChunk, err)) return false;
     mmq_ = std::make_unique<mmq::Context>();
     pmoe_ = std::make_unique<prefill::ExpertPrompt>(std::move(spec), stream_);
-    const size_t S = kPromptSpan, K = (size_t) g.n_used, C = kPromptChunk;
+    const size_t S = span_, K = (size_t) g.n_used, C = kPromptChunk;
     const size_t xq = std::max(mmq::q8_bytes(C, (int64_t) widest),
                                mmq::q8_bytes((int64_t) C * H, std::max(g.nope, kLatent)));
     auto dev = [&](auto*& q, size_t n) {
@@ -119,7 +124,7 @@ bool MlaDsaSession::open_prompt_path(std::string& err) {
     }
     if (!err.empty()) return false;
     if (!ck(cudaHostAlloc(reinterpret_cast<void**>(&h_sids_), S * K * sizeof(int32_t), cudaHostAllocDefault), "the span's pinned picks", err) ||
-        !pmoe_->init(kPromptSpan, err))
+        !pmoe_->init(span_, err))
         return false;
     mmq::iota(wids_, (int) C + 512, stream_);
     // every tile a chunk's projections take, readied now: their modules then count before the expert tier is sized
@@ -229,7 +234,7 @@ bool MlaDsaSession::run_span(const int32_t* tokens, int T, int64_t pos, std::str
         for (int off = 0; ok && off < T; off += kPromptChunk) {
             const int n = std::min(kPromptChunk, T - off);
             float* x = sx_ + (size_t) off * E;
-            sel_ = ssel_ + ((size_t) v.sel * kPromptSpan + off) * sel_cap_;
+            sel_ = ssel_ + ((size_t) v.sel * span_ + off) * sel_cap_;
             kernels::rms_norm_rows(x, (const float*) an->ptr, ws_.normed, n, E, g.rms_eps, stream_);
             ok = attention(v, n, pos + off, err);
             if (!ok) break;

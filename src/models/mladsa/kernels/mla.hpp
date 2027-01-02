@@ -54,6 +54,9 @@ size_t attend_work_floats(int T, int H, int n_sel);
 void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
             float* work, cudaStream_t stream);
 
+/// Whether the current card takes attend_prompt's shared memory: asked when the prompt path opens.
+bool attend_prompt_ready();
+
 /// attend() for a prompt's rows, on the fp16 tensor cores (the scaled query and the probabilities are rounded to fp16):
 /// the same arguments, no work buffer. A row's result does not depend on the other rows of the call.
 void attend_prompt(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,

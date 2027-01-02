@@ -647,8 +647,9 @@ model::Result MlaDsaSession::prefill_chunk(const model::PrefillRequest& r) {
     std::string err;
     for (int done = 0; done < r.n_tokens;) {
         const int left = r.n_tokens - done;
-        const bool span = pmoe_ && left >= kPromptMin;
-        const int piece = std::min(span ? kPromptSpan : kMaxWindow, left);
+        // a long read stays on the prompt path to its end: a short last piece rounds as the rows before it do
+        const bool span = pmoe_ && r.n_tokens >= kPromptMin;
+        const int piece = std::min(span ? span_ : kMaxWindow, left);
         const bool ok = span ? run_span(r.tokens + done, piece, r.pos + done, err) : run(r.tokens + done, piece, r.pos + done, 1, err);
         if (!ok) return {model::Status::Error, err};
         done += piece;

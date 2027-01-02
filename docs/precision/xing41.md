@@ -1,0 +1,41 @@
+# Xing4.1 Flash and GLM-5.4 precision
+<!-- agent-hint
+covers: what the mladsa adapter computes in, and the measured kernel errors
+source: src/models/mladsa, src/kernels/cuda/idx_score.cu
+generated: no
+verify: python3 tools/check_docs.py docs/precision/xing41.md
+see: ../models/xing41.md, ../models/glm54.md
+-->
+
+## What is in FP16
+
+| Part | Decode | Prompt path |
+| --- | --- | --- |
+| Attention caches (latent and rotated key dimensions) | FP16 | FP16 |
+| Attention query, after its scale | FP32 | FP16 |
+| Attention weights after the softmax | FP32 | FP16 |
+| Attention sums of the softmax and of the values | FP32 | FP32 |
+| Indexer queries, keys and scores | FP32 | FP32 |
+
+## Kernel errors
+
+The parity tests compare each kernel with a double-precision CPU reference on random inputs.
+
+| Kernel | Test | Largest error |
+| --- | --- | --- |
+| Prompt attention, 128 and 72 heads | `mladsa_parity` | 5.2e-5 relative, 1.5e-4 absolute |
+| Indexer scores, 64 heads of 128 (Xing4.1 Flash) | `idx_score_parity` | 3.3e-6 relative, 6.0e-8 absolute |
+
+The prompt attention was also run beside the decode kernel on the engine's own rows (a 2,000-token read of the random
+test model). The largest relative difference of a row was 2.5e-3.
+
+GLM-5.4 and GLM-5.3-Flash have indexers of 32 heads. They use the indexer kernel for other head counts, which is
+FP32 too.
+
+On the random test model, the prompt path with the FP32 attention gives the logits of token-by-token decoding. With the
+FP16 attention, the relative distance of the last row is from 0.02 to 0.33 for prompts of 600 to 8,232 tokens. The
+indexer of that model takes 12 cells, so a small difference changes which cells a later layer reads. The effect on the
+output of real weights is not measured.
+
+---
+[← Precision](index.md) · [Home](../index.md)

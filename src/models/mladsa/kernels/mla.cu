@@ -495,10 +495,14 @@ void attend(const float* q, const uint16_t* cache, const int32_t* ids, float* ou
     merge_kernel<<<dim3((unsigned) H, (unsigned) T), kLatent / 2, 0, stream>>>(work, ml, n_chunks, H, out);
 }
 
+bool attend_prompt_ready() {
+    static kernels::mma_f16::MmaSmemCache smem;
+    return kernels::mma_f16::mma_smem_ready(smem, attend_mma_kernel, kMmaSmem);
+}
+
 void attend_prompt(const float* q, const uint16_t* cache, const int32_t* ids, float* out, float scale, int T, int H, int n_sel,
                    cudaStream_t stream) {
-    static kernels::mma_f16::MmaSmemCache smem;
-    if (!kernels::mma_f16::mma_smem_ready(smem, attend_mma_kernel, kMmaSmem))
+    if (!attend_prompt_ready())
         throw_runtime("mladsa: the card refuses the prompt attention's shared memory");
     attend_mma_kernel<<<dim3((unsigned) ((H + kMmaHeads - 1) / kMmaHeads), (unsigned) T), kMmaThreads, kMmaSmem, stream>>>(
         q, cache, ids, scale, H, n_sel, out);
