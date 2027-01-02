@@ -111,8 +111,9 @@ void scan_ref(const std::vector<float>& xbc, const std::vector<float>& dt, int l
         }
 }
 
-void check_scan() {
-    const int T = 6, H = 128, P = 64, G = 8, N = 128, HP = H * P, CD = HP + 2 * G * N, ld_dt = H + 3;
+// T above 16 crosses the stages of rows the kernel holds at once.
+void check_scan(int T) {
+    const int H = 128, P = 64, G = 8, N = 128, HP = H * P, CD = HP + 2 * G * N, ld_dt = H + 3;
     auto xbc = rnd((size_t) T * CD, 0.5f), dt = rnd((size_t) T * ld_dt, 0.5f), D = rnd(H, 0.5f), db = rnd(H, 0.3f);
     std::vector<float> A(H);
     for (int h = 0; h < H; ++h) A[h] = -std::exp(0.05f * (float) (h % 16));
@@ -121,7 +122,7 @@ void check_scan() {
     ssd_scan(dx, ddt, ld_dt, dA, dD, ddb, dS, dy, T, H, P, G, N, nullptr);
     std::vector<double> S(s0.begin(), s0.end()), y;
     scan_ref(xbc, dt, ld_dt, A, D, db, S, y, T, H, P, G, N);
-    report("ssd_scan 6 tokens, 128 heads x 64 x 128", host(dy, y.size()), y, 1e-4);
+    report("ssd_scan window, 128 heads x 64 x 128", host(dy, y.size()), y, 1e-4);
     report("ssd_scan state after the window", host(dS, S.size()), S, 1e-4);
     // the same window token by token from the same start: the same state
     float* dS1 = dev(s0);
@@ -347,7 +348,8 @@ void check_prompt_kernels() {
 
 int main() {
     check_conv();
-    check_scan();
+    check_scan(6);
+    check_scan(37);
     check_norm();
     check_attn(false, 3, 37);
     check_attn(true, 16, 0);
